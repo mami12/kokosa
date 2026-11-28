@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {parseFotMobPayload} from '../server/stats-providers/match-recovery.mjs';
 import {fotMobIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
 
-// FotMob is an aggregate-statistics and card-chronology source only; it does not provide corner events.
+// FotMob provides display-only goal rows and card chronology, but no corner events.
+// Its score fields never authorize financial goal settlement.
 // Its score fields are used for fixture/counter reconciliation, never as goal
 // chronology, scorer identity, halftime score, or goal-market evidence.
 const summary={
@@ -36,7 +37,8 @@ assert.equal(parsed.cornerTimelineAvailable,false);
 assert.equal(parsed.cardTimelineAvailable,true);
 
 const incidents=fotMobIncidents(details);
-assert.deepEqual(incidents.map(e=>e.kind),['card'],
- 'The supplemental archive stores FotMob card incidents only');
-assert.equal(incidents.some(e=>e.kind==='goal'||e.kind==='foul'||e.kind==='shot'),false);
-console.log('PASS FotMob aggregate statistics and card events only; no corner or goal chronology');
+assert.deepEqual(incidents.map(e=>e.kind),['goal','card'],
+ 'The supplemental archive stores separately sourced display goals and cards');
+assert.deepEqual([incidents.find(e=>e.kind==='goal')?.team,incidents.find(e=>e.kind==='goal')?.minute],['home',12]);
+assert.equal(incidents.some(e=>e.kind==='corner'||e.kind==='foul'||e.kind==='shot'),false);
+console.log('PASS FotMob display-only goal and card archive; no corner or financial goal evidence');
