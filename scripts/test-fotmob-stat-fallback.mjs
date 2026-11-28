@@ -94,15 +94,17 @@ assert.deepEqual(actual.statistics.possession,{home:61,away:39},
  'FotMob percentage strings such as 61% are parsed instead of discarded');
 assert.equal('goalEvents' in actual,false,'FotMob does not expose goal chronology to settlement');
 assert.equal('halfHomeScore' in actual,false,'FotMob does not supply half-time scores');
-assert.equal(actual.cornerTimelineAvailable,true);
+assert.equal(actual.cornerTimelineAvailable,false);
+assert.deepEqual(actual.cornerEvents,[]);
 assert.equal(actual.cardTimelineAvailable,true);
-assert.deepEqual(actual.cornerEvents.map(event=>[event.minute,event.injury]),[[45,3],[90,4]],
- '45+3 and 90+4 event clock details survive normalization');
+assert.equal(actual.cardEvents.length,2,
+ 'Card timeline stays available while FotMob corner events are disabled');
 const verifiedCorners=validateHistoricalTimedEvents({
  source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
  homeCount:2,awayCount:0,homeScore:1,awayScore:0,events:actual.cornerEvents
 });
-assert.ok(verifiedCorners,'A complete FotMob corner timeline must reconcile to its own final counters');
+assert.equal(verifiedCorners,null,
+ 'FotMob cannot certify corner chronology even when a legacy list looks complete');
 const verifiedCards=validateHistoricalTimedEvents({
  source:'fotmob',kind:'card',final:true,complete:true,timelineAvailable:true,
  homeCount:1,awayCount:1,homeScore:1,awayScore:0,events:actual.cardEvents
@@ -120,12 +122,12 @@ const noEventDetails={
  ]}}}}
 };
 const noEvents=parseFotMobPayload(noEventFixture,noEventDetails);
-assert.equal(noEvents.cornerTimelineAvailable,true);
+assert.equal(noEvents.cornerTimelineAvailable,false);
 assert.equal(noEvents.cardTimelineAvailable,true);
-assert.ok(validateHistoricalTimedEvents({
+assert.equal(validateHistoricalTimedEvents({
  source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
  homeCount:0,awayCount:0,events:[]
-}),'An explicitly present empty event list and explicit 0-0 counters verify no corners');
+}),null,'An empty FotMob list must not be interpreted as proof of zero corners');
 assert.ok(validateHistoricalTimedEvents({
  source:'fotmob',kind:'card',final:true,complete:true,timelineAvailable:true,
  homeCount:0,awayCount:0,events:[]
