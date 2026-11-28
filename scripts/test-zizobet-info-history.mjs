@@ -100,13 +100,40 @@ assert.deepEqual(providerResultPair(cornerGame,'RESULT_CORNERFT'),{home:10,away:
 // an extended SetScores payload contains another period/segment.
 const scoreAuthority=infoOf({match_id:8082,service:'LIVE'},{
  EventStatus:40,MatchStatusID:40,Score:'3:0',
- SetScores:['2:0','1:0','1:0']
+ SetScores:['3:0','1:0','0:0']
 },{statuses:new Map()});
 assert.deepEqual([scoreAuthority.homeScore,scoreAuthority.awayScore],[3,0],
  'SetScores period detail cannot override the authoritative Zizobet Score');
 assert.deepEqual(scoreAuthority.periodsScore,[
  {t1:2,t2:0},{t1:1,t2:0}
 ]);
+// A native score_change marked disallowed/overturned must not appear
+// in either the financial event facts or the displayed match chronology.
+const overturnedGoalRows=[
+ {id:'g1',type:'score_change',team:1,gt:'10'},
+ {id:'g2',type:'score_change',team:1,gt:'20'},
+ {id:'g3',type:'score_change',team:1,gt:'30'},
+ {id:'g4',type:'score_change',team:1,gt:'40',isDisallowed:true}
+];
+const overturnedGoalFrame=normalizeLiveFrame({
+ Match:{Score:'3:0',MatchTimeExtended:'42:00',EventStatus:10,
+  CornersTeam1:0,CornersTeam2:0},TimeLines:overturnedGoalRows
+});
+assert.equal(overturnedGoalFrame.events.filter(event=>event.type==='goal').length,3);
+assert.equal(overturnedGoalFrame.coverage.goalThrough,42,
+ 'Only three confirmed goals reconcile with the authoritative 3-0 score');
+const displayedOverturned=providerTimeline('overturned-goal-test',overturnedGoalRows);
+assert.equal(displayedOverturned.filter(event=>event.type==='goal').length,3,
+ 'Disallowed goals are removed from the displayed chronology too');
+assert.ok(!displayedOverturned.some(event=>event.id==='g4'));
+const statusOverturned=normalizeLiveFrame({
+ Match:{Score:'3:0',MatchTimeExtended:'42:00',EventStatus:10,
+  CornersTeam1:0,CornersTeam2:0},
+ TimeLines:[...overturnedGoalRows.slice(0,3),
+  {id:'g4-status',type:'score_change',team:1,gt:'40',status:'disallowed'}]
+});
+assert.equal(statusOverturned.events.filter(event=>event.type==='goal').length,3,
+ 'A disallowed status also removes the goal from normalized facts');
 const cornerInfo=infoOf({match_id:8081,service:'LIVE'},cornerGame,{statuses:new Map()});
 assert.deepEqual(cornerInfo.stats.home,{corners:10,cornersHT:4,cornersFT:10,corners2H:6});
 assert.deepEqual(cornerInfo.stats.away,{corners:3,cornersHT:2,cornersFT:3,corners2H:1});
