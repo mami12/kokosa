@@ -9,6 +9,30 @@ import {infoOf,oddsOf,resolveMarketTitle} from '../server/zizobet/normalize.mjs'
 import {providerResultPair,teamStatisticsFromRow} from '../server/match-statistics.mjs';
 import {zizobetEventIdentities} from '../server/zizobet/event-identity.mjs';
 
+// Rounded next-minute clocks at half boundaries must normalize the same
+// way in financial event facts and in the match display.
+const roundedBoundaryRows=[
+ {id:'goal-45-1',type:'score_change',team:1,gt:'46',clk:'45:56'},
+ {id:'goal-90-1',type:'score_change',team:2,gt:'91',clk:'90:18'}
+];
+const roundedBoundaryFrame=normalizeLiveFrame({Match:{
+ Score:'1:1',MatchTimeExtended:'90:18',EventStatus:10,
+ CornersTeam1:0,CornersTeam2:0
+},TimeLines:roundedBoundaryRows});
+assert.deepEqual(roundedBoundaryFrame.events.map(e=>[
+ e.minute,e.minuteLabel,e.phase
+]),[
+ [46,'45+1','1st half'],
+ [91,'90+1','2nd half']
+]);
+const roundedBoundaryDisplay=providerTimeline('rounded-boundary',roundedBoundaryRows);
+assert.deepEqual(roundedBoundaryDisplay.map(e=>[
+ e.minute,e.addedMinute,e.minuteLabel,e.phase
+]),[
+ [45,1,'45+1','1st half'],
+ [90,1,'90+1','2nd half']
+],'The dashboard and financial parser must share rounded stoppage-time logic');
+
 const raw=Array.from({length:12},(_,i)=>({
  id:'c'+i,type:'corner_kick',team:i%2===0?1:2,gt:i*6+1
 }));
