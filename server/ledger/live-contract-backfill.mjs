@@ -1,5 +1,6 @@
 import {query} from '../db.mjs';
 import {parseTeamGoalMarket} from './live-contract-rules.mjs';
+import {recoverLegacyZizobetEventContract} from './legacy-zizobet-corner-contract.mjs';
 
 /** Previous releases stored some ordinary home/away goal totals without a
  * frozen live contract. These totals do not depend on an acceptance-time goal
@@ -24,6 +25,42 @@ export async function backfillPendingTeamGoalContracts({runQuery=query,limit=250
     where id=$1 and status='PENDING' and live_contract is null
       and exists(select 1 from app_ticket t
                  where t.id=app_ticket_line.ticket_id and t.status='PENDING')`,
+    [line.id,JSON.stringify(contract)]);
+  filled+=updated.rowCount??0;
+ }
+ return {examined:rows.length,filled};
+}
+
+
+/** Older native Zizobet team-corner tickets may predate frozen live contracts.
+ * Recover the exact team and line from their immutable quote before live
+ * chronology settlement, so a crossed Under/Over line is not stranded PENDING.
+ */
+export async function backfillPendingTeamCornerContracts({
+ runQuery=query,limit=250,matchId=null
+}={}){
+ const cap=Math.max(1,Math.min(1000,Math.trunc(Number(limit)||250)));
+ const {rows}=await runQuery(\`select l.* from app_ticket_line l
+  join app_ticket t on t.id=l.ticket_id
+  where l.status='PENDING' and t.status='PENDING' and l.live_contract is null
+    and upper(coalesce(l.accepted_contract->>'sourceProviderId',''))='ZIZOBET'
+    and lower(coalesce(l.accepted_contract->>'nativeMarketName',
+       l.accepted_contract->>'providerMarketName',l.market_name,'')) ~ '(corner|kornera)'
+    and coalesce(l.accepted_contract->>'settlementHold','') in
+      ('','NATIVE_PARAMETERS_UNMAPPED','NATIVE_FINAL_RULE_UNMAPPED',
+       'NATIVE_PERIOD_GOAL_UNMAPPED','NATIVE_STATISTIC_UNMAPPED','NATIVE_CONTRACT_REVIEW')
+    and not exists(select 1 from app_settlement_override o where o.line_id=l.id)
+    and ($2::bigint is null or l.match_id=$2)
+  order by t.placed_at,l.id limit $1\`,[cap,matchId==null?null:Number(matchId)]);
+ let filled=0;
+ for(const line of rows){
+  const contract=recoverLegacyZizobetEventContract(line);
+  if(contract?.event!=='corner')continue;
+  const updated=await runQuery(\`update app_ticket_line set live_contract=$2::jsonb
+    where id=$1 and status='PENDING' and live_contract is null
+      and exists(select 1 from app_ticket t
+        where t.id=app_ticket_line.ticket_id and t.status='PENDING')
+      and not exists(select 1 from app_settlement_override o where o.line_id=app_ticket_line.id)\`,
     [line.id,JSON.stringify(contract)]);
   filled+=updated.rowCount??0;
  }
