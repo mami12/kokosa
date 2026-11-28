@@ -605,8 +605,10 @@ export function parseTeamCountMarket(line){
  if(/\b(?:asian|handicap|half|minutes?|interval|player|scorer|penalty|both|each)\b|[&+]/.test(name))return null;
  name=name.replace(/^(?:full time|match)\s*[-–.:]?\s*/,'');
  const m=name.match(/^(?:total\s+)?(home(?: team)?|away(?: team)?|team [12])\s+(?:total\s+)?(?:(yellow|red)\s+)?(goals?|corners?|cards?|fouls?)(?:\s+(?:total|over\s*\/\s*under))?(?:\s*\((\d+(?:[.,]\d+)?)\))?$/) ??
-  name.match(/^(?:total\s+)?(?:(yellow|red)\s+)?(goals?|corners?|cards?|fouls?)\s+(home(?: team)?|away(?: team)?|team [12])(?:\s+(?:total|over\s*\/\s*under))?(?:\s*\((\d+(?:[.,]\d+)?)\))?$/);
- if(!m)return null;
+  name.match(/^(?:total\s+)?(?:(yellow|red)\s+)?(goals?|corners?|cards?|fouls?)\s+(home(?: team)?|away(?: team)?|team [12])(?:\s+(?:total|over\s*\/\s*under))?(?:\s*\((\d+(?:[.,]\d+)?)\))?$/) ??
+  // Some native Zizobet names put the threshold after the team without
+  // parentheses, e.g. "Total Corners awayteam 2.5".
+  name.match(/^(?:total\s+)?(?:(yellow|red)\s+)?(goals?|corners?|cards?|fouls?)\s+(home(?: team)?|away(?: team)?|team [12])(?:\s+(?:total|over\s*\/\s*under))?\s+(\d+(?:[.,]\d+)?)$/); if(!m)return null;
  const first=/^(?:home|away)(?: team)?$|^team [12]$/.test(m[1]);
  const rawSide=first?m[1]:m[3];
  const side=/^(?:home|team 1)\b/.test(rawSide)?'home':
