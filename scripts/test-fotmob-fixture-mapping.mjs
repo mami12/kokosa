@@ -113,15 +113,15 @@ if(process.env.FOTMOB_LIVE_VERIFY==='true'){
   }
   if(verified||detailRequests>=16)break;
  }
- assert.ok(verified,'FotMob live smoke found no regular-time fixture with exact team/UTC identity and explicit corner/card counters in the bounded sample');
+ assert.ok(verified,'FotMob live smoke found no regular-time fixture with exact team/UTC identity and explicit card or aggregate-stat counters in the bounded sample');
  const {match,league,details,real,kickoffIso,statisticCoverage}=verified;
  const eventList=details.content.matchFacts.events.events;
  console.log('PASS FOTMOB LIVE '+JSON.stringify({
   id:String(match.id),league:league,
   home:match.home.name,away:match.away.name,
   kickoff:kickoffIso,score:real.homeScore+'-'+real.awayScore,
-  goalEvents:real.goalEvents.length,cornerEvents:real.cornerEvents.length,
-  cardEvents:real.cardEvents.length,statistics:statisticCoverage,detailRequests
+  goalEvents:real.goalEvents.length,cornerTimelineAvailable:real.cornerTimelineAvailable,
+  cornerEvents:real.cornerEvents.length,cardEvents:real.cardEvents.length,statistics:statisticCoverage,detailRequests
  }));
  const transport=fotMobTransportStatus();
  assert.equal(transport.paused,false,'FotMob did not rate-limit or block the successful live verification');
