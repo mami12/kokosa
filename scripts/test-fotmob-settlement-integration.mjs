@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {LEDGER_SQL} from '../server/ledger/schema.mjs';
 import {parseFotMobPayload} from '../server/stats-providers/match-recovery.mjs';
+import {fotMobTimedIncidents} from '../server/stats-providers/historical-incidents.mjs';
 import {persistHistoricalGoalFacts} from '../server/ledger/historical-event-facts.mjs';
 import {persistHistoricalTimedEvents} from '../server/ledger/historical-timed-events.mjs';
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
 import {gradeStatisticLine} from '../server/ledger/statistic-markets.mjs';
 import {gradeLine} from '../server/ledger/settler.mjs';
 
-// FotMob is used for statistics plus corner/card event verification only.
-// Legacy FotMob goal rows must never authorize goal-market payouts.
+// FotMob supplies statistics and card chronology only. It does not provide
+// a usable corner-event timeline, and its goal rows never authorize payouts.
 const matchId=92820261;
 const summary={status:{scoreStr:'1 - 0',finished:true},home:{score:1},away:{score:0}};
 const details={
@@ -48,8 +49,14 @@ assert.deepEqual([parsed.homeScore,parsed.awayScore],[1,0]);
 assert.deepEqual([parsed.cornersHome,parsed.cornersAway],[2,1]);
 assert.deepEqual([parsed.cardsHome,parsed.cardsAway],[1,1]);
 assert.equal('goalEvents' in parsed,false,'FotMob does not expose goal chronology');
-assert.equal(parsed.cornerTimelineAvailable,true);
+assert.equal(parsed.cornerTimelineAvailable,false);
+assert.deepEqual(parsed.cornerEvents,[]);
 assert.equal(parsed.cardTimelineAvailable,true);
+const projectedFotMob=fotMobTimedIncidents(details.content.matchFacts.events.events);
+assert.equal(projectedFotMob.cornerTimelineAvailable,false);
+assert.deepEqual(projectedFotMob.cornerEvents,[]);
+assert.equal(projectedFotMob.cardEvents.length,2,
+ 'FotMob keeps card chronology while withholding corner chronology');
 
 const db=new PGlite();
 const run=(sql,params=[])=>db.query(sql,params);
@@ -68,11 +75,16 @@ try{
  assert.equal(goalEvidence.stored,false,'FotMob goal facts are rejected at the persistence boundary');
 
  const cornerEvidence=await persistHistoricalTimedEvents(matchId,{
-  source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:parsed.cornerTimelineAvailable,
-  homeCount:parsed.cornersHome,awayCount:parsed.cornersAway,
-  homeScore:parsed.homeScore,awayScore:parsed.awayScore,events:parsed.cornerEvents
+  source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
+  homeCount:2,awayCount:1,homeScore:parsed.homeScore,awayScore:parsed.awayScore,
+  events:[
+   {id:'legacy-corner-1',type:'corner',team:'home',minute:10},
+   {id:'legacy-corner-2',type:'corner',team:'away',minute:45,injury:3},
+   {id:'legacy-corner-3',type:'corner',team:'home',minute:90,injury:4}
+  ]
  },{database});
- assert.equal(cornerEvidence.stored,true,'complete FotMob corner chronology reconciles to the final counters');
+ assert.equal(cornerEvidence.stored,false,
+  'FotMob corner chronology is rejected even if legacy rows look complete');
 
  const cardEvidence=await persistHistoricalTimedEvents(matchId,{
   source:'fotmob',kind:'card',final:true,complete:true,timelineAvailable:parsed.cardTimelineAvailable,
@@ -93,11 +105,11 @@ try{
  assert.equal(await grade('goal','window',{from:20,to:25,choice:true}),null);
 
  // First/next/race/90+ corners.
- assert.equal(await grade('corner','sequence',{target:1,side:'home'}),'WON');
- assert.equal(await grade('corner','sequence',{target:2,side:'away'}),'WON');
- assert.equal(await grade('corner','race',{target:2,side:'home'}),'WON');
- assert.equal(await grade('corner','window',{from:90,to:90,choice:true}),'WON',
-  '90+4 is included in the 90th-minute interval, not dropped from chronology');
+ assert.equal(await grade('corner','sequence',{target:1,side:'home'}),null);
+ assert.equal(await grade('corner','sequence',{target:2,side:'away'}),null);
+ assert.equal(await grade('corner','race',{target:2,side:'home'}),null);
+ assert.equal(await grade('corner','window',{from:90,to:90,choice:true}),null,
+  'FotMob cannot settle corner chronology; another verified source must provide it');
 
  // Card sequence, exact color, and timed window.
  assert.equal(await grade('card','sequence',{target:2,side:'away'}),'WON');
@@ -122,5 +134,5 @@ try{
  assert.equal(gradeStatisticLine({market_name:'Total Red Cards',line:'0.5',outcome_name:'Over'},result),'WON');
  assert.equal(gradeStatisticLine({market_name:'Total Shots on Target',line:'6.5',outcome_name:'Over'},result),'WON');
 
- console.log('PASS FotMob statistics-only integration: corners/cards chronology, 90+ events, intervals, and no FotMob goal settlement');
+ console.log('PASS FotMob integration: cards remain eligible; corner and goal chronology are excluded');
 }finally{await db.close();}
