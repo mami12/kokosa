@@ -97,9 +97,11 @@ export function fotMobIncidents(details){
    const label=String(e?.type??e?.eventType??'').trim()
     .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()
     .replace(/[_-]+/g,' ').replace(/\s+/g,' ');
-   // FotMob currently supplies card incidents only. Do not infer or store
-   // corner events from its sparse matchFacts list.
-   const kind=/card|booking|caution|sending off|dismissal/.test(label)?'card':null;
+   // Keep FotMob goal and card rows in its source-labelled display archive.
+   // They are advisory only: financial goal settlement remains Zizobet-only.
+   // FotMob's sparse list does not provide a dependable corner chronology.
+   const kind=/^(?:goal|own goal|score change|scoring)$/.test(label)?'goal':
+    /card|booking|caution|sending off|dismissal/.test(label)?'card':null;
    if(!kind)continue;
    const clock=minutes(e.time??e.timeStr??e.minute??e.clock);
    const added=count(e.addedTime??e.added_time??e.minuteAdded??e.minAdded??e.time?.added??e.time?.extra);
