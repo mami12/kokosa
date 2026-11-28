@@ -57,8 +57,8 @@ const injuryEvents=fotMobTimedIncidents([
 ]);
 assert.deepEqual(injuryEvents.cornerEvents,[]);
 assert.equal(injuryEvents.cornerTimelineAvailable,false);
-assert.notEqual(injuryEvents.cornerEvents[0].id,injuryEvents.cornerEvents[1].id,
- 'Two distinct added-time corners by the same player are not collapsed');
+assert.equal(injuryEvents.cornerEvents.length,0,
+ 'FotMob added-time corner rows are intentionally not accepted as event evidence');
 
 // FotMob returns a complete event array even when a kind has zero incidents.
 // That is the evidence needed to settle an explicitly recorded 0-0 final total.
@@ -206,7 +206,7 @@ try{
  const missingTotalsLine={...bet('corner','sequence',{target:1,side:'home'}),match_id:missingTotalsId};
  assert.equal(await gradeStoredEventContract(missingTotalsLine,{
   home_score:0,away_score:0,corners_home:null,corners_away:null,cards_home:null,cards_away:null
- },{execute:run}),'WON','A verified FotMob chronology settles a missing primary corner timeline');
+ },{execute:run}),'WON','A verified API-Football chronology settles a missing primary corner timeline');
 
  // Two complete fallback sources with different event order must not be
  // merged or used to guess the result of an ordinal selection.
