@@ -46,6 +46,12 @@ assert.deepEqual(timelineCounterMismatches({
  Match:{Score:'1:0',MatchTimeExtended:'32:00',CornersTeam1:0,CornersTeam2:0},
  TimeLines:[{id:'one-goal',type:'score_change',team:1,gt:10}]
 }),[],'A reconciled goal list does not trigger another request');
+assert.deepEqual(timelineCounterMismatches({
+ Match:{Score:'1:0',MatchTimeExtended:'32:00',CornersTeam1:0,CornersTeam2:0}
+}),['goal'],'A scoreboard with no TimeLines at all enters bounded goal recovery');
+assert.deepEqual(timelineCounterMismatches({
+ Match:{Score:'0:0',MatchTimeExtended:'32:00',CornersTeam1:0,CornersTeam2:0}
+}),[],'No empty timeline retries endlessly when all provider counters are zero');
 assert.equal(projected.events[0].playerName,'First Scorer',
  'The financial/parser path must recognize the same actor fields as the live UI');
 assert.equal(projected.events[0].minute,10);
