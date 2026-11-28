@@ -5,7 +5,8 @@ import {rowOf,infoOf,oddsOf,isZizoId,OFFSET} from './zizobet/normalize.mjs';
 import {rankCompetitionRow} from './football-competitions.mjs';
 import {collectEventEvidence} from './zizobet/event-collector.mjs';
 import {archiveZizobetMatchHistory} from './ledger/zizobet-match-history.mjs';
-import {providerTimeline,inheritEventPlayers} from './live-event-timeline.mjs';
+import {providerTimeline,inheritEventPlayers,mergeProviderTimeline} from './live-event-timeline.mjs';
+import {normalizeLiveFrame} from './ledger/live-observation-store.mjs';
 
 // Keep checking the native event list briefly after FT: providers can publish
 // stoppage-time incidents or timeline corrections after their first final frame.
@@ -39,6 +40,21 @@ export function postFinalHistoryRetryDelay(elapsedMs,intervalMs=60000,attempts=1
  if(count<=40)return 30000;
  return interval;
 }
+/** Compare the native event list with the aggregate counters in the same Zizobet snapshot.
+ * A mismatch triggers a bounded re-fetch; it never fabricates an event.
+ */
+export function timelineCounterMismatches(data){
+ if(!Array.isArray(data?.TimeLines))return [];
+ const frame=normalizeLiveFrame(data);
+ if(!frame.eventListAvailable||frame.rawTimelineTruncated)return [];
+ return ['goal','corner','card','foul'].filter(kind=>{
+  const pair=frame.teams?.[kind];
+  if(!Number.isSafeInteger(pair?.home)||!Number.isSafeInteger(pair?.away))return false;
+  const events=frame.events.filter(event=>event.type===kind);
+  return events.filter(event=>event.team==='home').length!==pair.home||
+   events.filter(event=>event.team==='away').length!==pair.away;
+ });
+}
 export function newlyConfirmedHistoryKinds(previous=[],current=[]){
  const before=new Set(Array.isArray(previous)?previous:[]);
  return [...new Set(Array.isArray(current)?current:[])].filter(kind=>!before.has(kind));
@@ -48,10 +64,19 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
  const meta={teams:new Map(),regions:new Map(),champs:new Map(),liveMarkets:new Map(),preMarkets:new Map(),positions:new Map(),statuses:new Map()};
  const footballLiveMarkets=new Map();
  const state={provider:'ZIZOBET',transport:'MQTT cache invalidations + HTTP snapshots',running:false,cycles:0,syncedAt:null,lastError:null,received:0,kept:0,paused:false,pauses:0,resumes:0};
- const games=new Map(),quotes=new Map(),focused=new Map(),focusAttemptAt=new Map(),inflight=new Map(),dirty=new Set(),versions=new Map(),fullObserved=new Map(),watchedSnapshotAt=new Map(),transitions=new Map(),historyPollAt=new Map(),historyFtStartedAt=new Map(),historyFtAttempts=new Map(),historyConfirmedKinds=new Map(),headerEventSignals=new Map(),eventRefreshIds=new Set();let stopped=false,work=Promise.resolve(),mqtt,catalogAt=0,revision=0;
+ const games=new Map(),quotes=new Map(),focused=new Map(),focusAttemptAt=new Map(),inflight=new Map(),dirty=new Set(),versions=new Map(),fullObserved=new Map(),watchedSnapshotAt=new Map(),transitions=new Map(),historyPollAt=new Map(),historyFtStartedAt=new Map(),historyFtAttempts=new Map(),historyConfirmedKinds=new Map(),historyMismatchAttempts=new Map(),headerEventSignals=new Map(),eventRefreshIds=new Set();let stopped=false,work=Promise.resolve(),mqtt,catalogAt=0,revision=0;
  const queue=fn=>{const p=work.then(()=>stopped||state.paused?undefined:fn());work=p.catch(e=>{state.lastError=e.message;});return p;};
  const headerEventSignal=(row,game)=>{
   const info=infoOf(row,game,meta),signal={};
+  const providerStatus=Number(game.EventStatus??game.MatchStatusID);
+  if(Number.isFinite(providerStatus))signal.providerStatus=providerStatus;
+  if(typeof info.feedStatus==='string'&&info.feedStatus.trim())
+   signal.feedStatus=info.feedStatus.trim().toLowerCase();
+  const rawClock=String(game.MatchTimeExtended??'').match(/^(\\d{1,3}):([0-5]\\d)$/);
+  const clockMinute=rawClock?Number(rawClock[1])+Number(rawClock[2])/60:
+   game.MatchTime==null?null:Number(game.MatchTime);
+  if(Number.isFinite(clockMinute)&&clockMinute>=0)
+   signal.half=Math.floor(clockMinute)>=46?'second':'first';
   if(Number.isSafeInteger(info.homeScore)&&Number.isSafeInteger(info.awayScore))
    signal.score=[info.homeScore,info.awayScore];
   if(Array.isArray(info.periodsScore))
@@ -77,7 +102,8 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   if(headerEventSignals.size>3000)headerEventSignals.delete(headerEventSignals.keys().next().value);
   if(previous&&changed){
    eventRefreshIds.add(id);
-   // Make a failed/immediate refresh eligible for the short retry path.
+   // A new scoreboard/phase delta starts a fresh bounded reconciliation cycle.
+   historyMismatchAttempts.delete(id);
    historyPollAt.set(id,0);
   }
  };
@@ -166,13 +192,22 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   if(startedAt<(versions.get(row.match_id)??0))return;versions.set(row.match_id,startedAt);
   const entry=games.get(Number(row.raw?.nativeId));
   const received=providerTimeline(row.match_id,game.TimeLines,game);
-  // Lightweight provider updates can omit an actor, even for the same ID.
-  // Keep the previously confirmed label without reintroducing deleted events.
-  const timeline=received?inheritEventPlayers(received,entry?.row?.raw?.eventTimeline):received;
-  if(timeline)row={...row,raw:{...row.raw,eventTimeline:timeline}};
-  // Keep the last complete provider timeline across the lightweight headers.
-  // A header carries no incidents and must not erase an observed event minute.
-  if(!timeline&&Array.isArray(entry?.row?.raw?.eventTimeline))row={...row,raw:{...row.raw,eventTimeline:entry.row.raw.eventTimeline}};
+  const previousTimeline=entry?.row?.raw?.eventTimeline??row.raw?.eventTimeline;
+  let timeline;
+  if(Array.isArray(received)){
+   // A partially populated or delayed TimeLines response must not wipe the
+   // last observed goal/corner/card. Replace only kinds reconciled to this
+   // exact Zizobet snapshot's counters.
+   const frame=normalizeLiveFrame({Match:game,
+    ...(Array.isArray(game.TimeLines)?{TimeLines:game.TimeLines}:{})});
+   const verifiedKinds=['goal','corner','card','foul']
+    .filter(kind=>frame.coverage?.[kind+'Through']!=null);
+   const incoming=inheritEventPlayers(received,previousTimeline);
+   timeline=mergeProviderTimeline(previousTimeline,incoming,{
+    verifiedKinds,rawTimelineTruncated:frame.rawTimelineTruncated
+   });
+  }else timeline=previousTimeline;
+  if(Array.isArray(timeline))row={...row,raw:{...row.raw,eventTimeline:timeline}};
   if(entry)entry.row=row;
   await onMatch(row);const info=infoOf(row,game,meta);if(Array.isArray(row.raw?.eventTimeline))info.events=row.raw.eventTimeline;await onInfo(info);
   if(entry&&info.hasOpenOdds!==undefined)entry.pricesSuspended=info.hasOpenOdds===false;
@@ -343,12 +378,22 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
        catch(error){console.warn('[zizobet] confirmed history callback',row.match_id,error?.message);}
       }
       const interval=Math.max(30000,Number(process.env.ZIZO_HISTORY_REFRESH_MS)||60000);
+      const mismatchKinds=timelineCounterMismatches({Match:data.Match,
+       ...(Array.isArray(data.TimeLines)?{TimeLines:data.TimeLines}:{})});
+      let nextDelay=interval;
+      if(mismatchKinds.length){
+       const attempts=(historyMismatchAttempts.get(Number(id))??0)+1;
+       historyMismatchAttempts.set(Number(id),attempts);
+       nextDelay=postFinalHistoryRetryDelay(ended?finalAge:0,interval,attempts);
+      }else historyMismatchAttempts.delete(Number(id));
       historyPollAt.set(Number(id),now()+(ended?
-       postFinalHistoryRetryDelay(finalAge,interval,finishedAttempts):interval));
+       Math.min(postFinalHistoryRetryDelay(finalAge,interval,finishedAttempts),nextDelay):nextDelay));
      }catch(error){
       if(ended){
        const interval=Math.max(30000,Number(process.env.ZIZO_HISTORY_REFRESH_MS)||60000);
-       historyPollAt.set(Number(id),now()+postFinalHistoryRetryDelay(finalAge,interval,finishedAttempts));
+       const attempts=(historyMismatchAttempts.get(Number(id))??0)+1;
+     historyMismatchAttempts.set(Number(id),attempts);
+     historyPollAt.set(Number(id),now()+postFinalHistoryRetryDelay(finalAge,interval,attempts));
       }
       console.warn('[zizobet] match history',row.match_id,error?.message);
      }
@@ -408,7 +453,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
     if(!ids.has(id)){ids.add(id);historyOnlyIds.add(id);}
    }
    if(historyPollAt.size>10000)for(const id of historyPollAt.keys())if(!games.has(id)){
-    historyPollAt.delete(id);historyFtStartedAt.delete(id);historyFtAttempts.delete(id);historyConfirmedKinds.delete(id);
+    historyPollAt.delete(id);historyFtStartedAt.delete(id);historyFtAttempts.delete(id);historyConfirmedKinds.delete(id);historyMismatchAttempts.delete(id);
    }
   }
   for(const[id,t]of transitions){if(now()-t.at>=retentionMs){transitions.delete(id);continue;}if(t.next<=now())ids.add(id);}
