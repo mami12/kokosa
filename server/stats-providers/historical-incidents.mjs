@@ -70,16 +70,20 @@ const make=(event,index,type,team,minute,injury,color=null,detail='')=>({
 
 export function fotMobTimedIncidents(rawEvents){
  if(!Array.isArray(rawEvents))return {cornerEvents:[],cardEvents:[],cornerTimelineAvailable:false,cardTimelineAvailable:false};
- return map(rawEvents,(e,index)=>{
-  const label=String(e?.type??'').toLowerCase();
-  const type=label==='corner'||label==='cornerkick'||label==='corner kick'?'corner':
-   label==='card'?'card':null;
+ // The current FotMob feed used by this application exposes cards, but does
+ // not provide a dependable corner-event list. Never certify an empty list
+ // as "zero corners"; Zizobet/other configured sources own corner chronology.
+ const cards=map(rawEvents,(e,index)=>{
+  const label=String(e?.type??'').toLowerCase().replace(/[\s_-]+/g,'');
+  const detail=e.card??e.cardType??e.detail??'';
+  const type=['card','yellowcard','redcard','booking'].includes(label)?'card':null;
   if(!type)return null;
   const team=e.isHome===true?'home':e.isHome===false?'away':null;
   const minute=minuteOf(e.time),injury=addedOf(e.time);
-  const detail=e.card??e.cardType??e.detail??'';
-  return make(e,index,type,team,minute,injury,type==='card'?colorOf(detail):null,detail);
+  const color=label==='yellowcard'?'yellow':label==='redcard'?'red':colorOf(detail);
+  return make(e,index,type,team,minute,injury,color,detail||label);
  },{emptyListsAreComplete:true});
+ return {...cards,cornerEvents:[],cornerTimelineAvailable:false};
 }
 
 /** API-Football fixture event rows; corners are not assumed to be supplied. */
