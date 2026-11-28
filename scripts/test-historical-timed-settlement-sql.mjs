@@ -128,7 +128,7 @@ try{
    values($1,'Home','Away',0,0,2,1,1,1,'RECOVERY')`,[id]);
  const saved=await persistHistoricalTimedEvents(id,history,{database});
  assert.equal(saved.stored,true);
- assert.deepEqual((await run("select player_id,player_name from app_match_event_fact where match_id=$1 and provider='fotmob' and provider_event_id='c1'",[id])).rows[0],
+ assert.deepEqual((await run("select player_id,player_name from app_match_event_fact where match_id=$1 and provider='apifootball' and provider_event_id='c1'",[id])).rows[0],
    {player_id:'42',player_name:'Corner Taker'},'Backup corner actor is durable in PostgreSQL');
  assert.equal((await persistHistoricalTimedEvents(id,history,{database})).reason,'ALREADY_VERIFIED');
  assert.equal((await persistHistoricalTimedEvents(id,{
