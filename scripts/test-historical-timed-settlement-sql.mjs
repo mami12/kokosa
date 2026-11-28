@@ -6,7 +6,7 @@ import {validateHistoricalTimedEvents,persistHistoricalTimedEvents} from '../ser
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
 import {fotMobTimedIncidents,apiFootballTimedIncidents} from '../server/stats-providers/historical-incidents.mjs';
 
-const history={source:'fotmob',kind:'corner',final:true,complete:true,
+const history={source:'apifootball',kind:'corner',final:true,complete:true,
  timelineAvailable:true,homeCount:2,awayCount:1,events:[
   {id:'c1',type:'corner',team:'home',minute:10,playerId:'42',playerName:'Corner Taker'},
   {id:'c2',type:'corner',team:'away',minute:15},
@@ -45,7 +45,9 @@ const fm=fotMobTimedIncidents([
  {type:'Corner',eventId:17,isHome:true,time:'10'},
  {type:'Card',eventId:18,isHome:false,time:'20',card:'Yellow',player:{id:99,name:'Card Recipient'}}
 ]);
-assert.deepEqual([fm.cornerEvents.length,fm.cardEvents.length],[1,1]);
+assert.deepEqual([fm.cornerEvents.length,fm.cardEvents.length],[0,1]);
+assert.equal(fm.cornerTimelineAvailable,false);
+assert.equal(fm.cardTimelineAvailable,true);
 assert.equal(fm.cardEvents[0].cardColor,'yellow');
 assert.equal(fm.cardEvents[0].playerName,'Card Recipient');
 assert.equal(fm.cardEvents[0].playerId,'99');
@@ -53,18 +55,20 @@ const injuryEvents=fotMobTimedIncidents([
  {type:'Corner',isHome:true,time:'45+2',player:{id:7,name:'Player One'}},
  {type:'Corner',isHome:true,time:'45+4',player:{id:7,name:'Player One'}}
 ]);
-assert.deepEqual(injuryEvents.cornerEvents.map(f=>[f.minute,f.injury]),[[45,2],[45,4]]);
+assert.deepEqual(injuryEvents.cornerEvents,[]);
+assert.equal(injuryEvents.cornerTimelineAvailable,false);
 assert.notEqual(injuryEvents.cornerEvents[0].id,injuryEvents.cornerEvents[1].id,
  'Two distinct added-time corners by the same player are not collapsed');
 
 // FotMob returns a complete event array even when a kind has zero incidents.
 // That is the evidence needed to settle an explicitly recorded 0-0 final total.
 const emptyFotMob=fotMobTimedIncidents([]);
-assert.equal(emptyFotMob.cornerTimelineAvailable,true);
+assert.equal(emptyFotMob.cornerTimelineAvailable,false);
 assert.equal(emptyFotMob.cardTimelineAvailable,true);
-assert.ok(validateHistoricalTimedEvents({
+assert.equal(validateHistoricalTimedEvents({
  source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
- homeCount:0,awayCount:0,events:[]}));
+ homeCount:0,awayCount:0,events:[]}),null,
+ 'An empty FotMob event list cannot certify zero corners');
 assert.ok(validateHistoricalTimedEvents({
  source:'fotmob',kind:'card',final:true,complete:true,timelineAvailable:true,
  homeCount:0,awayCount:0,events:[]}));
@@ -72,12 +76,13 @@ const fotmobNinetyPlus=fotMobTimedIncidents([
  {type:'Corner',eventId:'fotmob-90-plus-4',isHome:true,time:'90+4'},
  {type:'Card',eventId:'fotmob-card-90-plus-2',isHome:false,time:'90+2',card:'Yellow'}
 ]);
-assert.deepEqual(fotmobNinetyPlus.cornerEvents.map(e=>[e.minute,e.injury]),[[90,4]]);
+assert.deepEqual(fotmobNinetyPlus.cornerEvents,[]);
+assert.equal(fotmobNinetyPlus.cornerTimelineAvailable,false);
 assert.deepEqual(fotmobNinetyPlus.cardEvents.map(e=>[e.minute,e.injury,e.cardColor]),[[90,2,'yellow']]);
-assert.ok(validateHistoricalTimedEvents({
+assert.equal(validateHistoricalTimedEvents({
  source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
  homeCount:1,awayCount:0,events:fotmobNinetyPlus.cornerEvents
-}),'A 90+4 FotMob corner is eligible when its final team counters reconcile');
+}),null,'FotMob 90+4 corners are not eligible as corner evidence');
 assert.ok(validateHistoricalTimedEvents({
  source:'fotmob',kind:'card',final:true,complete:true,timelineAvailable:true,
  homeCount:0,awayCount:1,events:fotmobNinetyPlus.cardEvents
@@ -92,7 +97,7 @@ for(const kind of ['corner','card']){
   events.push({id:`${kind}-${base}-plus-${added}`,type:kind,team:'home',
    minute:base,injury:added,...(kind==='card'?{cardColor:'yellow'}:{})});
  }
- const payload={source:'fotmob',kind,final:true,complete:true,timelineAvailable:true,
+ const payload={source:kind==='corner'?'apifootball':'fotmob',kind,final:true,complete:true,timelineAvailable:true,
   homeCount:30,awayCount:0,events};
  const verified=validateHistoricalTimedEvents(payload);
  assert.ok(verified,`${kind}: all first- and second-half stoppage minutes validate`);
@@ -168,7 +173,7 @@ try{
  const stoppageBet=(event,kind,rest)=>({...bet(event,kind,rest),match_id:stoppageId});
  for(const kind of ['corner','card']){
   const stored=(await run(`select minute,phase from app_match_event_fact
-   where match_id=$1 and provider='fotmob' and kind=$2 order by minute`,[stoppageId,kind])).rows;
+   where match_id=$1 and provider=$3 and kind=$2 order by minute`,[stoppageId,kind,kind==='corner'?'apifootball':'fotmob'])).rows;
   assert.deepEqual(stored.map(row=>row.minute),[
    ...Array.from({length:15},(_,i)=>46+i),
    ...Array.from({length:15},(_,i)=>91+i)
@@ -209,7 +214,7 @@ try{
  await run(`insert into app_match_result(match_id,home_team,away_team,home_score,away_score,
    corners_home,corners_away,cards_home,cards_away,source)
    values($1,'Home','Away',0,0,null,null,null,null,'ZIZOBET')`,[disagreementId]);
- const reverseHistory={...history,source:'apifootball',homeScore:0,awayScore:0,
+ const reverseHistory={...history,source:'sportapi',homeScore:0,awayScore:0,
   events:[
    {...history.events[0],id:'a1',team:'away',minute:10},
    {...history.events[1],id:'a2',team:'home',minute:15},
@@ -222,5 +227,5 @@ try{
  assert.equal(await gradeStoredEventContract(disagreementLine,{
   home_score:0,away_score:0,corners_home:null,corners_away:null,cards_home:null,cards_away:null
  },{execute:run}),null,'Conflicting complete timelines leave the ordinal market pending');
- console.log('PASS historical corners/cards SQL: Next Corner, Race, windows, card colours, duplicates, conflicts, missing-primary fallback and rolling holds');
+ console.log('PASS historical corners/cards SQL: API-Football corners, FotMob cards only, Next Corner, Race, windows, stoppage and conflicts');
 }finally{await db.close();}
