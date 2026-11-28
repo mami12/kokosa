@@ -21,13 +21,11 @@ const details={
 };
 
 const incidents=fotMobIncidents(details);
-assert.equal(incidents.length,3,'FotMob incident archive contains corners and cards only');
+assert.equal(incidents.length,2,'FotMob incident archive contains cards only');
 const find=(kind,id)=>incidents.find(item=>item.kind===kind&&item.providerEventId===id);
 assert.equal(find('goal','goal-1'),undefined,'FotMob goals are excluded from the incident archive');
-assert.deepEqual(
- [find('corner','corner-1')?.team,find('corner','corner-1')?.minute,find('corner','corner-1')?.addedMinute],
- ['away',45,2]
-);
+assert.equal(find('corner','corner-1'),undefined,
+ 'FotMob corner incidents are not treated as an available timeline');
 assert.deepEqual(
  [find('card','yellow-1')?.team,find('card','yellow-1')?.minute,find('card','yellow-1')?.addedMinute,find('card','yellow-1')?.cardColor],
  ['home',67,3,'yellow']
@@ -45,14 +43,14 @@ const stored=await storeSupplementalIncidents(101,'fotmob','fotmob-9001',inciden
  payload:details,
  completeKinds:['corner','card']
 });
-assert.deepEqual(stored,{stored:3});
+assert.deepEqual(stored,{stored:2});
 assert.equal(calls.length,3,'Archive reconciles active rows, inserts incidents and stores the source snapshot');
 const deactivation=calls.find(call=>call.sql.startsWith('update app_supplemental_match_incident'));
 assert.deepEqual(deactivation.params[3],['corner','card'],
  'Corners and cards participate in completeness/reconciliation, not only shots');
 const insertion=calls.find(call=>call.sql.includes('insert into app_supplemental_match_incident'));
 const savedRows=JSON.parse(insertion.params[3]);
-assert.deepEqual(new Set(savedRows.map(row=>row.kind)),new Set(['corner','card']));
+assert.deepEqual(new Set(savedRows.map(row=>row.kind)),new Set(['card']));
 assert.ok(savedRows.every(row=>typeof row.provider_event_id==='string'&&row.provider_event_id.length>0),
  'Every stored event retains a stable provider event identity');
 
@@ -65,7 +63,7 @@ const duplicateRows=[
   playerName:'Corner taker',raw:{id:'same-corner',player:'Corner taker'}},
  {providerEventId:'other-corner',kind:'corner',team:'away',minute:13,sourceOrder:2,raw:{id:'other-corner'}}
 ];
-assert.deepEqual(await storeSupplementalIncidents(101,'fotmob','fotmob-9001',duplicateRows,{
+assert.deepEqual(await storeSupplementalIncidents(101,'apifootball','api-9001',duplicateRows,{
  execute:async(sql,params=[])=>{duplicateCalls.push({sql,params});return {rowCount:1};}
 }),{stored:2});
 const duplicateInsert=duplicateCalls.find(call=>call.sql.includes('insert into app_supplemental_match_incident'));
@@ -82,11 +80,11 @@ assert.match(collector,/if\(displayStats&&!board\)await Promise\.all\(rows\.map\
  'Match detail waits for source enrichment before it reads supplemental incidents');
 assert.match(service,/detailTimelineRequested/,
  'Opening a match explicitly requests the FotMob timeline even if aggregate stats are cached');
-assert.match(service,/reconcileKind\('corner'/,
- 'FotMob corner archive completeness is checked against independent team counters');
+assert.doesNotMatch(service,/reconcileKind\('corner'/,
+ 'FotMob does not certify corner event chronology');
 assert.match(service,/reconcileKind\('card'/,
  'FotMob card archive completeness is checked against independent team counters');
 assert.match(service,/entry\.fotmobTimelineChecked=true/,
  'Successful archive refresh is cached to prevent repeated upstream calls');
 
-console.log('PASS FotMob supplemental archive: separate corner/card chronology, stoppage time and durable source-labelled storage');
+console.log('PASS FotMob supplemental archive: card-only chronology, legacy corner retirement and durable storage');
