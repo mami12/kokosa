@@ -95,6 +95,18 @@ const cornerGame={EventStatus:40,MatchStatusID:40,Score:'1:0',
  RESULT_CORNERHT:'4:2',RESULT_CORNERFT:'10:3'};
 assert.deepEqual(providerResultPair(cornerGame,'RESULT_CORNERHT'),{home:4,away:2});
 assert.deepEqual(providerResultPair(cornerGame,'RESULT_CORNERFT'),{home:10,away:3});
+// The native match score stays authoritative. Period rows must never be
+// summed on top of it: three scored goals must not become four just because
+// an extended SetScores payload contains another period/segment.
+const scoreAuthority=infoOf({match_id:8082,service:'LIVE'},{
+ EventStatus:40,MatchStatusID:40,Score:'3:0',
+ SetScores:['2:0','1:0','1:0']
+},{statuses:new Map()});
+assert.deepEqual([scoreAuthority.homeScore,scoreAuthority.awayScore],[3,0],
+ 'SetScores period detail cannot override the authoritative Zizobet Score');
+assert.deepEqual(scoreAuthority.periodsScore,[
+ {t1:2,t2:0},{t1:1,t2:0}
+]);
 const cornerInfo=infoOf({match_id:8081,service:'LIVE'},cornerGame,{statuses:new Map()});
 assert.deepEqual(cornerInfo.stats.home,{corners:10,cornersHT:4,cornersFT:10,corners2H:6});
 assert.deepEqual(cornerInfo.stats.away,{corners:3,cornersHT:2,cornersFT:3,corners2H:1});
