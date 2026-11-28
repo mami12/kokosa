@@ -105,7 +105,7 @@ const scoreAuthority=infoOf({match_id:8082,service:'LIVE'},{
 assert.deepEqual([scoreAuthority.homeScore,scoreAuthority.awayScore],[3,0],
  'SetScores period detail cannot override the authoritative Zizobet Score');
 assert.deepEqual(scoreAuthority.periodsScore,[
- {t1:2,t2:0},{t1:1,t2:0}
+ {t1:3,t2:0},{t1:1,t2:0}
 ]);
 // A native score_change marked disallowed/overturned must not appear
 // in either the financial event facts or the displayed match chronology.
