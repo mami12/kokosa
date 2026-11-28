@@ -8,7 +8,9 @@ export function providerTimeline(matchId,rows,match={}){
  const identities=zizobetEventIdentities(rows);
  const cardEvents=classifyZizobetCardEvents(rows,match);
  for(const [index,row] of rows.entries()){
-  if(row.cancelled||row.canceled||row.disabled||row.isConfirmed===false||/cancelled|canceled|voided/i.test(String(row.status??''))){
+  if(row.cancelled||row.canceled||row.disabled||row.isCancelled===true||row.isCanceled===true||
+     row.isDisallowed===true||row.disallowed===true||row.isOverturned===true||row.overturned===true||
+     row.isConfirmed===false||/cancelled|canceled|voided|disallowed|overturned|ruled\s*out/i.test(String(row.status??''))){
    events.delete(identities[index].id);
    continue;
   }
