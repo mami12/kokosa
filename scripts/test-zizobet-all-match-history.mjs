@@ -4,7 +4,8 @@ import {PGlite} from '@electric-sql/pglite';
 import {LEDGER_SQL} from '../server/ledger/schema.mjs';
 import {projectZizobetHistory,createZizobetHistoryArchive} from '../server/ledger/zizobet-match-history.mjs';
 import {normalizeLiveFrame} from '../server/ledger/live-observation-store.mjs';
-import {startZizoFeed} from '../server/zizobet-feed.mjs';
+import {startZizoFeed,timelineCounterMismatches} from '../server/zizobet-feed.mjs';
+import {providerTimeline,mergeProviderTimeline} from '../server/live-event-timeline.mjs';
 
 const game=(score,clock,events,extra={})=>({
  Match:{GameID:7,Score:score,MatchTimeExtended:clock,MatchStatusID:10,EventStatus:10,
@@ -19,6 +20,32 @@ const g2={id:'goal-2',type:'score_change',gt:22,clk:'22:44',team:2,
 const fixture={home:'Home United',away:'Away United',start_at:'2026-11-12T12:00:00Z'};
 
 const projected=projectZizobetHistory(8000000000007,game('1:0','11:00',[g1]),fixture);
+
+const earlierTimeline=[
+ {id:'goal-home-1',type:'goal',team:'home',minute:10,counterOrdinal:1},
+ {id:'goal-home-2',type:'goal',team:'home',minute:20,counterOrdinal:2},
+ {id:'corner-away-1',type:'corner',team:'away',minute:15,counterOrdinal:1}
+];
+const partialTimeline=mergeProviderTimeline(earlierTimeline,[
+ {id:'goal-home-1',type:'goal',team:'home',minute:10,counterOrdinal:1}
+],{verifiedKinds:[]});
+assert.equal(partialTimeline.filter(event=>event.type==='goal').length,2,
+ 'An incomplete TimeLines response cannot erase a previously observed goal');
+const correctedTimeline=mergeProviderTimeline(earlierTimeline,[
+ {id:'goal-home-1-corrected',type:'goal',team:'home',minute:11,counterOrdinal:1}
+],{verifiedKinds:['goal']});
+assert.deepEqual(correctedTimeline.filter(event=>event.type==='goal').map(event=>event.minute),[11],
+ 'A reconciled goal category replaces its previous timeline, including corrections');
+assert.ok(correctedTimeline.some(event=>event.type==='corner'&&event.id==='corner-away-1'),
+ 'A goal correction must not erase the unverified corner category');
+assert.deepEqual(timelineCounterMismatches({
+ Match:{Score:'2:0',MatchTimeExtended:'32:00',CornersTeam1:0,CornersTeam2:0},
+ TimeLines:[{id:'one-goal',type:'score_change',team:1,gt:10}]
+}),['goal'],'A scoreboard goal missing from TimeLines triggers a targeted refresh');
+assert.deepEqual(timelineCounterMismatches({
+ Match:{Score:'1:0',MatchTimeExtended:'32:00',CornersTeam1:0,CornersTeam2:0},
+ TimeLines:[{id:'one-goal',type:'score_change',team:1,gt:10}]
+}),[],'A reconciled goal list does not trigger another request');
 assert.equal(projected.events[0].playerName,'First Scorer',
  'The financial/parser path must recognize the same actor fields as the live UI');
 assert.equal(projected.events[0].minute,10);
@@ -219,20 +246,28 @@ try{
   await liveFeed.tick();
   assert.equal(detailReads,1,'Initial background history snapshot is fetched');
   assert.deepEqual(publishedInfos.at(-1).events,[]);
-  // The header already knows the new score and corner count. The incident list
-  // arrives in the following full detail request without waiting a minute.
-  score='1:0';homeCorners=1;
+  // The fast header sees the new score/corner count first. Its first
+  // TimeLines fetch is empty, so the provider must be retried quickly without
+  // inventing a goal from the scoreboard.
+  score='1:0';homeCorners=1;events=[];
+  at+=15000;
+  await liveFeed.tick();
+  assert.equal(detailReads,2,'A header score/stat change immediately refreshes TimeLines');
+  assert.deepEqual(publishedInfos.at(-1).events,[]);
+  at+=5000;
+  await liveFeed.tick();
+  assert.equal(detailReads,2,'A mismatch does not cause an unbounded immediate retry');
   events=[
    {id:'goal-31',type:'score_change',gt:36,team:1,player_name:'Scorer'},
    {id:'corner-31',type:'corner_kick',gt:37,team:1}
   ];
-  at+=15000;
+  at+=1000;
   await liveFeed.tick();
-  assert.equal(detailReads,2,'A header score/stat change immediately fetches a fresh TimeLines detail');
+  assert.equal(detailReads,3,'A bounded six-second retry picks up the delayed goal and corner');
   assert.deepEqual(publishedInfos.at(-1).events.map(e=>e.type),['goal','corner']);
   assert.deepEqual(publishedInfos.at(-1).events.map(e=>e.minute),[36,37]);
   await liveFeed.tick();
-  assert.equal(detailReads,2,'Unchanged score and incident counters do not cause another detail request');
+  assert.equal(detailReads,3,'After reconciliation the normal history interval resumes');
  }finally{liveFeed.stop();await liveFeed.drain();}
 }
 
