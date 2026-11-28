@@ -2,8 +2,9 @@
  * Multi-API Match Recovery & Result Historical Collector.
  * Automatically resolves finished matches that were missed during server downtime
  * or lack live FT signals from the primary provider.
- * FotMob is used only for final statistics and corner/card verification.
- * Other configured providers may recover historical goal facts when needed.
+ * FotMob is used for final statistics and card verification only; it does not
+ * provide a usable corner-event chronology. Other configured providers may
+ * recover historical goal/corner facts when needed.
  * Zizobet remains the sole bookmaker odds, live score and goal-timeline source.
  */
 import { query } from '../db.mjs';
@@ -64,7 +65,7 @@ export async function fetchFotMobDate(dateStr) {
 }
 
 /**
- * Fetch detailed match statistics and corner/card incidents from FotMob.
+ * Fetch detailed match statistics and card incidents from FotMob.
  */
 export async function fetchFotMobDetails(matchId,{force=false}={}) {
  const id=String(matchId??'').trim();
@@ -394,9 +395,9 @@ export async function recoverPendingMatch(matchId, { matchName = null, placedAt 
   if(!targetDate||!Number.isFinite(Date.parse(targetDate)))return {recovered:false,reason:'KICKOFF_DATE_NOT_VERIFIED'};
   // Historical APIs must not be polled for matches still in progress.
   if(Date.now()-Date.parse(targetDate)<2*60*60*1000)return {recovered:false,reason:'MATCH_NOT_YET_FINISHED'};
-  // FotMob is deliberately excluded from score and goal recovery. Its
-  // statistics/corner/card fallback runs in the stats service against an
-  // already identified Zizobet fixture and never authorizes a goal result.
+  // FotMob is deliberately excluded from score, goal and corner-event recovery.
+  // Its statistics/card fallback runs only against an already identified
+  // Zizobet fixture and never authorizes a goal or corner-event result.
   const requested=(await runQuery(`select distinct l.live_contract->>'event' as kind
     from app_ticket_line l join app_ticket t on t.id=l.ticket_id
     where l.match_id=$1 and l.status='PENDING' and t.status='PENDING'
@@ -503,7 +504,6 @@ export async function recoverPendingMatch(matchId, { matchName = null, placedAt 
       }catch(error){console.warn('[recovery] historical goal verification:',error.message);}
     }
     for(const [kind,eventKey,flag,prefix] of [
-      ['corner','cornerEvents','cornerTimelineAvailable','corners'],
       ['card','cardEvents','cardTimelineAvailable','cards']
     ]){
       const homeCount=details[prefix+'Home'],awayCount=details[prefix+'Away'];
