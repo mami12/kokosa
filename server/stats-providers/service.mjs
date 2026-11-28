@@ -510,7 +510,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
         }
        }
        try{
-        const incidents=fotMobIncidents(details).filter(item=>item.kind==='card');
+        const incidents=fotMobIncidents(details).filter(item=>['goal','card'].includes(item.kind));
+        const cardIncidents=incidents.filter(item=>item.kind==='card');
         const eventList=details?.content?.matchFacts?.events?.events;
         const shotList=details?.content?.shotmap?.shots;
         const completeKinds=[];
@@ -524,13 +525,19 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
         // A kind is marked complete only when its timed events reconcile with
         // independent team totals. This keeps corrections safe without erasing
         // valid corners/cards merely because another category was returned.
+        const sameFinalScore=final&&parsed.finished&&result&&
+         Number(parsed.homeScore)===Number(result.home_score)&&
+         Number(parsed.awayScore)===Number(result.away_score);
+        if(sameFinalScore)reconcileKind('goal',parsed.homeScore,parsed.awayScore,Array.isArray(eventList));
         reconcileKind('card',parsed.cardsHome,parsed.cardsAway,Array.isArray(eventList));
         reconcileKind('foul',parsed.statistics?.fouls?.home,parsed.statistics?.fouls?.away,Array.isArray(eventList));
         reconcileKind('shot',parsed.statistics?.shots?.home,parsed.statistics?.shots?.away,Array.isArray(shotList));
         await storeSupplementalIncidents(Number(id),'fotmob',fm.match.id,incidents,
          {execute:runQuery,payload:details,completeKinds});
         entry.fotmobTimelineChecked=true;
-        await enrichPrimaryActors(Number(id),'fotmob',primaryActors,incidents,{execute:runQuery});
+        // Keep FotMob goal actors in the source-labelled display archive only.
+        // Never write them into the canonical Zizobet goal facts for settlement.
+        await enrichPrimaryActors(Number(id),'fotmob',primaryActors,cardIncidents,{execute:runQuery});
         await refreshActors();
        }catch(error){
         console.warn('[supplemental incident archive]',String(error?.message??error));
