@@ -56,7 +56,7 @@ const home=liveContract(line('Home Team Total Corners','Over','2.5'));
 const frame={clock:45,counts:{corner:10},teams:{corner:{home:1,away:9}}};
 assert.equal(gradeLiveContract(home,frame),null,'Nine away corners cannot win a HOME corner line');
 assert.equal(gradeLiveContract(home,{...frame,teams:{corner:{home:3,away:7}}}),'WON');
-const awayUnder=liveContract(line('Total Corners awayteam 2.5','Under','2.5'));
+const awayUnder=liveContract(line('Total Corners awayteam 2.5','Under',''));
 assert.deepEqual({kind:awayUnder?.kind,event:awayUnder?.event,side:awayUnder?.side,
  threshold:awayUnder?.threshold},{kind:'under',event:'corner',side:'away',threshold:2.5},
  'Native unparenthesized away-team corner total must freeze a team-scoped contract');
@@ -72,7 +72,7 @@ const liveCornerAtTwelve=async(sql,args)=>{
 };
 assert.equal(await gradeStoredEventContract({
  id:'00000000-0000-4000-8000-000000000003',match_id:8000078091056,
- market_name:'Total Corners awayteam 2.5',outcome_name:'Under',line:'2.5',
+ market_name:'Total Corners awayteam 2.5',outcome_name:'Under',line:'',
  live_contract:awayUnder
 },null,{execute:liveCornerAtTwelve}),'LOST',
  'Three confirmed away corners must lose Under 2.5 immediately during live play');
@@ -82,11 +82,11 @@ assert.equal(await gradeStoredEventContract({
 let recoveredContract=null;
 const legacyLine={id:'legacy-away-corner',match_id:8000078091056,
  market_name:'Total Corners awayteam 2.5',outcome_name:'Under',outcome_key:'Under',
- line:'2.5',period:0,market_key:'zz123@e30',
+ line:'',period:0,market_key:'zz123@e30',
  accepted_contract:{sourceProviderId:'ZIZOBET',providerMarketName:'Total Corners awayteam 2.5',
   nativeMarketName:'Total Corners awayteam 2.5',providerMarketKey:'zz123@e30',
   providerOutcomeName:'Under',nativeOutcomeName:'Under',providerOutcomeKey:'Under',
-  line:'2.5',providerPeriod:0,settlementHold:'NATIVE_FINAL_RULE_UNMAPPED'}};
+  line:'',providerPeriod:0,settlementHold:'NATIVE_FINAL_RULE_UNMAPPED'}};
 const backfill=await backfillPendingTeamCornerContracts({runQuery:async(sql,args)=>{
  if(sql.startsWith('select l.*'))return {rows:[legacyLine]};
  if(sql.startsWith('update app_ticket_line')){
