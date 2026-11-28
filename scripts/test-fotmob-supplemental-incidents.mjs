@@ -21,9 +21,11 @@ const details={
 };
 
 const incidents=fotMobIncidents(details);
-assert.equal(incidents.length,2,'FotMob incident archive contains cards only');
+assert.equal(incidents.length,3,'FotMob incident archive retains goals and cards, but not corners');
 const find=(kind,id)=>incidents.find(item=>item.kind===kind&&item.providerEventId===id);
-assert.equal(find('goal','goal-1'),undefined,'FotMob goals are excluded from the incident archive');
+assert.deepEqual([find('goal','goal-1')?.team,find('goal','goal-1')?.minute,find('goal','goal-1')?.playerName],
+ ['home',12,'Home Scorer'],
+ 'FotMob goals return to their separate display-only incident archive');
 assert.equal(find('corner','corner-1'),undefined,
  'FotMob corner incidents are not treated as an available timeline');
 assert.deepEqual(
@@ -41,16 +43,16 @@ const calls=[];
 const stored=await storeSupplementalIncidents(101,'fotmob','fotmob-9001',incidents,{
  execute:async(sql,params=[])=>{calls.push({sql,params});return {rowCount:1};},
  payload:details,
- completeKinds:['corner','card']
+ completeKinds:['goal','card']
 });
-assert.deepEqual(stored,{stored:2});
+assert.deepEqual(stored,{stored:3});
 assert.equal(calls.length,3,'Archive reconciles active rows, inserts incidents and stores the source snapshot');
 const deactivation=calls.find(call=>call.sql.startsWith('update app_supplemental_match_incident'));
-assert.deepEqual(deactivation.params[3],['corner','card'],
- 'Corners and cards participate in completeness/reconciliation, not only shots');
+assert.deepEqual(deactivation.params[3],['goal','card'],
+ 'Only complete goal and card categories retire old display rows; FotMob corners stay disabled');
 const insertion=calls.find(call=>call.sql.includes('insert into app_supplemental_match_incident'));
 const savedRows=JSON.parse(insertion.params[3]);
-assert.deepEqual(new Set(savedRows.map(row=>row.kind)),new Set(['card']));
+assert.deepEqual(new Set(savedRows.map(row=>row.kind)),new Set(['goal','card']));
 assert.ok(savedRows.every(row=>typeof row.provider_event_id==='string'&&row.provider_event_id.length>0),
  'Every stored event retains a stable provider event identity');
 
@@ -87,4 +89,4 @@ assert.match(service,/reconcileKind\('card'/,
 assert.match(service,/entry\.fotmobTimelineChecked=true/,
  'Successful archive refresh is cached to prevent repeated upstream calls');
 
-console.log('PASS FotMob supplemental archive: card-only chronology, legacy corner retirement and durable storage');
+console.log('PASS FotMob supplemental archive: display-only goals, card chronology, no corners and durable storage');
