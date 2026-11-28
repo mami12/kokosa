@@ -44,15 +44,25 @@ export function postFinalHistoryRetryDelay(elapsedMs,intervalMs=60000,attempts=1
  * A mismatch triggers a bounded re-fetch; it never fabricates an event.
  */
 export function timelineCounterMismatches(data){
- if(!Array.isArray(data?.TimeLines))return [];
+ if(!data?.Match||typeof data.Match!=='object')return [];
  const frame=normalizeLiveFrame(data);
- if(!frame.eventListAvailable||frame.rawTimelineTruncated)return [];
- return ['goal','corner','card','foul'].filter(kind=>{
+ const kinds=['goal','corner','card','foul'];
+ // A score/stat snapshot without TimeLines is still a missing timeline when
+ // it reports one or more incidents. It must enter the short retry path.
+ if(!frame.eventListAvailable){
+  return kinds.filter(kind=>{
+   const pair=frame.teams?.[kind];
+   return Number.isSafeInteger(pair?.home)&&Number.isSafeInteger(pair?.away)&&
+    (pair.home+pair.away)>0;
+  });
+ }
+ return kinds.filter(kind=>{
   const pair=frame.teams?.[kind];
   if(!Number.isSafeInteger(pair?.home)||!Number.isSafeInteger(pair?.away))return false;
   const events=frame.events.filter(event=>event.type===kind);
-  return events.filter(event=>event.team==='home').length!==pair.home||
+  const mismatch=events.filter(event=>event.team==='home').length!==pair.home||
    events.filter(event=>event.team==='away').length!==pair.away;
+  return mismatch||frame.rawTimelineTruncated&&(pair.home+pair.away)>0;
  });
 }
 export function newlyConfirmedHistoryKinds(previous=[],current=[]){
