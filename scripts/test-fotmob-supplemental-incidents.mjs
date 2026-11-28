@@ -48,8 +48,8 @@ const stored=await storeSupplementalIncidents(101,'fotmob','fotmob-9001',inciden
 assert.deepEqual(stored,{stored:3});
 assert.equal(calls.length,3,'Archive reconciles active rows, inserts incidents and stores the source snapshot');
 const deactivation=calls.find(call=>call.sql.startsWith('update app_supplemental_match_incident'));
-assert.deepEqual(deactivation.params[3],['goal','card'],
- 'Only complete goal and card categories retire old display rows; FotMob corners stay disabled');
+assert.deepEqual(deactivation.params[3],['goal','card','corner'],
+ 'Complete goal/card categories retire stale rows, and old FotMob corner rows are always deactivated');
 const insertion=calls.find(call=>call.sql.includes('insert into app_supplemental_match_incident'));
 const savedRows=JSON.parse(insertion.params[3]);
 assert.deepEqual(new Set(savedRows.map(row=>row.kind)),new Set(['goal','card']));
