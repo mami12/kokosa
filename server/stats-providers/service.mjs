@@ -17,7 +17,7 @@ const refreshMs=10*60*1000;
 // Zizobet owns the bookmaker offers, prices, live status, score and goal chronology.
 // FotMob supplies statistics and card chronology only. Zizobet remains the
 // corner authority; other configured providers may recover missing goal/corner chronology.
-const supplementalStats=['shotsOnTarget','fouls','shots','possession','goalKicks','yellow','red','cards'];
+const supplementalStats=['shotsOnTarget','fouls','shots','possession','corners','goalKicks','yellow','red','cards'];
 const requiredStats=['shotsOnTarget','fouls','shots'];
 const supplementalSnapshot=values=>Object.fromEntries(supplementalStats
  .filter(field=>values?.[field]!=null).map(field=>[field,values[field]]));
@@ -541,6 +541,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
         shotsOnTarget:parsed.statistics.shotsOnTarget,
         fouls:parsed.statistics.fouls,
         goalKicks:parsed.statistics.goalKicks,
+        corners:(parsed.cornersHome!=null&&parsed.cornersAway!=null)
+         ?{home:parsed.cornersHome,away:parsed.cornersAway}:null,
         cards:(parsed.cardsHome!=null&&parsed.cardsAway!=null)
          ?{home:parsed.cardsHome,away:parsed.cardsAway}:null,
         yellow:parsed.yellowCards,
