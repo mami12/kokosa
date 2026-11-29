@@ -59,6 +59,16 @@ assert.equal(inter?.match.id,887766,
 assert.equal(await findFotMobFixture('Internazionale Milano','Cagliari',[day],kickoff,
  {fetchDate:async()=>interFixture}).then(x=>x?.match.id),887766,
  'Internazionale Milano must resolve to the same senior club');
+const shortNameFixture={leagues:[{name:'Serie A',matches:[{
+ id:887767,home:{name:'Inter',shortName:'Inter'},
+ away:{name:'Juventus',shortName:'Juve'},status:{utcTime:kickoff}
+}]}]};
+assert.equal(await findFotMobFixture('Inter Milan','Juventus Turin',[day],kickoff,
+ {fetchDate:async()=>shortNameFixture}).then(x=>x?.match.id),887767,
+ 'Zizobet Inter Milan vs Juventus Turin must match FotMob Inter vs Juventus');
+assert.equal(await findFotMobFixture('Juventus Turin','Inter Milan',[day],kickoff,
+ {fetchDate:async()=>shortNameFixture}),null,
+ 'Home/away order is still required when aliases are normalized');
 assert.equal(await findFotMobFixture('Inter Miami','Cagliari',[day],kickoff,
  {fetchDate:async()=>interFixture}),null,
  'Inter Miami must never collapse into Inter Milan');
