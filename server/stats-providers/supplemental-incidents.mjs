@@ -140,7 +140,7 @@ export function fotMobLivetickerIncidents(payload,details){
   .replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
  const matchesTeam=(name,team)=>[team?.name,team?.shortName].some(label=>
   label&&((normalize(name)&&normalize(name)===normalize(label))||teamsMatch(name,label)));
- const escapeRegex=value=>String(value).replace(/[.*+?^$|(){}[\]\\]/g,'\\$&');
+ const escapeRegex=value=>String(value).replace(/[.*+?^$|(){}[\]\\]/g,'\\__KEEP_ESCAPE_REGEX__');
  const teamSideInText=(text,team)=>{
   for(const label of [team?.name,team?.shortName]){
    const value=String(label??'').trim();
@@ -157,25 +157,25 @@ export function fotMobLivetickerIncidents(payload,details){
    const labels=[team?.name,team?.shortName].filter(value=>String(value??'').trim().length>=3);
    for(const label of labels){
     const escaped=escapeRegex(label);
-    if(new RegExp('(?:^|[^a-z0-9])'+escaped+'(?:\\\\s+\\\\w+){0,3}\\\\s+(?:win|wins|won|earn|earns|earned|get|gets|have|has|are awarded|were awarded|force|forces|draw|draws)[^.?!]{0,55}\\\\bcorner\\\\b','i').test(text))
+    if(new RegExp('(?:^|[^a-z0-9])'+escaped+'(?:\\s+\\w+){0,3}\\s+(?:win|wins|won|earn|earns|earned|get|gets|have|has|are awarded|were awarded|force|forces|draw|draws)[^.?!]{0,55}\\bcorner\\b','i').test(text))
      return side;
-    if(new RegExp('\\\\bcorner\\\\b[^.?!]{0,32}\\\\b(?:for|to)\\\\s+'+escaped+'\\\\b','i').test(text))
+    if(new RegExp('\\bcorner\\b[^.?!]{0,32}\\b(?:for|to)\\s+'+escaped+'\\b','i').test(text))
      return side;
-    if(new RegExp('\\\\b'+escaped+'\\\\b[^.?!]{0,28}\\\\b(?:another|a|the)\\\\s+corner\\\\b','i').test(text))
+    if(new RegExp('\\b'+escaped+'\\b[^.?!]{0,28}\\b(?:another|a|the)\\s+corner\\b','i').test(text))
      return side;
-    if(new RegExp('\\\\b'+escaped+'\\\\b[^.?!]{0,28}\\\\b(?:touch|deflection|deflects|turns|puts|heads|clears|blocks)\\\\b[^.?!]{0,50}\\\\b(?:behind|out)\\\\b[^.?!]{0,25}\\\\bcorner\\\\b','i').test(text))
+    if(new RegExp('\\b'+escaped+'\\b[^.?!]{0,28}\\b(?:touch|deflection|deflects|turns|puts|heads|clears|blocks)\\b[^.?!]{0,50}\\b(?:behind|out)\\b[^.?!]{0,25}\\bcorner\\b','i').test(text))
      return side==='home'?'away':'home';
    }
   }
-  if(/\\b(?:the\\s+)?hosts?\\b[^.?!]{0,38}\\b(?:have|has|win|wins|earn|earned|get|another)\\b[^.?!]{0,28}\\bcorner\\b/i.test(text))
+  if(/\b(?:the\s+)?hosts?\b[^.?!]{0,38}\b(?:have|has|win|wins|earn|earned|get|another)\b[^.?!]{0,28}\bcorner\b/i.test(text))
    return 'home';
-  if(/\\b(?:the\\s+)?visitors?\\b[^.?!]{0,38}\\b(?:have|has|win|wins|earn|earned|get|another)\\b[^.?!]{0,28}\\bcorner\\b/i.test(text))
+  if(/\b(?:the\s+)?visitors?\b[^.?!]{0,38}\b(?:have|has|win|wins|earn|earned|get|another)\b[^.?!]{0,28}\bcorner\b/i.test(text))
    return 'away';
-  if(/\\b(?:the\\s+)?visitors?\\b[^.?!]{0,45}\\b(?:deal with|defend|clear|head clear|punch out)\\b[^.?!]{0,35}\\bcorner\\b/i.test(text))
+  if(/\b(?:the\s+)?visitors?\b[^.?!]{0,45}\b(?:deal with|defend|clear|head clear|punch out)\b[^.?!]{0,35}\bcorner\b/i.test(text))
    return 'home';
-  if(/\\b(?:the\\s+)?hosts?\\b[^.?!]{0,45}\\b(?:deal with|defend|clear|head clear|punch out)\\b[^.?!]{0,35}\\bcorner\\b/i.test(text))
+  if(/\b(?:the\s+)?hosts?\b[^.?!]{0,45}\b(?:deal with|defend|clear|head clear|punch out)\b[^.?!]{0,35}\bcorner\b/i.test(text))
    return 'away';
-  const behind=/\\b(?:touch|deflection|deflects|takes it|turns it|puts it|heads it|clears it|blocks it)\\b[^.?!]{0,45}\\b(?:behind|out)\\b[^.?!]{0,25}\\bcorner\\b/i.test(text);
+  const behind=/\b(?:touch|deflection|deflects|takes it|turns it|puts it|heads it|clears it|blocks it)\b[^.?!]{0,45}\b(?:behind|out)\b[^.?!]{0,25}\bcorner\b/i.test(text);
   if(behind&&homeMentioned&&!awayMentioned)return 'away';
   if(behind&&awayMentioned&&!homeMentioned)return 'home';
   return null;
@@ -186,11 +186,11 @@ export function fotMobLivetickerIncidents(payload,details){
      event.disabled===true||event.isDisallowed===true||event.isPenaltyShootoutEvent===true)continue;
   const label=String(event.type??event.eventType??event.event_type??'').trim()
    .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()
-   .replace(/[_-]+/g,' ').replace(/\\s+/g,' ');
+   .replace(/[_-]+/g,' ').replace(/\s+/g,' ');
   const description=String(event.text??event.comment??event.description??event.message??'')
-   .replace(/[\\u200e\\u200f\\u202a-\\u202e]/g,'').replace(/\\s+/g,' ').trim();
+   .replace(/[\u200e\u200f\u202a-\u202e]/g,'').replace(/\s+/g,' ').trim();
   const explicitCorner=/^(?:corner|corner kick|corner awarded)$/.test(label);
-  const commentaryCorner=['comment','highlight'].includes(label)&&/\\bcorner(?:s)?\\b/i.test(description);
+  const commentaryCorner=['comment','highlight'].includes(label)&&/\bcorner(?:s)?\b/i.test(description);
   if(!explicitCorner&&!commentaryCorner)continue;
   const team=sideOfText(description)??(
    ['home','away'].includes(String(event.teamEvent??'').toLowerCase())
@@ -201,7 +201,7 @@ export function fotMobLivetickerIncidents(payload,details){
   const elapsed=count(event.elapsed);
   const minute=elapsed!==null&&elapsed<=130?elapsed:parsedMain.minute;
   const timeAdded=event.time?.added??event.addedTime??event.added_time;
-  const timeAddedCount=count(String(timeAdded??'').replace(/^\\s*\\+/,''));
+  const timeAddedCount=count(String(timeAdded??'').replace(/^\s*\+/,''));
   const elapsedPlus=count(event.elapsedPlus);
   const parsedAdded=parsedMain.addedMinute??0;
   const addedMinute=timeAddedCount!==null&&timeAddedCount>0?timeAddedCount:
@@ -219,7 +219,7 @@ export function fotMobLivetickerIncidents(payload,details){
   const baseId=id!=null&&String(id).trim()?
    'ltc:'+String(id).trim().slice(0,160):
    'ltc:'+eventId('fotmob-ltc','corner',index,event);
-  const mentions=[...description.matchAll(/\\bcorner(?:s)?\\b/gi)].length;
+  const mentions=[...description.matchAll(/\bcorner(?:s)?\b/gi)].length;
   const copies=Math.max(1,Math.min(mentions,4));
   for(let n=0;n<copies;n++){
    const occurrence=(occurrences.get(baseId)??0)+1;
