@@ -1,4 +1,6 @@
 import {query} from '../db.mjs';
+import {getMatchById} from '../matches.mjs';
+import {teamStatisticsFromRow} from '../match-statistics.mjs';
 import {eventMarketRequirement} from './event-market-policy.mjs';
 import {settlementStatisticFields} from './settlement-review.mjs';
 import {isProvenTwoWayTotalPush} from './settler.mjs';
@@ -6,6 +8,67 @@ import {isProvenTwoWayTotalPush} from './settler.mjs';
 const NOTICE_LIFETIME_MS=48*60*60*1000;
 const text=value=>String(value??'').trim();
 const nowDate=value=>{const n=new Date(value).getTime();return Number.isFinite(n)?n:0;};
+const validWhole=value=>value!=null&&value!==''&&Number.isSafeInteger(Number(value))&&Number(value)>=0
+ ?Number(value):null;
+const pairFrom=(home,away)=>{
+ const h=validWhole(home),a=validWhole(away);
+ return h===null||a===null?null:{home:h,away:a};
+};
+const addPairs=(yellow,red)=>{
+ if(!yellow||!red)return null;
+ return {home:yellow.home+red.home,away:yellow.away+red.away};
+};
+const observedMatchAt=match=>Math.max(
+ ...[match?.score_at,match?.clock_at,match?.feed_status_at,match?.updated_at]
+  .map(value=>nowDate(value))
+);
+function currentMatchEvidence(match,archive){
+ let details=archive?.details??{};
+ if(typeof details==='string'){try{details=JSON.parse(details);}catch{details={};}}
+ const archiveAt=nowDate(archive?.observed_at);
+ const matchAt=observedMatchAt(match);
+ const liveScore=pairFrom(match?.home_score,match?.away_score);
+ const liveMinute=match?.match_time_ms!=null&&Number.isFinite(Number(match.match_time_ms))&&Number(match.match_time_ms)>=0
+  ?Number(match.match_time_ms)/60000
+  :match?.live_minute!=null&&Number.isFinite(Number(match.live_minute))?Number(match.live_minute):null;
+ const memoryHasCurrent=!!match&&(liveScore!==null||liveMinute!==null||
+  String(match.service??'').toUpperCase()==='LIVE');
+ const useMemory=memoryHasCurrent&&(!archiveAt||!matchAt||matchAt>=archiveAt);
+ const teams=useMemory?teamStatisticsFromRow(match):{home:null,away:null};
+ const archiveScore=pairFrom(details.goals?.home,details.goals?.away);
+ const score=useMemory?(liveScore??archiveScore):archiveScore??liveScore;
+ const minute=useMemory?(liveMinute??(Number.isFinite(Number(details.clockMinute))?Number(details.clockMinute):null))
+  :(Number.isFinite(Number(details.clockMinute))?Number(details.clockMinute):liveMinute);
+ const phase=useMemory
+  ?(String(match.feed_status??'').trim()&&!/^(?:not started|prematch)$/i.test(String(match.feed_status).trim())
+    ?String(match.feed_status).trim():null)
+  :(details.phase!=null?String(details.phase):null);
+ const service=String(useMemory?match.service??'': '').toUpperCase();
+ const feedPhase=String(useMemory?match.feed_status??'':details.phase??'').trim();
+ const finished=useMemory
+  ?String(match.status??'').toLowerCase()==='ended'||/^(?:ft|full.?time|finished|ended)$/i.test(feedPhase)
+  :Number(details.phase)===40;
+ const live=useMemory
+  ?service==='LIVE'||/^(?:live|1h|2h|first half|second half)$/i.test(feedPhase)
+  :!finished&&minute!==null;
+ const status=finished?'FINISHED':live?'LIVE':service==='PREMATCH'?'PREMATCH':'UNKNOWN';
+ const home=useMemory?teams.home:null,away=useMemory?teams.away:null;
+ const corners=useMemory?pairFrom(home?.corners,away?.corners):pairFrom(details.corners?.home,details.corners?.away);
+ const yellow=useMemory?pairFrom(home?.yellow,away?.yellow):pairFrom(details.yellowCards?.home,details.yellowCards?.away);
+ const red=useMemory?pairFrom(home?.red,away?.red):pairFrom(details.redCards?.home,details.redCards?.away);
+ const fouls=useMemory?pairFrom(home?.fouls,away?.fouls):pairFrom(details.fouls?.home,details.fouls?.away);
+ const shots=useMemory?pairFrom(home?.shots,away?.shots):pairFrom(details.shots?.home,details.shots?.away);
+ const observedAt=useMemory?(match.score_at??match.clock_at??match.feed_status_at??match.updated_at??null)
+  :(archive?.observed_at??null);
+ if(!score&&minute===null&&!corners&&!yellow&&!red&&!fouls&&!shots&&status==='UNKNOWN')return null;
+ return {
+  status,scoreHome:score?.home??null,scoreAway:score?.away??null,
+  minute,phase:phase??(status==='LIVE'?'LIVE':feedPhase||null),
+  counters:{corners,cards:addPairs(yellow,red),yellowCards:yellow,redCards:red,fouls,shots},
+  source:useMemory?'ZIZOBET_LIVE_FEED':'ZIZOBET_HISTORY_ARCHIVE',
+  observedAt:observedAt?new Date(observedAt).toISOString():null
+ };
+}
 
 /**
  * FotMob is a second view of the same incident stream, not an instruction to
@@ -101,7 +164,7 @@ export function reviewReason(row,now=Date.now()){
  if(now-nowDate(row.placed_at)<6*60*60*1000)return null;
  return 'MISSING_FINAL_RESULT';
 }
-export async function manualReviewQueue({runQuery=query,limit=150,offset=0,reviewOnly=false,now=Date.now()}={}){
+export async function manualReviewQueue({runQuery=query,getMatch=getMatchById,limit=150,offset=0,reviewOnly=false,now=Date.now()}={}){
  const cap=Math.min(2000,Math.max(1,Math.trunc(Number(limit)||150)));
  const start=Math.max(0,Math.trunc(Number(offset)||0));
  const scanLimit=Math.min(20000,cap*(reviewOnly?10:1));
@@ -180,6 +243,23 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
  }
  const matchIds=[...new Set(items.map(item=>Number(item.matchId)).filter(id=>Number.isSafeInteger(id)&&id>0))];
  const eventsByMatch=new Map(),coverageByMatch=new Map();
+ const [archiveResult,currentPairs]=matchIds.length?await Promise.all([
+  runQuery("select match_id,details,observed_at from app_zizobet_match_history where match_id=any($1::bigint[])",[matchIds])
+   .catch(error=>{console.warn('[manual review] Zizobet current archive unavailable:',error?.message??error);return {rows:[]};}),
+  Promise.all(matchIds.map(async id=>{
+   try{return [String(id),await getMatch(id)] as const;}
+   catch(error){console.warn('[manual review] current match state unavailable:',id,error?.message??error);return [String(id),null] as const;}
+  }))
+ ]):[{rows:[]},[]];
+ const archives=new Map((archiveResult.rows??[]).map(row=>{
+  let details=row.details??{};
+  if(typeof details==='string'){try{details=JSON.parse(details);}catch{details={};}}
+  return [String(row.match_id),{details,observed_at:row.observed_at}];
+ }));
+ const currentMatches=new Map(currentPairs);
+ for(const item of items){
+  item.currentMatch=currentMatchEvidence(currentMatches.get(String(item.matchId)),archives.get(String(item.matchId)));
+ }
  if(matchIds.length){
   const eventRows=(await runQuery(`with confirmed as (
     select c.match_id,c.provider as coverage_provider,c.kind as coverage_kind,c.through_minute,c.complete,
