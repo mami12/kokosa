@@ -283,7 +283,7 @@ function broadcastFeedState() {
  */
 let lastDeletedHistoryCleanup = 0;
 let lastUnbetEvidenceCleanup = 0;
-const settlementHealth = {lastAttemptAt:null,lastSuccessAt:null,lastError:null,lastResult:null};
+const settlementHealth = {lastAttemptAt:null,lastSuccessAt:null,lastError:null,lastResult:null,watchdogRecoveries:0,lastWatchdogRecoveryAt:null};
 function runSettlementWatchdog(){
   if(shuttingDown||!ledgerReady)return;
   const now=Date.now();
@@ -292,6 +292,8 @@ function runSettlementWatchdog(){
   const cooldownPassed=now-lastSettlementWatchdogRecoveryAt>=60000;
   if(busyFor>180000&&cooldownPassed){
     lastSettlementWatchdogRecoveryAt=now;
+    settlementHealth.watchdogRecoveries++;
+    settlementHealth.lastWatchdogRecoveryAt=new Date(now).toISOString();
     settlementHealth.lastError='SETTLEMENT_WATCHDOG_RECOVERY';
     console.warn('[settle] watchdog: current pass exceeded 180s; starting a guarded recovery pass');
     settlementBusy=false;
@@ -302,6 +304,8 @@ function runSettlementWatchdog(){
   }
   if(!settlementBusy&&cooldownPassed&&(!Number.isFinite(lastSuccess)||now-lastSuccess>90000)){
     lastSettlementWatchdogRecoveryAt=now;
+    settlementHealth.watchdogRecoveries++;
+    settlementHealth.lastWatchdogRecoveryAt=new Date(now).toISOString();
     console.warn('[settle] watchdog: no successful pass for over 90s; retrying settlement loop');
     void runSettlement('watchdog stale-loop recovery');
   }
