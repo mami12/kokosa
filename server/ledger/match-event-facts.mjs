@@ -70,6 +70,8 @@ alter table app_match_event_coverage add column if not exists sample_first_seen_
 alter table app_match_event_coverage add column if not exists confirmed_at timestamptz;
 `;
 const validKind = new Set(['goal','corner','card','foul','offside']);
+// Offside rows are display/coverage facts only; this table intentionally stores no offside financial facts.
+const persistedFactKinds = new Set(['goal','corner','card','foul']);
 const validSide = new Set(['home','away']);
 // A complete, fixture-matched historical timeline may fill a missing Zizobet event chronology.
 const HISTORICAL_TIMED_EVENT_PROVIDERS = new Set(['fotmob','apifootball','sportapi','goalapi','bsd','worldcup26']);
@@ -108,7 +110,7 @@ export async function persistVerifiedEventFacts(matchId, frame, execute, observe
  if(!Number.isFinite(observed.getTime()))throw new Error('Invalid event observation timestamp');
  if(frame?.source!=='zizobet'||!Array.isArray(frame.events))return 0;
  let stored=0;
- for(const kind of validKind){
+ for(const kind of persistedFactKinds){
   const through=Number(frame.coverage?.[kind+'Through']);
   if(frame.coverage?.[kind+'Through']==null||!Number.isFinite(through)||through<0||through>130)continue;
   const counts=frame.teams?.[kind];

@@ -200,9 +200,23 @@ try{
  assert.equal(await judge('window-total',{from:20,to:30,choice:'exact',target:1}),'WON');
  assert.equal(await judge('window-total',{from:20,to:30,choice:'atLeast',target:2}),'LOST');
 
- // Offside is not a persisted match-event-fact kind in this ledger.
- // The Zizobet normalizer may display offside data, but it must not be inserted
- // into the goal/corner/card/foul financial fact table.
+ // Offside remains display/coverage-only. Its presence in one snapshot
+ // must not make the financial fact transaction fail and roll back a goal.
+ const offsideFixture=matchId+991;
+ const mixedOffsideFrame={
+  source:'zizobet',ended:true,
+  events:[
+   {id:'mixed-goal-1',type:'goal',team:'home',minute:12,seconds:720,phase:'1H'},
+   {id:'mixed-offside-1',type:'offside',team:'home',minute:22,seconds:1320,phase:'1H'}
+  ],
+  coverage:{goalThrough:130,offsideThrough:130},
+  teams:{goal:{home:1,away:0},offside:{home:1,away:0}}
+ };
+ assert.equal(await persistVerifiedEventFacts(offsideFixture,mixedOffsideFrame,run,now),1,
+  'An offside row must not abort persistence of an otherwise reconciled goal');
+ assert.equal(Number((await run("select count(*) as n from app_match_event_fact where match_id=$1 and provider='zizobet' and kind='goal' and active=true",[offsideFixture])).rows[0].n),1);
+ assert.equal(Number((await run("select count(*) as n from app_match_event_fact where match_id=$1 and provider='zizobet' and kind='offside'",[offsideFixture])).rows[0].n),0,
+  'Offside remains outside the financial event-fact table');
 
 
 
