@@ -93,8 +93,8 @@ export function fotMobTimedIncidents(rawEvents,details=null){
  };
  return map(rawEvents,(e,index)=>{
   const rawLabel=String(e?.type??e?.eventType??e?.event_type??'')
-   .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().replace(/[\\s_-]+/g,' ').trim();
-  const compact=rawLabel.replace(/\\s+/g,'');
+   .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().replace(/[\s_-]+/g,' ').trim();
+  const compact=rawLabel.replace(/\s+/g,'');
   const detail=e?.card??e?.cardType??e?.card_type??e?.detail??e?.description??'';
   const type=/^(?:corner|corner kick|corner awarded)$/.test(rawLabel)?'corner':
    /^(?:card|yellow card|red card|booking|caution|sending off|dismissal|yellowcard|redcard)$/.test(compact)?'card':null;
