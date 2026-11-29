@@ -18,6 +18,22 @@ const addPairs=(yellow,red)=>{
  if(!yellow||!red)return null;
  return {home:yellow.home+red.home,away:yellow.away+red.away};
 };
+async function loadCurrentMatchRows(ids,getMatch){
+ const result=new Map();
+ // Bound DB-mode reads; in-memory mode remains cheap, but an admin page can
+ // contain hundreds of distinct fixtures and must not fan out 2,000 queries.
+ for(let offset=0;offset<ids.length;offset+=16){
+  const batch=await Promise.all(ids.slice(offset,offset+16).map(async id=>{
+   try{return [String(id),await getMatch(id)];}
+   catch(error){
+    console.warn('[manual review] current match state unavailable:',id,error?.message??error);
+    return [String(id),null];
+   }
+  }));
+  for(const [id,row] of batch)result.set(id,row);
+ }
+ return result;
+}
 const observedMatchAt=match=>Math.max(
  ...[match?.score_at,match?.clock_at,match?.feed_status_at,match?.updated_at]
   .map(value=>nowDate(value))
@@ -264,20 +280,16 @@ export async function manualReviewQueue({runQuery=query,getMatch=getMatchById,li
  }
  const matchIds=[...new Set(items.map(item=>Number(item.matchId)).filter(id=>Number.isSafeInteger(id)&&id>0))];
  const eventsByMatch=new Map(),coverageByMatch=new Map();
- const [archiveResult,currentPairs]=matchIds.length?await Promise.all([
+ const [archiveResult,currentMatches]=matchIds.length?await Promise.all([
   runQuery("select match_id,details,observed_at from app_zizobet_match_history where match_id=any($1::bigint[])",[matchIds])
    .catch(error=>{console.warn('[manual review] Zizobet current archive unavailable:',error?.message??error);return {rows:[]};}),
-  Promise.all(matchIds.map(async id=>{
-   try{return [String(id),await getMatch(id)];}
-   catch(error){console.warn('[manual review] current match state unavailable:',id,error?.message??error);return [String(id),null];}
-  }))
- ]):[{rows:[]},[]];
+  loadCurrentMatchRows(matchIds,getMatch)
+ ]):[{rows:[]},new Map()];
  const archives=new Map((archiveResult.rows??[]).map(row=>{
   let details=row.details??{};
   if(typeof details==='string'){try{details=JSON.parse(details);}catch{details={};}}
   return [String(row.match_id),{details,observed_at:row.observed_at}];
  }));
- const currentMatches=new Map(currentPairs);
  for(const item of items){
   item.currentMatch=currentMatchEvidence(currentMatches.get(String(item.matchId)),archives.get(String(item.matchId)));
  }
