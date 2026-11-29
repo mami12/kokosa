@@ -158,7 +158,15 @@ function eventTime(event: TimelineEvent) {
   return eventMinuteLabel(event) + "'" + seconds;
 }
 function statusText(status: string) {
-  return ({ WON: 'Fituese', LOST: 'Humbëse', VOID: 'E pavlefshme', PENDING: 'Në pritje' } as Record<string, string>)[status] ?? status;
+  return ({
+    WON: 'Fituese',
+    LOST: 'Humbëse',
+    VOID: 'E pavlefshme',
+    PENDING: 'Në pritje',
+    CANCELLED: 'Anuluar',
+    REVERTED: 'Rikthyer',
+    CASHED_OUT: 'Cash Out',
+  } as Record<string, string>)[status] ?? status;
 }
 
 function PlacementEvidence({ item }: { item: ReviewItem }) {
@@ -424,19 +432,27 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState(0);
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
-  const [allPendingTickets, setAllPendingTickets] = useState<any[]>([]);
-  const [pendingTicketsError, setPendingTicketsError] = useState('');
+  const [allTickets, setAllPendingTickets] = useState<any[]>([]);
+  const [allTicketsError, setAllTicketsError] = useState('');
   const [expandedMatchId, setExpandedMatchId] = useState<string | null>(null);
 
-  async function loadAllPendingTickets() {
+  async function loadAllTickets() {
     if (onlyLineId) return;
     try {
-      const response = await apiClient.get('/admin/tickets', { params: { limit: 10000 } });
-      const rows = Array.isArray(response.data) ? response.data : [];
-      setAllPendingTickets(rows.filter((ticket: any) => ticket.status === 'PENDING'));
-      setPendingTicketsError('');
+      const pageSize = 1000;
+      const allRows: any[] = [];
+      let offset = 0;
+      while (true) {
+        const response = await apiClient.get('/admin/tickets', { params: { limit: pageSize, offset } });
+        const rows = Array.isArray(response.data) ? response.data : [];
+        allRows.push(...rows);
+        if (rows.length < pageSize) break;
+        offset += rows.length;
+      }
+      setAllPendingTickets(allRows);
+      setAllTicketsError('');
     } catch (e: any) {
-      setPendingTicketsError(e.response?.data?.message ?? 'Biletat Pending nuk u ngarkuan.');
+      setAllTicketsError(e.response?.data?.message ?? 'Biletat nuk u ngarkuan.');
     }
   }
 
@@ -468,10 +484,10 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
 
   useEffect(() => {
     void load();
-    void loadAllPendingTickets();
+    void loadAllTickets();
     const id = window.setInterval(() => {
       void load();
-      void loadAllPendingTickets();
+      void loadAllTickets();
     }, 15000);
     return () => window.clearInterval(id);
   }, [onlyLineId]);
@@ -488,10 +504,10 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
     });
   }, [items, search, statusFilter]);
 
-  const pendingMatchGroups = useMemo(() => {
+  const matchTicketGroups = useMemo(() => {
     const term = search.trim().toLowerCase();
     const groups = new Map<string, { matchName: string; tickets: { ticket: any; lines: any[] }[] }>();
-    for (const ticket of allPendingTickets) {
+    for (const ticket of allTickets) {
       const username = String(ticket.user?.username ?? 'guest');
       const ticketMetaMatches = !term || [ticket.id, ticket.bookingCode, username].some(value =>
         String(value ?? '').toLowerCase().includes(term));
@@ -516,7 +532,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
     }
     return [...groups.entries()].map(([key, group]) => ({ key, ...group }))
       .sort((a, b) => a.matchName.localeCompare(b.matchName));
-  }, [allPendingTickets, search]);
+  }, [allTickets, search]);
 
   const change = (id: string, key: keyof Decision, value: string) => setDecisions(prev => ({
     ...prev,
@@ -615,20 +631,20 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
       </div>
 
       {!onlyLineId && (
-        <section aria-label="Të gjitha biletat Pending sipas ndeshjes" className="space-y-2 rounded-xl border border-tertiary bg-secondary/60 p-3 sm:p-4">
+        <section aria-label="Të gjitha biletat sipas ndeshjes" className="space-y-2 rounded-xl border border-tertiary bg-secondary/60 p-3 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-white">Të gjitha biletat Pending sipas ndeshjes</h3>
+              <h3 className="text-sm font-bold text-white">Të gjitha biletat sipas ndeshjes</h3>
               <p className="mt-1 text-[11px] text-text-secondary">Përfshihen të gjithë përdoruesit. Brenda çdo ndeshjeje shfaqen vetëm tregjet e asaj ndeshjeje.</p>
             </div>
-            <span className="text-[11px] text-text-secondary">{allPendingTickets.length} bileta Pending</span>
+            <span className="text-[11px] text-text-secondary">{allTickets.length} bileta</span>
           </div>
-          {pendingTicketsError && <p role="alert" className="text-xs text-rose-300">{pendingTicketsError}</p>}
-          {!pendingTicketsError && pendingMatchGroups.length === 0 && (
-            <p className="py-4 text-center text-xs text-text-secondary">Nuk ka bileta Pending për këtë kërkim.</p>
+          {allTicketsError && <p role="alert" className="text-xs text-rose-300">{allTicketsError}</p>}
+          {!allTicketsError && matchTicketGroups.length === 0 && (
+            <p className="py-4 text-center text-xs text-text-secondary">Nuk ka bileta për këtë kërkim.</p>
           )}
           <div className="divide-y divide-tertiary/70">
-            {pendingMatchGroups.map(group => {
+            {matchTicketGroups.map(group => {
               const expanded = expandedMatchId === group.key;
               const lineCount = group.tickets.reduce((total, entry) => total + entry.lines.length, 0);
               const userCount = new Set(group.tickets.map(entry => entry.ticket.user?.username || 'guest')).size;
@@ -655,6 +671,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                             <div className="min-w-0 text-xs font-bold text-white">
                               <span>#{String(ticket.id).slice(0, 8).toUpperCase()}</span>
                               <span className="ml-2 text-sky-200">{ticket.user?.username || 'Përdorues i panjohur'}</span>
+                              <span className="ml-2 rounded border border-tertiary px-1.5 py-0.5 text-[10px] text-white">{statusText(String(ticket.status ?? 'PENDING'))}</span>
                               {ticket.bookingCode && <span className="ml-2 font-mono text-[10px] text-text-secondary">{ticket.bookingCode}</span>}
                             </div>
                             <span className="text-[10px] text-text-secondary">{ticket.placedAt ? formatDateTime(ticket.placedAt) : ''} · Bast: {money(ticket.stake)} Lek</span>
