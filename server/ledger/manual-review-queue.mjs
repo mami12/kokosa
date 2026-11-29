@@ -114,7 +114,7 @@ export function dedupeFotMobTimelineAgainstPrimary(events=[]){
   const left=normalizeName(primary.playerName),right=normalizeName(backup.playerName);
   if(left&&right&&left!==right)return false;
   if(adjacentMinute&&(!left||!right||left!==right))return false;
-  const a=Number(primary.seconds),b=Number(backup.seconds);
+  const a=primary.seconds==null?NaN:Number(primary.seconds),b=backup.seconds==null?NaN:Number(backup.seconds);
   if(Number.isFinite(a)&&Number.isFinite(b))
    return Math.abs(a-b)<=(adjacentMinute?90:60);
   return !adjacentMinute||Boolean(left&&right&&left===right);
@@ -144,7 +144,7 @@ export function dedupeFotMobTimelineAgainstPrimary(events=[]){
     const candidateMinute=eventMinute(candidate.event);
     const adjacentMinute=candidateMinute!==minute;
     if(candidate.used||!compatible(candidate.event,event,adjacentMinute))continue;
-    const a=Number(candidate.event.seconds),b=Number(event.seconds);
+    const a=candidate.event.seconds==null?NaN:Number(candidate.event.seconds),b=event.seconds==null?NaN:Number(event.seconds);
     const secondDistance=Number.isFinite(a)&&Number.isFinite(b)?Math.abs(a-b):0;
     const score=(adjacentMinute?1000:0)+secondDistance;
     if(score<matchScore){match=candidate;matchScore=score;}
