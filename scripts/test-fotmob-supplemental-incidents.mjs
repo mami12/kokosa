@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {fotMobIncidents,storeSupplementalIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
+import {fotMobIncidents,fotMobLivetickerIncidents,storeSupplementalIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
 
 const details={
  header:{teams:[{id:11,name:'Home FC'},{id:22,name:'Away FC'}]},
@@ -19,6 +19,32 @@ const details={
   ]}
  }
 };
+
+
+const ltc={
+ hasUrl:true,
+ events:[
+  {id:'ltc-home-corner-1',type:'corner',time:{secs:1569,label:'27'},
+   text:'Corner, Home FC. Conceded by Away Defender.'},
+  {id:'ltc-away-corner-2',type:'corner',time:{secs:2048,label:'35'},
+   text:'Corner, Away FC. Conceded by Home Defender.'},
+  {id:'ltc-home-corner-added',type:'corner',time:{secs:2820,label:'45+2'},
+   text:'Corner, Home FC. Conceded by Away Defender.'},
+  {id:'ltc-free-kick',type:'free kick',time:{secs:2100,label:'36'},
+   text:'Free kick, Away FC.'}
+ ]
+};
+const ltcIncidents=fotMobLivetickerIncidents(ltc,details);
+assert.equal(ltcIncidents.length,3,'FotMob LTC contributes timed corner commentary rows');
+assert.deepEqual(ltcIncidents.map(row=>[row.team,row.minute,row.addedMinute]),[
+ ['home',27,null],['away',35,null],['home',45,2]
+]);
+assert.equal(ltcIncidents[0].seconds,null,
+ 'Rounded commentary minute labels do not receive fabricated second precision');
+assert.equal(ltcIncidents[2].seconds,2820,
+ 'An added-time clock is retained only when exact seconds agree with the absolute minute');
+assert.equal(fotMobLivetickerIncidents({...ltc,hasUrl:false},details).length,0,
+ 'An unavailable LTC archive cannot be treated as an empty complete corner timeline');
 
 const incidents=fotMobIncidents(details);
 assert.equal(incidents.length,4,'FotMob incident archive retains timed goals, corners and cards');
@@ -84,6 +110,8 @@ assert.match(service,/detailTimelineRequested/,
  'Opening a match explicitly requests the FotMob timeline even if aggregate stats are cached');
 assert.match(service,/reconcileKind\('corner'/,
  'FotMob corner archive completeness is checked against independent team counters');
+assert.match(service,/fotMobLivetickerIncidents/,'FotMob LTC corner commentary is parsed and archived');
+assert.match(service,/fetchFotMobLiveticker/,'Opened fixtures fetch FotMob LTC instead of relying only on matchDetails');
 assert.match(service,/reconcileKind\('card'/,
  'FotMob card archive completeness is checked against independent team counters');
 assert.match(service,/finalTimelineNeeds\.filter\(kind=>kind==='corner'\|\|kind==='card'\)/,
