@@ -15,7 +15,7 @@ const slotOf=event=>{
   const minute=Number(event?.minute);
   if(!Number.isFinite(minute)||minute<0||!['home','away'].includes(event?.team))return null;
   const label=String(event?.minuteLabel??'').replace(/[’'′]/g,'').trim();
-  const match=label.match(/^(\d{1,3})(?:\s*\\+\s*(\d{1,2}))?$/);
+  const match=label.match(/^(\d{1,3})(?:\s*\+\s*(\d{1,2}))?$/);
   let base=minute;
   let added=countOf(event?.addedMinute??event?.added_minute)??0;
   if(match){
