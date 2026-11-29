@@ -498,7 +498,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
        if(fotmobReviewNeeded)unavailable.fotmob=fotMobTransportStatus().lastError??'FOTMOB_DETAILS_UNAVAILABLE';
       }else{
        const parsed=parseFotMobPayload(fm.match,details);
-       // FotMob may fill a missing Zizobet card chronology only when
+       // FotMob may fill missing Zizobet corner or card chronology only when
        // this exact fixture and its FT score match the archived primary result.
        const rawTimeline=details?.content?.matchFacts?.events?.events;
        if(final&&parsed.finished&&result&&Number(parsed.homeScore)===Number(result.home_score)&&
