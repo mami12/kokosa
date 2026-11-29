@@ -133,9 +133,15 @@ try{
  assert.deepEqual((await run("select player_id,player_name from app_match_event_fact where match_id=$1 and provider='apifootball' and provider_event_id='c1'",[id])).rows[0],
    {player_id:'42',player_name:'Corner Taker'},'Backup corner actor is durable in PostgreSQL');
  assert.equal((await persistHistoricalTimedEvents(id,history,{database})).reason,'ALREADY_VERIFIED');
- assert.equal((await persistHistoricalTimedEvents(id,{
+ const corrected=await persistHistoricalTimedEvents(id,{
   ...history,events:[{...history.events[0],minute:11},...history.events.slice(1)]
- },{database})).reason,'TIMELINE_CHANGED');
+ },{database});
+ assert.equal(corrected.stored,true,'A later complete historical sample can correct a previously stored timeline');
+ assert.equal(corrected.updated,true);
+ assert.equal(corrected.reason,'TIMELINE_UPDATED');
+ const correctedEvent=(await run("select minute,active from app_match_event_fact where match_id=$1 and provider='apifootball' and provider_event_id='c1'",[id])).rows[0];
+ assert.equal(Number(correctedEvent.minute),11);
+ assert.equal(correctedEvent.active,true);
  const card={source:'fotmob',kind:'card',final:true,complete:true,
   timelineAvailable:true,homeCount:1,awayCount:1,events:[
    {id:'y1',type:'card',team:'home',minute:20,cardColor:'yellow',playerId:'83',playerName:'Booked Player'},
