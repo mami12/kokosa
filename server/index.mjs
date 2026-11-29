@@ -31,7 +31,7 @@ import {mergeTeamStats} from './match-statistics.mjs';
 import {pool as financialDatabase} from './db.mjs';
 import {withDatabaseRequest} from './database-request-context.mjs';
 import {createFinancialResetRouter} from './ledger/financial-reset.mjs';
-import { settleAll, voidUnresolved } from './ledger/settler.mjs';
+import { settleAll, voidUnresolved, configureAutomaticSettlementDelay } from './ledger/settler.mjs';
 import { isFinished, archiveFinishedMatch, captureFinishedMatches } from './ledger/results.mjs';
 import { createPendingResultTracker } from './pending-results.mjs';
 import {
@@ -76,6 +76,14 @@ import {createSizzlingDemoRouter} from './casino/sizzling-demo.mjs';
 import {createSizzlingRealRouter, casinoSessionRouter} from './casino/sizzling-real.mjs';
 import {createBookOfRaDemoRouter, createBookOfRaRealRouter, casinoBookOfRaSessionRouter} from './casino/bookofra.mjs';
 import { installGracefulShutdown } from './lifecycle.mjs';
+
+// No automatic line may move money before five minutes of fresh primary verification.
+configureAutomaticSettlementDelay({
+  enabled: process.env.AUTO_SETTLEMENT_DELAY_ENABLED !== 'false',
+  holdMs: Number(process.env.AUTO_SETTLEMENT_HOLD_MS) || 300000,
+  recheckMs: Number(process.env.AUTO_SETTLEMENT_RECHECK_MS) || 45000,
+  maxGapMs: Number(process.env.AUTO_SETTLEMENT_MAX_GAP_MS) || 90000,
+});
 
 const app = express();
 app.use((_req,_res,next)=>withDatabaseRequest(financialDatabase,financialDatabase.generation,next));
@@ -194,6 +202,10 @@ let settleTimer = null;
 let supplementalTimer = null;
 let pendingLiveMonitor = null;
 let settlementBusy = false;
+let settlementStartedAt = 0;
+let settlementRunGeneration = 0;
+let settlementWatchdogTimer = null;
+let lastSettlementWatchdogRecoveryAt = 0;
 let settlementRerunReason = null;
 let lastUnresolvedCheck = 0;
 // De-duplicate repeated full-time frames after durable result persistence.
@@ -271,11 +283,39 @@ function broadcastFeedState() {
  */
 let lastDeletedHistoryCleanup = 0;
 let lastUnbetEvidenceCleanup = 0;
-const settlementHealth = {lastAttemptAt:null,lastSuccessAt:null,lastError:null,lastResult:null};
+const settlementHealth = {lastAttemptAt:null,lastSuccessAt:null,lastError:null,lastResult:null,watchdogRecoveries:0,lastWatchdogRecoveryAt:null};
+function runSettlementWatchdog(){
+  if(shuttingDown||!ledgerReady)return;
+  const now=Date.now();
+  const busyFor=settlementBusy&&settlementStartedAt?now-settlementStartedAt:0;
+  const lastSuccess=Date.parse(settlementHealth.lastSuccessAt??settlementHealth.lastAttemptAt??'');
+  const cooldownPassed=now-lastSettlementWatchdogRecoveryAt>=60000;
+  if(busyFor>180000&&cooldownPassed){
+    lastSettlementWatchdogRecoveryAt=now;
+    settlementHealth.watchdogRecoveries++;
+    settlementHealth.lastWatchdogRecoveryAt=new Date(now).toISOString();
+    settlementHealth.lastError='SETTLEMENT_WATCHDOG_RECOVERY';
+    console.warn('[settle] watchdog: current pass exceeded 180s; starting a guarded recovery pass');
+    settlementBusy=false;
+    settlementStartedAt=0;
+    settlementRunGeneration++;
+    void runSettlement('watchdog recovery');
+    return;
+  }
+  if(!settlementBusy&&cooldownPassed&&(!Number.isFinite(lastSuccess)||now-lastSuccess>90000)){
+    lastSettlementWatchdogRecoveryAt=now;
+    settlementHealth.watchdogRecoveries++;
+    settlementHealth.lastWatchdogRecoveryAt=new Date(now).toISOString();
+    console.warn('[settle] watchdog: no successful pass for over 90s; retrying settlement loop');
+    void runSettlement('watchdog stale-loop recovery');
+  }
+}
 async function runSettlement(why = 'periodic') {
   if (shuttingDown || !ledgerReady) return null;
   if(settlementBusy){if(why!=='periodic')settlementRerunReason=why;return null;}
+  const runGeneration=++settlementRunGeneration;
   settlementBusy = true;
+  settlementStartedAt=Date.now();
   settlementHealth.lastAttemptAt = new Date().toISOString();
   try {
     trackBackground(statsProviders.tick().catch(()=>{}));
@@ -297,9 +337,11 @@ async function runSettlement(why = 'periodic') {
     // Optional read-only football enrichment remains independent of prices/offers.
     trackBackground(footballInformation.tick().catch(error=>console.warn('[football information] tick:',error.message)));
     const out = await settleAll();
-    settlementHealth.lastSuccessAt = new Date().toISOString();
-    settlementHealth.lastError = null;
-    settlementHealth.lastResult = out;
+    if(runGeneration===settlementRunGeneration){
+      settlementHealth.lastSuccessAt = new Date().toISOString();
+      settlementHealth.lastError = null;
+      settlementHealth.lastResult = out;
+    }
     if (out.closed || why !== 'periodic') {
       console.log(
         `[settle] (${why}) captured=${out.captured} matches=${out.matches} lines=${out.lines} tickets=${out.closed}`,
@@ -307,7 +349,7 @@ async function runSettlement(why = 'periodic') {
     }
     return out;
   } catch (e) {
-    settlementHealth.lastError = 'SETTLEMENT_FAILED';
+    if(runGeneration===settlementRunGeneration)settlementHealth.lastError = 'SETTLEMENT_FAILED';
     console.error('[settle] pass failed:', e.message);
     return null;
   } finally {
@@ -336,10 +378,13 @@ async function runSettlement(why = 'periodic') {
     }
     try { await pendingResults.refresh(); }
     catch(error) { console.error('[settle] pending result subscriptions could not refresh:',error.message); }
-    settlementBusy = false;
-    const rerun=settlementRerunReason;
-    settlementRerunReason=null;
-    if(rerun&&!shuttingDown)queueMicrotask(()=>void runSettlement(rerun));
+    if(runGeneration===settlementRunGeneration){
+      settlementBusy = false;
+      settlementStartedAt=0;
+      const rerun=settlementRerunReason;
+      settlementRerunReason=null;
+      if(rerun&&!shuttingDown)queueMicrotask(()=>void runSettlement(rerun));
+    }
   }
 }
 
@@ -364,6 +409,10 @@ function armSettlement() {
   const delay = Math.max(10000, Number(process.env.SETTLE_INTERVAL_MS) || 30000);
   settleTimer = setInterval(() => void runSettlement('periodic'), delay);
   settleTimer.unref?.();
+  if(!settlementWatchdogTimer){
+    settlementWatchdogTimer=setInterval(runSettlementWatchdog,15000);
+    settlementWatchdogTimer.unref?.();
+  }
 }
 
 // An all-match archive must continue polling when no browser is connected.

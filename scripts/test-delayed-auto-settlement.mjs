@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import {PGlite} from '@electric-sql/pglite';
+import {
+ advanceAutoSettlementVerification,verifyAutomaticSettlementBatch,
+ AUTO_SETTLEMENT_HOLD_MS,AUTO_SETTLEMENT_RECHECK_MS,AUTO_SETTLEMENT_REQUIRED_CHECKS,
+ AUTO_SETTLEMENT_VERIFICATION_SQL
+} from '../server/ledger/auto-settlement-verification.mjs';
+
+const db=new PGlite();
+const client={query:(sql,values)=>db.query(sql,values)};
+const ticket='10000000-0000-4000-8000-000000000001';
+const lineIds=[
+ '20000000-0000-4000-8000-000000000001',
+ '20000000-0000-4000-8000-000000000002',
+ '20000000-0000-4000-8000-000000000003'
+];
+const match=88001;
+const start=Date.parse('2026-11-29T12:00:00Z');
+const item=(lineId,status='WON')=>({lineId,ticketId:ticket,status});
+const date=ms=>new Date(ms).toISOString();
+
+try{
+ await db.exec(`
+  create table app_ticket(id uuid primary key,status text not null);
+  create table app_ticket_line(
+   id uuid primary key,ticket_id uuid not null,match_id bigint not null,status text not null,
+   market_key text,market_name text,line text,outcome_key text,outcome_name text,period integer,
+   accepted_contract jsonb,live_contract jsonb,builder_legs jsonb);
+  create table app_match_result(
+   match_id bigint primary key,source text,home_score integer,away_score integer,
+   half_home_score integer,half_away_score integer,corners_home integer,corners_away integer,
+   cards_home integer,cards_away integer,statistics jsonb);
+  create table app_live_event_cursor(match_id bigint primary key,last_seen_at timestamptz not null);
+  create table app_match_event_coverage(
+   match_id bigint,provider text,kind text,count_home integer,count_away integer,
+   complete boolean,card_colors_verified boolean,sample_signature text,confirmed_at timestamptz);
+  create table app_match_event_fact(
+   match_id bigint,provider text,provider_event_id text,kind text,team text,minute integer,
+   seconds numeric,sequence integer,card_color text,own_goal boolean,phase text,
+   observed_at timestamptz,active boolean);
+  create table app_live_event_frame(
+   id bigserial primary key,match_id bigint,observed_at timestamptz,payload jsonb);
+  create table app_settlement_override(line_id uuid primary key);
+  ${AUTO_SETTLEMENT_VERIFICATION_SQL}
+ `);
+ await db.query('insert into app_ticket(id,status) values($1,$2)',[ticket,'PENDING']);
+ const marketRows=[
+  [lineIds[0],'Full Time Result','1','Home'],
+  [lineIds[1],'Next Goal','home','Home'],
+  [lineIds[2],'Total Goals','2.5','Over']
+ ];
+ for(const [id,name,key,outcome] of marketRows){
+  await db.query(`insert into app_ticket_line
+   (id,ticket_id,match_id,status,market_key,market_name,line,outcome_key,outcome_name)
+   values($1,$2,$3,'PENDING',$4,$5,'',$6,$7)`,
+   [id,ticket,match,'market:'+name,name,key,outcome]);
+ }
+ await db.query(`insert into app_match_result
+  (match_id,source,home_score,away_score,corners_home,corners_away,cards_home,cards_away,statistics)
+  values($1,'ZIZOBET',1,0,4,2,1,0,'{}'::jsonb)`,[match]);
+ await db.query('insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)',[match,date(start)]);
+ await db.query(`insert into app_match_event_fact
+  (match_id,provider,provider_event_id,kind,team,minute,seconds,phase,observed_at,active)
+  values($1,'zizobet','goal-11','goal','home',11,660,'1', $2,true)`,[match,date(start)]);
+ await db.query(`insert into app_match_event_coverage
+  (match_id,provider,kind,count_home,count_away,complete,card_colors_verified,sample_signature,confirmed_at)
+  values($1,'zizobet','goal',1,0,false,false,'goal-signature-v1',$2)`,[match,date(start)]);
+
+ const first=await verifyAutomaticSettlementBatch(client,[item(lineIds[0]),item(lineIds[1]),item(lineIds[2])],{now:start});
+ assert.equal(first.length,0,'no market is allowed to settle on the first observation');
+ const initial=(await db.query('select verification_count,ready_at from app_auto_settlement_verification order by line_id')).rows;
+ assert.equal(initial.length,3,'1X2, Next Goal and Total Goals all enter the same global delay gate');
+ assert.ok(initial.every(row=>row.verification_count===1&&row.ready_at===null));
+
+ for(let check=1;check<AUTO_SETTLEMENT_REQUIRED_CHECKS;check++){
+  const at=start+check*AUTO_SETTLEMENT_RECHECK_MS;
+  await db.query('update app_live_event_cursor set last_seen_at=$2 where match_id=$1',[match,date(at)]);
+  const result=await verifyAutomaticSettlementBatch(client,[item(lineIds[0]),item(lineIds[1]),item(lineIds[2])],{now:at});
+  assert.equal(result.length,check===AUTO_SETTLEMENT_REQUIRED_CHECKS-1?3:0,
+   'only after five minutes and all 45-second checks may any market move');
+ }
+ const checks=(await db.query('select verification_count,ready_at,first_seen_at,last_verified_at from app_auto_settlement_verification')).rows;
+ assert.ok(checks.every(row=>row.verification_count===AUTO_SETTLEMENT_REQUIRED_CHECKS));
+ assert.ok(checks.every(row=>row.ready_at!==null));
+ assert.ok(checks.every(row=>new Date(row.ready_at)-new Date(row.first_seen_at)>=AUTO_SETTLEMENT_HOLD_MS));
+ assert.equal(AUTO_SETTLEMENT_RECHECK_MS,45_000);
+ assert.equal(AUTO_SETTLEMENT_REQUIRED_CHECKS,8);
+
+ // A changed result or provider event chronology restarts the full 5-minute hold.
+ const correctionAt=start+AUTO_SETTLEMENT_REQUIRED_CHECKS*AUTO_SETTLEMENT_RECHECK_MS;
+ await db.query('update app_match_result set home_score=0,away_score=0 where match_id=$1',[match]);
+ // VAR correction: the originally active minute-11 goal is removed from the
+ // primary event set, and the provider's matching counter/signature changes.
+ await db.query(`update app_match_event_fact set active=false,observed_at=$2
+  where match_id=$1 and provider_event_id='goal-11'`,[match,date(correctionAt)]);
+ await db.query(`update app_match_event_coverage set count_home=0,sample_signature='goal-signature-var-corrected',
+  confirmed_at=$2 where match_id=$1 and provider='zizobet' and kind='goal'`,[match,date(correctionAt)]);
+ await db.query('update app_live_event_cursor set last_seen_at=$2 where match_id=$1',[match,date(correctionAt)]);
+ const changed=await verifyAutomaticSettlementBatch(client,[item(lineIds[0],'LOST'),item(lineIds[1],'WON')],{now:correctionAt});
+ assert.equal(changed.length,0,'a score or VAR timeline correction never settles using the previous confirmation');
+ const reset=(await db.query('select proposed_status,verification_count,ready_at,first_seen_at from app_auto_settlement_verification where line_id=$1',[lineIds[0]])).rows[0];
+ const varReset=(await db.query('select proposed_status,verification_count,ready_at,first_seen_at from app_auto_settlement_verification where line_id=$1',[lineIds[1]])).rows[0];
+ for(const row of [reset,varReset]){
+  assert.equal(row.verification_count,1);
+  assert.equal(row.ready_at,null);
+  assert.equal(new Date(row.first_seen_at).getTime(),correctionAt);
+ }
+ assert.equal(reset.proposed_status,'LOST');
+ assert.equal(varReset.proposed_status,'WON');
+
+ // Re-reading the same source timestamp is not an independent verification.
+ const repeated=await verifyAutomaticSettlementBatch(client,[item(lineIds[0],'LOST')],{now:correctionAt+AUTO_SETTLEMENT_RECHECK_MS});
+ assert.equal(repeated.length,0);
+ const repeatedState=(await db.query('select verification_count from app_auto_settlement_verification where line_id=$1',[lineIds[0]])).rows[0];
+ assert.equal(repeatedState.verification_count,1);
+
+ // A gap or stale primary feed also invalidates the old confirmation chain.
+ const stale=advanceAutoSettlementVerification({
+  proposed_status:'WON',evidence_signature:'same',first_seen_at:date(start),
+  last_verified_at:date(start+45_000),last_source_seen_at:date(start+45_000),
+  verification_count:2,ready_at:null
+ },{
+  status:'WON',evidenceSignature:'same',sourceSeenAt:date(start+46_000),
+  now:start+200_000,maxGapMs:90_000
+ });
+ assert.equal(stale.ready,false);
+ assert.equal(stale.reason,'PRIMARY_OBSERVATION_MISSING_OR_STALE');
+
+ console.log('PASS global 5-minute settlement hold, 45-second fresh Zizobet confirmations, and correction reset across 1X2/Next Goal/Totals');
+}finally{
+ await db.close();
+}

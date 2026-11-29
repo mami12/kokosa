@@ -39,6 +39,17 @@ assert.equal(verifiedSecondLiveDecision({...row,second_seen_at:new Date(now-2450
  'A second observation must be at least five seconds after the first proposal');
 assert.equal(verifiedSecondLiveDecision({...row,second_seen_at:new Date(now-120000)},{now}),null,
  'No stale or out-of-order feed observation');
+const delayedReadyRow={...row,
+ placed_at:new Date(now-360000).toISOString(),
+ payload:{...row.payload,frameAt:new Date(now-330000).toISOString()},
+ preview_at:new Date(now-315000).toISOString(),
+ frame_at:new Date(now-315000).toISOString(),
+ second_seen_at:new Date(now-5000).toISOString()};
+assert.equal(verifiedSecondLiveDecision(delayedReadyRow,{now}),'WON',
+ 'A verified live proposal stays eligible through the 5-minute confirmation window');
+assert.equal(verifiedSecondLiveDecision({...delayedReadyRow,
+ preview_at:new Date(now-420001).toISOString()},{now}),null,
+ 'Very old live proposals are still rejected');
 assert.equal(verifiedSecondLiveDecision({...row,provider_frame:{...frame,source:'aiscore'}},{now}),null);
 assert.equal(verifiedSecondLiveDecision({...row,provider_frame:{...frame,
  teams:{...frame.teams,goal:{home:2,away:0}},coverage:{},

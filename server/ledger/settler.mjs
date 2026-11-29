@@ -52,6 +52,7 @@ import {settleVerifiedLiveProposals} from './verified-live-settlement.mjs';
 import {nativeZizobetContractRow} from './native-zizobet-contract.mjs';
 import {isWinningMethodMarket,gradeWinningMethod} from './winning-method.mjs';
 import {isBookingBetMarket,gradeBookingBet} from './bookingbet.mjs';
+import {verifyAutomaticSettlementBatch,AUTO_SETTLEMENT_HOLD_MS,AUTO_SETTLEMENT_RECHECK_MS,AUTO_SETTLEMENT_MAX_GAP_MS} from './auto-settlement-verification.mjs';
 
 const legacyHandicapResult=(line,result)=>{
  const saved=line?.live_contract?.kind==='score-handicap'?line.live_contract:null;
@@ -64,6 +65,17 @@ const legacyHandicapResult=(line,result)=>{
  return gradeHandicapContract(c,result);
 };
 
+let automaticSettlementDelay={enabled:false,holdMs:AUTO_SETTLEMENT_HOLD_MS,
+ recheckMs:AUTO_SETTLEMENT_RECHECK_MS,maxGapMs:AUTO_SETTLEMENT_MAX_GAP_MS};
+export function configureAutomaticSettlementDelay(options={}){
+ automaticSettlementDelay={
+  enabled:options.enabled!==false,
+  holdMs:Math.max(300_000,Number(options.holdMs)||AUTO_SETTLEMENT_HOLD_MS),
+  recheckMs:Math.max(40_000,Math.min(60_000,Number(options.recheckMs)||AUTO_SETTLEMENT_RECHECK_MS)),
+  maxGapMs:Math.max(90_000,Number(options.maxGapMs)||AUTO_SETTLEMENT_MAX_GAP_MS)
+ };
+ return {...automaticSettlementDelay};
+}
 const round = (n) => Number(Number(n).toFixed(2));
 const needsSecondaryStatisticReview=(line,result)=>{
  const source=String(result?.source??'').toUpperCase();
@@ -1773,7 +1785,12 @@ export async function updatePendingLine(lineId,status,ticketId,{database=pool,se
   try{
     await client.query('begin');
     const ticket=(await client.query('select status from app_ticket where id=$1 for update',[ticketId])).rows[0];
-    const changed=ticket?.status==='PENDING'?await client.query(`update app_ticket_line set status=$2,settlement_reason=null,settled_odds=$3 where id=$1 and status='PENDING' and not exists(select 1 from app_settlement_override o where o.line_id=app_ticket_line.id)`,[lineId,status,settledOdds]):{rowCount:0};
+    let allowed=ticket?.status==='PENDING';
+    if(allowed&&automaticSettlementDelay.enabled){
+      const mature=await verifyAutomaticSettlementBatch(client,[{lineId,ticketId,status}],automaticSettlementDelay);
+      allowed=mature.length===1;
+    }
+    const changed=allowed?await client.query(`update app_ticket_line set status=$2,settlement_reason=null,settled_odds=$3 where id=$1 and status='PENDING' and not exists(select 1 from app_settlement_override o where o.line_id=app_ticket_line.id)`,[lineId,status,settledOdds]):{rowCount:0};
     await client.query('commit');return changed.rowCount;
   }catch(error){await client.query('rollback').catch(()=>{});throw error;}finally{client.release();}
 }
@@ -1829,6 +1846,10 @@ export async function updatePendingLinesBulk(items,{database=pool}={}){
  try{
   await client.query('begin');
   await client.query("select id from app_ticket where id=any($1::uuid[]) and status='PENDING' order by id for update",[ticketIds]);
+  const readyBatch=automaticSettlementDelay.enabled
+   ?await verifyAutomaticSettlementBatch(client,batch,automaticSettlementDelay)
+   :batch;
+  if(!readyBatch.length){await client.query('commit');return [];}
   const changed=await client.query(`update app_ticket_line l
    set status=x.status,settled_odds=x.settled_odds,settlement_reason=null
    from jsonb_to_recordset($1::jsonb) as x(id uuid,ticket_id uuid,status text,settled_odds numeric)
@@ -1837,7 +1858,7 @@ export async function updatePendingLinesBulk(items,{database=pool}={}){
     and x.status in ('WON','LOST','VOID')
     and not exists(select 1 from app_settlement_override o where o.line_id=l.id)
    returning l.id,l.ticket_id,l.match_id,l.status`,
-   [JSON.stringify(batch.map(item=>({id:item.lineId,ticket_id:item.ticketId,status:item.status,settled_odds:item.settledOdds??null})))]);
+   [JSON.stringify(readyBatch.map(item=>({id:item.lineId,ticket_id:item.ticketId,status:item.status,settled_odds:item.settledOdds??null})))]);
   if(changed.rows.length){
    const byId=new Map(batch.map(item=>[String(item.lineId),item]));
    const auditRows=changed.rows.map(row=>{
@@ -2169,11 +2190,20 @@ export async function settleLiveMatchMilestones(matchId){
  * Reuse the existing locked, idempotent payment transaction for every retry.
  */
 export async function recoverResolvedTickets() {
+  const guard=automaticSettlementDelay.enabled?`
+      and not exists(
+       select 1 from app_ticket_line l
+       left join app_settlement_override o on o.line_id=l.id and o.source='ADMIN'
+       left join app_auto_settlement_verification v on v.line_id=l.id
+       where l.ticket_id=t.id and l.status in ('WON','LOST','VOID')
+         and o.line_id is null
+         and (v.line_id is null or v.ready_at is null or v.proposed_status<>l.status)
+      )`:'';
   const { rows } = await query(`select t.id from app_ticket t
     where t.status='PENDING'
       and exists(select 1 from app_ticket_line l where l.ticket_id=t.id)
       and (exists(select 1 from app_ticket_line l where l.ticket_id=t.id and l.status='LOST')
-        or not exists(select 1 from app_ticket_line l where l.ticket_id=t.id and l.status='PENDING'))
+        or not exists(select 1 from app_ticket_line l where l.ticket_id=t.id and l.status='PENDING'))`+guard+`
     order by t.placed_at,t.id`);
   const recovered = await mapLimit(rows,4,async({id})=>{
     try{return await recalcTicket(id);}
