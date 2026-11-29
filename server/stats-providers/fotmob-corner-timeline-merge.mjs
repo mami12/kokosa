@@ -12,9 +12,7 @@ const absoluteMinute=event=>minuteOf(event)+addedOf(event);
 const validSide=event=>event?.team==='home'||event?.team==='away';
 const validCount=value=>value!=null&&value!==''&&
  Number.isSafeInteger(Number(value))&&Number(value)>=0;
-const timeKey=event=>JSON.stringify([
- event.team,minuteOf(event),addedOf(event)
-]);
+const timeKey=event=>JSON.stringify([event.team,absoluteMinute(event)]);
 const idKey=event=>event?.id==null?null:String(event.id);
 const sameTimeline=(left,right)=>{
  if(left.length!==right.length)return false;
