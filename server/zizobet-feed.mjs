@@ -73,8 +73,8 @@ export {isZizoId};
 export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDefinitions=()=>{},onFixtureDiscovered=()=>{},onHistoryConfirmed=()=>{},selectRows=r=>r,getWatchedIds=()=>[],request=get,connectMqtt=startMqtt,autoStart=true,now=()=>Date.now(),transitionGraceMs=120000,retentionMs=21600000,historyEnabled=autoStart,archiveHistory=archiveZizobetMatchHistory}={}){
  const meta={teams:new Map(),regions:new Map(),champs:new Map(),liveMarkets:new Map(),preMarkets:new Map(),positions:new Map(),statuses:new Map()};
  const footballLiveMarkets=new Map();
- const state={provider:'ZIZOBET',transport:'MQTT cache invalidations + HTTP snapshots',running:false,cycles:0,syncedAt:null,lastError:null,received:0,kept:0,paused:false,pauses:0,resumes:0};
- const games=new Map(),quotes=new Map(),focused=new Map(),focusAttemptAt=new Map(),inflight=new Map(),dirty=new Set(),versions=new Map(),fullObserved=new Map(),watchedSnapshotAt=new Map(),transitions=new Map(),historyPollAt=new Map(),historyFtStartedAt=new Map(),historyFtAttempts=new Map(),historyConfirmedKinds=new Map(),historyMismatchAttempts=new Map(),headerEventSignals=new Map(),eventRefreshIds=new Set();let stopped=false,work=Promise.resolve(),mqtt,catalogAt=0,revision=0;
+ const state={provider:'ZIZOBET',transport:'MQTT cache invalidations + HTTP snapshots',running:false,cycles:0,syncedAt:null,lastError:null,received:0,kept:0,paused:false,pauses:0,resumes:0,watchdogRecoveries:0,lastWatchdogRecoveryAt:null};
+ const games=new Map(),quotes=new Map(),focused=new Map(),focusAttemptAt=new Map(),inflight=new Map(),dirty=new Set(),versions=new Map(),fullObserved=new Map(),watchedSnapshotAt=new Map(),transitions=new Map(),historyPollAt=new Map(),historyFtStartedAt=new Map(),historyFtAttempts=new Map(),historyConfirmedKinds=new Map(),historyMismatchAttempts=new Map(),headerEventSignals=new Map(),eventRefreshIds=new Set();let stopped=false,work=Promise.resolve(),mqtt,catalogAt=0,revision=0,tickGeneration=0,tickStartedAt=0,flushGeneration=0,flushingStartedAt=0,lastWatchdogAt=0;
  const queue=fn=>{const p=work.then(()=>stopped||state.paused?undefined:fn());work=p.catch(e=>{state.lastError=e.message;});return p;};
  const headerEventSignal=(row,game)=>{
   const info=infoOf(row,game,meta),signal={};
@@ -422,7 +422,11 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   })().finally(()=>inflight.delete(Number(id)));inflight.set(Number(id),task);return task;
  }
  let flushing=false;
- async function flush(){if(stopped||state.paused||flushing)return;flushing=true;try{
+ async function flush(){
+  if(stopped||state.paused||flushing)return;
+  const generation=++flushGeneration;
+  flushing=true;flushingStartedAt=now();
+  try{
   const topics=[...dirty];dirty.clear();
   for(const[topic,run]of[['live/headerformobilenew/en',liveList],['prematch/markets',metadata],['prematch/header',prematchList]])if(topics.includes(topic))try{await run();}catch(e){state.lastError=e.message;dirty.add(topic);}
   if(topics.includes('prematch/games'))try{const data=await request(CACHE+'prematch/games');for(const r of data?.UpdateList??[])if(games.has(Number(r.GameId))&&!games.get(Number(r.GameId)).live)pendingPre.push(Number(r.GameId));for(const value of data?.DeleteList??[]){const id=Number(value?.GameId??value),e=games.get(id);if(e&&!e.live){transition(id,e);await queue(()=>suspend(e));dirty.add('live/headerformobilenew/en');}}}catch(e){state.lastError=e.message;dirty.add('prematch/games');}
@@ -473,11 +477,55 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   const loaded=await Promise.allSettled(batches.map(refreshPrematchBoard));for(let i=0;i<loaded.length;i++)if(loaded[i].status==='rejected'){pendingPre.push(...batches[i]);state.lastError=loaded[i].reason?.message??'Prematch board refresh failed';}
 
     const batchSize=Math.min(20,Math.max(1,Number(process.env.ZIZO_SNAPSHOT_CONCURRENCY)||8)),all=[...ids];for(let i=0;i<all.length;i+=batchSize){if(stopped||state.paused)break;const batch=all.slice(i,i+batchSize),results=await Promise.allSettled(batch.map(id=>refresh(id,{probeLive:transitions.has(id)||watched.has(id),historyOnly:historyOnlyIds.has(id)})));for(let j=0;j<results.length;j++)if(results[j].status==='rejected'){state.lastError=results[j].reason?.message??'Snapshot refresh failed';if(historyOnlyIds.has(batch[j]))historyPollAt.set(batch[j],now()+3000);const t=transitions.get(batch[j]);if(t){t.failures++;t.next=now()+Math.min(300000,15000*2**Math.min(t.failures-1,5));}}}
- }catch(e){state.lastError=e.message;}finally{flushing=false;}}
- async function tick(){if(stopped||state.paused||state.running)return;state.running=true;state.lastError=null;try{if(!catalogAt||now()-catalogAt>600000)try{await metadata();}catch(e){state.lastError=e.message;}for(const run of[liveList,prematchList]){if(stopped||state.paused)break;try{await run();}catch(e){state.lastError=e.message;}}if(!stopped&&!state.paused)await flush();}catch(e){state.lastError=e.message;}finally{state.running=false;}}
+ }catch(e){state.lastError=e.message;}finally{
+  if(generation===flushGeneration){flushing=false;flushingStartedAt=0;}
+ }}
+ async function tick(){
+  if(stopped||state.paused||state.running)return;
+  const generation=++tickGeneration;
+  state.running=true;tickStartedAt=now();state.lastError=null;
+  try{
+   if(!catalogAt||now()-catalogAt>600000)try{await metadata();}catch(e){state.lastError=e.message;}
+   for(const run of[liveList,prematchList]){
+    if(stopped||state.paused)break;
+    try{await run();}catch(e){state.lastError=e.message;}
+   }
+   if(!stopped&&!state.paused)await flush();
+  }catch(e){state.lastError=e.message;}
+  finally{if(generation===tickGeneration){state.running=false;tickStartedAt=0;}}
+ }
+ function watchdog(){
+  if(stopped||state.paused)return;
+  const at=now();
+  if(at-lastWatchdogAt<15000)return;
+  const flushStale=flushing&&flushingStartedAt>0&&at-flushingStartedAt>120000;
+  const tickStale=state.running&&tickStartedAt>0&&at-tickStartedAt>120000;
+  const lastSync=state.syncedAt?new Date(state.syncedAt).getTime():0;
+  const loopStale=!flushing&&!state.running&&(!lastSync||at-lastSync>90000);
+  if(!flushStale&&!tickStale&&!loopStale)return;
+  lastWatchdogAt=at;
+  state.watchdogRecoveries++;
+  state.lastWatchdogRecoveryAt=new Date(at).toISOString();
+  state.lastError=flushStale?'ZIZOBET_FLUSH_WATCHDOG_RECOVERY':
+   tickStale?'ZIZOBET_TICK_WATCHDOG_RECOVERY':'ZIZOBET_SYNC_WATCHDOG_RECOVERY';
+  console.warn('[zizobet] watchdog recovery',state.lastError);
+  if(flushStale){
+   flushGeneration++;
+   flushing=false;flushingStartedAt=0;
+  }
+  if(tickStale){
+   tickGeneration++;
+   state.running=false;tickStartedAt=0;
+  }
+  dirty.add('live/headerformobilenew/en');
+  dirty.add('prematch/markets');
+  dirty.add('prematch/header');
+  if(!state.running)void tick();
+  if(!flushing)void flush();
+ }
  mqtt=connectMqtt({onInvalidate:topic=>dirty.add(topic),onStatus:s=>{state.socket=s;onStatus?.({...s,provider:'ZIZOBET'});}});
  let timers=[];
- const armTimers=()=>{if(autoStart&&!timers.length){const headerRefreshMs=Math.max(5000,Number(process.env.ZIZO_LIVE_HEADER_REFRESH_MS)||5000);timers=[setInterval(()=>void flush(),3000),setInterval(()=>void tick(),60000),setInterval(()=>{dirty.add('live/headerformobilenew/en');},headerRefreshMs)];}};
+ const armTimers=()=>{if(autoStart&&!timers.length){const headerRefreshMs=Math.max(5000,Number(process.env.ZIZO_LIVE_HEADER_REFRESH_MS)||5000);timers=[setInterval(()=>void flush(),3000),setInterval(()=>void tick(),60000),setInterval(()=>{dirty.add('live/headerformobilenew/en');},headerRefreshMs),setInterval(watchdog,15000)];}};
  const stopTimers=()=>{timers.forEach(clearInterval);timers=[];};
  armTimers();if(autoStart)void tick();
  return{state,tick,fullMarketsReady(id){const native=Number(id)-OFFSET;return isZizoId(id)&&fullObserved.has(native);},async focus(id){if(!isZizoId(id))return;const native=Number(id)-OFFSET;focused.set(native,now()+300000);if(now()-(fullObserved.get(native)??0)<3000)return;return refresh(native,{probeLive:transitions.has(native),full:true});},pause(){if(state.paused)return false;state.paused=true;state.pauses++;stopTimers();mqtt.pause();return true;},resume(){if(!state.paused)return false;state.paused=false;state.resumes++;armTimers();mqtt.resume();dirty.add('live/headerformobilenew/en');void tick();return true;},stop(){stopped=true;state.paused=true;stopTimers();mqtt.stop();},isPaused:()=>state.paused,async drain(){await Promise.allSettled([...inflight.values()]);await work;}};
