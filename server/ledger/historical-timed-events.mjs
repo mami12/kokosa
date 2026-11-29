@@ -14,7 +14,6 @@ export function validateHistoricalTimedEvents(payload){
  const source=String(payload?.source??'').toLowerCase();
  const kind=payload?.kind;
  if(!HISTORICAL_TIMED_EVENT_PROVIDERS.has(source)||!eventKinds.has(kind)||
-   source==='fotmob'&&kind==='corner'||
    payload?.final!==true||payload?.complete!==true||payload?.timelineAvailable!==true||
    !Array.isArray(payload?.events)||payload.events.length>999)return null;
  if(!validCount(payload.homeCount)||!validCount(payload.awayCount))return null;
