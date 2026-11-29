@@ -59,6 +59,12 @@ try{
   (match_id,source,home_score,away_score,corners_home,corners_away,cards_home,cards_away,statistics)
   values($1,'ZIZOBET',1,0,4,2,1,0,'{}'::jsonb)`,[match]);
  await db.query('insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)',[match,date(start)]);
+ await db.query(`insert into app_match_event_fact
+  (match_id,provider,provider_event_id,kind,team,minute,seconds,phase,observed_at,active)
+  values($1,'zizobet','goal-11','goal','home',11,660,'1', $2,true)`,[match,date(start)]);
+ await db.query(`insert into app_match_event_coverage
+  (match_id,provider,kind,count_home,count_away,complete,card_colors_verified,sample_signature,confirmed_at)
+  values($1,'zizobet','goal',1,0,false,false,'goal-signature-v1',$2)`,[match,date(start)]);
 
  const first=await verifyAutomaticSettlementBatch(client,[item(lineIds[0]),item(lineIds[1]),item(lineIds[2])],{now:start});
  assert.equal(first.length,0,'no market is allowed to settle on the first observation');
@@ -83,14 +89,24 @@ try{
  // A changed result or provider event chronology restarts the full 5-minute hold.
  const correctionAt=start+AUTO_SETTLEMENT_REQUIRED_CHECKS*AUTO_SETTLEMENT_RECHECK_MS;
  await db.query('update app_match_result set home_score=0,away_score=0 where match_id=$1',[match]);
+ // VAR correction: the originally active minute-11 goal is removed from the
+ // primary event set, and the provider's matching counter/signature changes.
+ await db.query(`update app_match_event_fact set active=false,observed_at=$2
+  where match_id=$1 and provider_event_id='goal-11'`,[match,date(correctionAt)]);
+ await db.query(`update app_match_event_coverage set count_home=0,sample_signature='goal-signature-var-corrected',
+  confirmed_at=$2 where match_id=$1 and provider='zizobet' and kind='goal'`,[match,date(correctionAt)]);
  await db.query('update app_live_event_cursor set last_seen_at=$2 where match_id=$1',[match,date(correctionAt)]);
- const changed=await verifyAutomaticSettlementBatch(client,[item(lineIds[0],'LOST')],{now:correctionAt});
- assert.equal(changed.length,0,'a corrected score never settles using the previous winner confirmation');
+ const changed=await verifyAutomaticSettlementBatch(client,[item(lineIds[0],'LOST'),item(lineIds[1],'WON')],{now:correctionAt});
+ assert.equal(changed.length,0,'a score or VAR timeline correction never settles using the previous confirmation');
  const reset=(await db.query('select proposed_status,verification_count,ready_at,first_seen_at from app_auto_settlement_verification where line_id=$1',[lineIds[0]])).rows[0];
+ const varReset=(await db.query('select proposed_status,verification_count,ready_at,first_seen_at from app_auto_settlement_verification where line_id=$1',[lineIds[1]])).rows[0];
+ for(const row of [reset,varReset]){
+  assert.equal(row.verification_count,1);
+  assert.equal(row.ready_at,null);
+  assert.equal(new Date(row.first_seen_at).getTime(),correctionAt);
+ }
  assert.equal(reset.proposed_status,'LOST');
- assert.equal(reset.verification_count,1);
- assert.equal(reset.ready_at,null);
- assert.equal(new Date(reset.first_seen_at).getTime(),correctionAt);
+ assert.equal(varReset.proposed_status,'WON');
 
  // Re-reading the same source timestamp is not an independent verification.
  const repeated=await verifyAutomaticSettlementBatch(client,[item(lineIds[0],'LOST')],{now:correctionAt+AUTO_SETTLEMENT_RECHECK_MS});
