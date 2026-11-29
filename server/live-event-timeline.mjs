@@ -1,6 +1,7 @@
 import {classifyZizobetCardEvents} from './zizobet/card-events.mjs';
 import {zizobetEventIdentities} from './zizobet/event-identity.mjs';
 import {zizobetEventTime} from './zizobet/event-time.mjs';
+import {isZizobetCornerEventType} from './zizobet/event-kind.mjs';
 
 /** Display only provider-timed incidents; reception time is never an event minute. */
 export function providerTimeline(matchId,rows,match={}){
@@ -25,7 +26,7 @@ export function providerTimeline(matchId,rows,match={}){
   const sourceType=String(row.type??'').toLowerCase();
   const color=cardEvents.colors.get(index);
   const type=sourceType==='score_change'||sourceType==='goal'?'goal':
-   sourceType==='corner_kick'||sourceType==='corner'?'corner':
+   isZizobetCornerEventType(sourceType)?'corner':
    /yellow/.test(sourceType)||color==='yellow'?'yellow_card':
    /red/.test(sourceType)||color==='red'?'red_card':
    cardEvents.cardIndices.has(index)?'card':
