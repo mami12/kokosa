@@ -553,7 +553,8 @@ export function parseSequenceBet(line,counts={}) {
  // An event numbered inside a time band is not the same as the Nth event of the match.
  if(/\b(?:minutes?|mins?|interval|period|extra time)\b|\b(?:1st|first|2nd|second)\s+half\b/.test(name))return null;
  const shorthand=/^(?:who|which team) scores (?:the )?(first|second|third|\d{1,3}(?:st|nd|rd|th)?)$/.exec(name);
- const event=/\bcorner/.test(name)?'corner':/\bgoal/.test(name)||shorthand?'goal':/\b(?:cards?|bookings?)\b/.test(name)?'card':null;
+ const bookingBet=/^booking\s*bet$/.test(name);
+ const event=bookingBet?'card':/\bcorner/.test(name)?'corner':/\bgoal/.test(name)||shorthand?'goal':/\b(?:cards?|bookings?)\b/.test(name)?'card':null;
  if(!event)return null;
  // Zizobet publishes separate *absolute* numbered offers such as
  // "Next Goal 1st" and "Next Goal 2nd". These refer to goal #1/#2 of
@@ -566,7 +567,7 @@ export function parseSequenceBet(line,counts={}) {
  if(/^next\s+(?:goal|corner|card|booking)\b/.test(name)&&/\b(?:half|period)\b/.test(name))return null;
  const isNext=/^(?:next|who (?:scores|takes) (?:the )?next)\s+(?:goal|corner|card|booking)\b|^(?:which team )?(?:scores|wins) next (?:goal|corner|card|booking)/.test(name);
  const numbered=name.match(/^(?:(?:who (?:scores|takes) (?:the )?)|(?:which team (?:scores|wins) (?:the )?))?(\d+)(?:st|nd|rd|th)?\s+(?:goal|corner|card|booking)\b|^(?:(?:who (?:scores|takes)|which team (?:scores|wins)) (?:the )?)?(?:goal|corner|card|booking)\s*(\d+)\b|^which team (?:scores|wins) (?:the )?goal (\d+)\b/);
- const first=/^(?:(?:who|which team)\s+(?:scores|takes|wins)\s+(?:the\s+)?)?first\s+(?:goal|corner|card|booking)\b/.test(name);
+ const first=bookingBet||/^(?:(?:who|which team)\s+(?:scores|takes|wins)\s+(?:the\s+)?)?first\s+(?:goal|corner|card|booking)\b/.test(name);
  const reach=name.match(/^(?:which team\s+)?(?:reaches|gets|takes|scores|receives)\s+(\d{1,3})\s+(goals?|corners?|cards?)\s+first\b/);
  const race=name.match(/\brace to (\d{1,3}) (goals?|corners?|cards?)\b/);
  if(!isNext&&!providerOrdinal&&!numbered&&!race&&!first&&!reach&&!shorthand)return null;
