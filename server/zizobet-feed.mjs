@@ -7,6 +7,7 @@ import {collectEventEvidence} from './zizobet/event-collector.mjs';
 import {archiveZizobetMatchHistory} from './ledger/zizobet-match-history.mjs';
 import {providerTimeline,inheritEventPlayers,mergeProviderTimeline} from './live-event-timeline.mjs';
 import {normalizeLiveFrame} from './ledger/live-observation-store.mjs';
+import {zizobetEventIdentities} from './zizobet/event-identity.mjs';
 
 // Keep checking the native event list briefly after FT: providers can publish
 // stoppage-time incidents or timeline corrections after their first final frame.
@@ -25,6 +26,46 @@ export function shouldProcessFinalHistoryDetail(entryStatus,match){
  if(raw==null||String(raw).trim()==='')return true;
  const status=Number(raw);
  return !Number.isFinite(status)||status===40;
+}
+
+/**
+ * Keep a cumulative raw TimeLines snapshot across partial/empty provider
+ * responses. Zizobet's live counters often advance before its incident list;
+ * after FT it may stop returning TimeLines altogether. A later incomplete
+ * response must never discard an incident already captured while LIVE.
+ *
+ * A category is replaced only when the incoming list reconciles exactly with
+ * that response's own counters. This also lets a genuine corrected FT list
+ * retire an overturned/deleted incident without inventing new events.
+ */
+export function mergeZizobetTimelineRows(match,previous,incoming){
+ if(!Array.isArray(incoming))return Array.isArray(previous)?previous:undefined;
+ if(!Array.isArray(previous)||!previous.length)return incoming;
+ const previousFrame=normalizeLiveFrame({Match:match,TimeLines:previous});
+ const incomingFrame=normalizeLiveFrame({Match:match,TimeLines:incoming});
+ const verifiedKinds=new Set(['goal','corner','card','foul']
+  .filter(kind=>incomingFrame.coverage?.[kind+'Through']!=null));
+ if(!verifiedKinds.size){
+  const ids=zizobetEventIdentities(previous);
+  const merged=new Map(ids.map((identity,index)=>[identity.id,previous[index]]));
+  for(const [index,row] of incoming.entries()){
+   const identity=zizobetEventIdentities(incoming.slice(0,index+1)).at(-1);
+   merged.set(identity.id,row);
+  }
+  return [...merged.values()].slice(-2000);
+ }
+ const previousKindById=new Map(previousFrame.events.map(event=>[String(event.id),event.type]));
+ const incomingKindById=new Map(incomingFrame.events.map(event=>[String(event.id),event.type]));
+ const previousIds=zizobetEventIdentities(previous);
+ const incomingIds=zizobetEventIdentities(incoming);
+ const merged=new Map();
+ for(const [index,row] of previous.entries()){
+  const id=String(previousIds[index].id),kind=previousKindById.get(id);
+  if(kind&&verifiedKinds.has(kind)&&!incomingKindById.has(id))continue;
+  merged.set(id,row);
+ }
+ for(const [index,row] of incoming.entries())merged.set(String(incomingIds[index].id),row);
+ return [...merged.values()].slice(-2000);
 }
 
 /** Keep polling frequently while providers publish late stoppage-time events.
