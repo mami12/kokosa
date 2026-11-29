@@ -1,3 +1,4 @@
+import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {fotMobIncidents,fotMobLivetickerIncidents,storeSupplementalIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
