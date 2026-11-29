@@ -17,6 +17,21 @@ assert.equal(sameMinuteTimeline.length,2,
  'Two distinct corners in one minute remain two incidents after cross-provider deduplication');
 assert.ok(sameMinuteTimeline.every(event=>event.alsoReportedBy?.includes('fotmob')),
  'Each deduplicated primary event records that FotMob reported the same incident');
+const reversedNames=dedupeFotMobTimelineAgainstPrimary([
+ {id:'z-goal-soule',provider:'zizobet',kind:'goal',team:'home',minute:36,seconds:2188,playerName:'Soule, Matias'},
+ {id:'fm-goal-soule',provider:'fotmob',kind:'goal',team:'home',minute:36,seconds:2192,playerName:'Matías Soulé'}
+]);
+assert.equal(reversedNames.length,1,
+ 'Surname-first Zizobet and given-first FotMob player names identify the same goal');
+assert.ok(reversedNames[0].alsoReportedBy?.includes('fotmob'));
+const adjacentMinuteCard=dedupeFotMobTimelineAgainstPrimary([
+ {id:'z-card-67',provider:'zizobet',kind:'card',team:'away',minute:67,seconds:4044,playerName:'Carboni, Andrea',cardColor:'yellow'},
+ {id:'fm-card-66',provider:'fotmob',kind:'card',team:'away',minute:66,seconds:3984,playerName:'Andrea Carboni',cardColor:'yellow'}
+]);
+assert.equal(adjacentMinuteCard.length,1,
+ 'The same player card at 66/67 from different providers is collapsed despite minute rounding');
+assert.deepEqual(adjacentMinuteCard[0].providerMinuteDifference,{fotmob:66,zizobet:67});
+
 const base={line_id:'line-a',ticket_id:'ticket-a',match_id:123,
  market_key:'corner-five',line:'11-15',outcome_key:'Yes',
  market_name:'Corner in minutes 11-15',outcome_name:'Yes',match_name:'Home - Away',
@@ -75,7 +90,29 @@ const rows=[
 ];
 let observedSql='',observedParams,noticeBatchCalls=0;
 const notices=new Map();
+const liveMatchRow={
+ service:'LIVE',status:'live',home_score:3,away_score:0,
+ match_time_ms:73*60000+17000,live_minute:73,feed_status:'Second Half',
+ score_at:new Date(now).toISOString(),clock_at:new Date(now).toISOString(),
+ updated_at:new Date(now).toISOString(),
+ raw:{homeTeam:{id:1},awayTeam:{id:2}},
+ stats:{
+  '1':{corners:3,yellow:1,red:0,fouls:6,shots:14,_observedAt:{corners:new Date(now).toISOString(),yellow:new Date(now).toISOString(),red:new Date(now).toISOString()}},
+  '2':{corners:3,yellow:1,red:0,fouls:8,shots:10,_observedAt:{corners:new Date(now).toISOString(),yellow:new Date(now).toISOString(),red:new Date(now).toISOString()}}
+ }
+};
+const getMatch=async id=>Number(id)===123?liveMatchRow:null;
 const runQuery=async(sql,params)=>{
+ if(sql.includes('from app_ticket_line l')){
+  observedSql=sql;observedParams=params;
+  return {rows:rows.map(row=>({...row,first_seen_at:notices.get(row.line_id)}))};
+ }
+ if(sql.includes('from app_zizobet_match_history where match_id=')){
+  return {rows:[{match_id:123,observed_at:new Date(now-5000).toISOString(),details:{
+   goals:{home:2,away:0},clockMinute:68,yellowCards:{home:0,away:1},
+   redCards:{home:0,away:0},corners:{home:2,away:3},fouls:{home:5,away:7}
+  }}]};
+ }
  if(sql.includes('insert into app_manual_review_notice')){
   noticeBatchCalls++;
   for(const id of params[0])if(!notices.has(id))notices.set(id,params[1]);
@@ -90,7 +127,7 @@ const runQuery=async(sql,params)=>{
    added_minute:0,seconds:720,player_name:'FotMob Scorer',card_color:null,raw:{ownGoal:false}},
   {match_id:123,provider_event_id:'fotmob-corner-31-duplicate',kind:'corner',team:'away',minute:31,
    added_minute:0,seconds:1872,player_name:null,card_color:null,raw:{}},
-  {match_id:123,provider_event_id:'fotmob-card-40-duplicate',kind:'card',team:'home',minute:40,
+  {match_id:123,provider_event_id:'fotmob-card-40-duplicate',kind:'card',team:'away',minute:40,
    added_minute:0,seconds:2409,player_name:'Booked Player',card_color:'yellow',raw:{}},
   {match_id:123,provider_event_id:'fotmob-corner-33',kind:'corner',team:'away',minute:33,
    added_minute:0,seconds:1980,player_name:null,card_color:null,raw:{}}
@@ -108,14 +145,14 @@ if(sql.includes('from app_zizobet_match_incident z')){
     team:'home',minute:24,seconds:1450,player_name:'Test Scorer',card_color:null,
     own_goal:false,phase:'2'},
    {match_id:123,coverage_kind:'corner',through_minute:90,complete:true,
-    confirmed_at:null,count_home:4,count_away:2,
+    confirmed_at:null,count_home:3,count_away:3,
     card_colors_verified:false,provider_event_id:'corner-31',event_kind:'corner',
     team:'away',minute:31,seconds:1870,player_name:null,card_color:null,
     own_goal:null,phase:'2'},
    {match_id:123,coverage_kind:'card',through_minute:90,complete:true,
-    confirmed_at:new Date(now).toISOString(),count_home:1,count_away:1,
+    confirmed_at:null,count_home:0,count_away:1,
     card_colors_verified:true,provider_event_id:'card-40',event_kind:'card',
-    team:'home',minute:40,seconds:2405,player_name:'Booked Player',card_color:'yellow',
+    team:'away',minute:40,seconds:2405,player_name:'Booked Player',card_color:'yellow',
     own_goal:null,phase:'2'},
    {match_id:123,coverage_kind:'foul',through_minute:90,complete:true,
     confirmed_at:null,count_home:8,count_away:6,
@@ -124,16 +161,15 @@ if(sql.includes('from app_zizobet_match_incident z')){
     own_goal:null,phase:'2'},
   ]};
  }
- observedSql=sql;observedParams=params;
  return {rows:rows.map(row=>({...row,first_seen_at:notices.get(row.line_id)}))};
 };
-const queue=await manualReviewQueue({runQuery,now,limit:25});
+const queue=await manualReviewQueue({runQuery,getMatch,now,limit:25});
 assert.equal(queue.notificationCount,4);
 assert.equal(noticeBatchCalls,1,'all first-seen notices are registered in one batch query');
 assert.equal(queue.items[0].noticeExpiresAt,new Date(now+48*3600000).toISOString());
-const justBefore=await manualReviewQueue({runQuery,now:now+48*3600000-1,limit:25});
+const justBefore=await manualReviewQueue({runQuery,getMatch,now:now+48*3600000-1,limit:25});
 assert.equal(justBefore.notificationCount,4);
-const expired=await manualReviewQueue({runQuery,now:now+48*3600000,limit:25});
+const expired=await manualReviewQueue({runQuery,getMatch,now:now+48*3600000,limit:25});
 assert.equal(expired.notificationCount,0);
 assert.equal(expired.items.length,5,'expiry does not close unresolved cases and ordinary Pending tickets stay listed');
 assert.equal(expired.items.find(item=>item.lineId==='line-d').reason,'AWAITING_RESULT');
@@ -150,6 +186,19 @@ assert.equal(queue.items[0].finalCounters.statistics.shotsOnTarget.home,3);
 assert.equal(queue.items[0].finalCounters.source,'ZIZOBET');
 assert.equal(queue.items[0].placementSnapshot.scoreHome,1);
 assert.equal(queue.items[0].placementSnapshot.scoreAway,0);
+assert.equal(queue.items[0].currentMatch.status,'LIVE');
+assert.equal(queue.items[0].currentMatch.scoreHome,3);
+assert.equal(queue.items[0].currentMatch.scoreAway,0);
+assert.equal(Math.floor(queue.items[0].currentMatch.minute),73);
+assert.equal(queue.items[0].currentMatch.phase,'Second Half');
+assert.deepEqual(queue.items[0].currentMatch.counters.corners,{home:3,away:3});
+assert.deepEqual(queue.items[0].currentMatch.counters.cards,{home:1,away:1});
+assert.deepEqual(queue.items[0].currentMatch.coverageDiscrepancies.map(row=>row.kind),['card'],
+ 'Current live card totals 1-1 remain visibly distinct from Zizobet timeline coverage 0-1');
+assert.deepEqual(queue.items[0].currentMatch.coverageDiscrepancies[0].timeline,{home:0,away:1});
+assert.equal(queue.items[0].placementSnapshot.scoreHome,1);
+assert.equal(queue.items[0].placementSnapshot.scoreAway,0);
+
 assert.equal(queue.items[0].eventTimeline.length,7,
  'Zizobet and separately archived FotMob events remain visible in Admin');
 assert.equal(queue.items[0].eventTimeline[0].minute,12);
@@ -185,14 +234,14 @@ assert.ok(queue.items[0].eventTimeline.some(event=>event.provider==='fotmob'&&ev
 assert.equal(queue.items[2].lineStatus,'VOID');
 assert.match(observedSql,/app_settlement_override/);
 assert.deepEqual(observedParams,[25,0,false]);
-const expanded=await manualReviewQueue({runQuery,now,limit:1800});
+const expanded=await manualReviewQueue({runQuery,getMatch,now,limit:1800});
 assert.equal(expanded.items.length,5);
 assert.deepEqual(observedParams,[1800,0,false],'regular Pending view pages the requested 1,800 rows');
-const reviewOnly=await manualReviewQueue({runQuery,now,limit:25,reviewOnly:true});
+const reviewOnly=await manualReviewQueue({runQuery,getMatch,now,limit:25,reviewOnly:true});
 assert.equal(reviewOnly.items.length,4,'Stitch alert queue stays limited to actual review cases');
 assert.ok(reviewOnly.items.every(item=>item.requiresReview));
 assert.deepEqual(observedParams,[250,0,true]);
-await manualReviewQueue({runQuery,now,limit:25,offset:25});
+await manualReviewQueue({runQuery,getMatch,now,limit:25,offset:25});
 assert.deepEqual(observedParams,[25,25,false],'Pending list supports offset pagination');
 
 // Simulate one approved selection only, in a two-line ticket. No live DB
