@@ -68,7 +68,7 @@ export default function PitchTracker({matchId,homeTeam,awayTeam,eventsOnly=false
   const displayEvents=unique([...mainEvents,...checkedSupplemental]);
   const eventClock=(event:MatchEvent)=>{
     const label=String(event.minuteLabel??event.minute).replace(/[’'′]/g,'').trim();
-    const match=label.match(/^(\d{1,3})(?:\s*\\+\s*(\d{1,2}))?$/);
+    const match=label.match(/^(\d{1,3})(?:\s*\+\s*(\d{1,2}))?$/);
     return match?Number(match[1])+Number(match[2]??0):Number(event.minute);
   };
   displayEvents.sort((a,b)=>eventClock(a)-eventClock(b));
