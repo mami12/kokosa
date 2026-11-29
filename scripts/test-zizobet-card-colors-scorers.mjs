@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {LEDGER_SQL} from '../server/ledger/schema.mjs';
 import {liveContract} from '../server/ledger/live-contract-rules.mjs';
-import {normalizeLiveFrame,recordWatchedLiveFrame} from '../server/ledger/live-observation-store.mjs';
+import {normalizeLiveFrame,normalizeEvents,recordWatchedLiveFrame} from '../server/ledger/live-observation-store.mjs';
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
 import {providerTimeline} from '../server/live-event-timeline.mjs';
 const contract=(name,label,line='')=>liveContract({market_name:name,outcome_name:label,line});
@@ -11,6 +11,9 @@ const yellow=contract('Total Yellow Cards','Over','0.5');
 const red=contract('Total Red Cards','Over','0.5');
 const scorer=contract('Anytime Goalscorer','Player Alpha');
 const minute=contract('Yellow card in minutes 10-20','Yes');
+const bookingBet=contract('Bookingbet','1');
+assert.deepEqual(bookingBet,{version:1,kind:'sequence',event:'card',target:1,side:'home',noneOffered:false},
+ 'Bookingbet 1 is the first booking by the home team, not an unmapped native offer');
 assert.equal(yellow?.cardColor,'yellow');assert.equal(red?.cardColor,'red');
 assert.equal(minute?.cardColor,'yellow');assert.equal(scorer?.kind,'player-goal');
 assert.equal(contract('Second Yellow Cards','Over','0.5'),null);
@@ -21,6 +24,17 @@ const frame=(color='yellow_card',ownGoal=false)=>({
  TimeLines:[{id:'g1',type:'score_change',team:1,gt:9,clk:'08:35',pl:'Player Alpha',ownGoal},
   {id:'c1',type:color,team:1,gt:15,clk:'14:40'}]});
 assert.equal(normalizeLiveFrame(frame()).cardColorsVerified,true);
+
+const cornerAliasFrame={
+ Match:{Score:'0:0',MatchTimeExtended:'50:00',EventStatus:6,CornersTeam1:0,CornersTeam2:1,
+  YellowCardsTeam1:0,YellowCardsTeam2:0,RedCardsTeam1:0,RedCardsTeam2:0},
+ TimeLines:[{id:'corner-space-alias',type:'Corner Kick',team:2,gt:49,clk:'49:17'}]
+};
+assert.equal(normalizeEvents(cornerAliasFrame,'zizobet').events[0]?.type,'corner',
+ 'Zizobet ingest normalizes the spaced Corner Kick event label');
+assert.equal(providerTimeline(889870,cornerAliasFrame.TimeLines,cornerAliasFrame.Match)[0]?.type,'corner',
+ 'Admin match chronology displays the same spaced Corner Kick event');
+
 assert.equal(normalizeLiveFrame(frame('card')).cardColorsVerified,false);
 
 // Mathieu Buyens-style dismissal: the second generic Zizobet "card" for a
@@ -86,6 +100,8 @@ const db=new PGlite();try{
  const judge=l=>gradeStoredEventContract(l,null,{execute:q});
  await capture(frame(),0);assert.equal(await judge(y),null);
  await capture(frame(),6000);assert.equal(await judge(y),'WON');
+ assert.equal(await judge({...y,live_contract:bookingBet}),'WON',
+  'Bookingbet 1 settles WON from the first confirmed Zizobet booking by the home team');
  assert.equal(await judge(r),null);assert.equal(await judge(p),'WON');
  assert.equal(await judge(m),'WON');
  await capture(frame('card'),12000);assert.equal(await judge(y),null);
