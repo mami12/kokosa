@@ -77,6 +77,10 @@ const runQuery=async(sql,params)=>{
  return {rows:[
   {match_id:123,provider_event_id:'fotmob-goal-12',kind:'goal',team:'home',minute:12,
    added_minute:0,seconds:720,player_name:'FotMob Scorer',card_color:null,raw:{ownGoal:false}},
+  {match_id:123,provider_event_id:'fotmob-corner-31-duplicate',kind:'corner',team:'away',minute:31,
+   added_minute:0,seconds:1872,player_name:null,card_color:null,raw:{}},
+  {match_id:123,provider_event_id:'fotmob-card-40-duplicate',kind:'card',team:'home',minute:40,
+   added_minute:0,seconds:2409,player_name:'Booked Player',card_color:'yellow',raw:{}},
   {match_id:123,provider_event_id:'fotmob-corner-33',kind:'corner',team:'away',minute:33,
    added_minute:0,seconds:1980,player_name:null,card_color:null,raw:{}}
  ]};
@@ -142,6 +146,14 @@ assert.equal(queue.items[0].eventTimeline[1].minute,24);
 assert.equal(queue.items[0].eventTimeline[1].playerName,'Test Scorer');
 assert.equal(queue.items[0].eventTimeline[2].kind,'corner');
 assert.equal(queue.items[0].eventTimeline[2].provider,'zizobet');
+assert.ok(queue.items[0].eventTimeline[2].alsoReportedBy?.includes('fotmob'),
+ 'An event reported by both Zizobet and FotMob is represented once and retains source overlap');
+assert.ok(!queue.items[0].eventTimeline.some(event=>
+ event.provider==='fotmob'&&event.kind==='corner'&&event.minute===31),
+ 'A duplicate FotMob corner does not inflate the Admin chronology');
+assert.ok(queue.items[0].eventTimeline.find(event=>
+ event.provider==='zizobet'&&event.kind==='card'&&event.minute===40)?.alsoReportedBy?.includes('fotmob'),
+ 'Matching card copies are collapsed while the source overlap remains auditable');
 assert.equal(queue.items[0].eventTimeline[2].verified,false,'archived but unconfirmed incidents remain visible and clearly labelled');
 assert.equal(queue.items[0].eventTimeline[3].provider,'fotmob');
 assert.equal(queue.items[0].eventTimeline[3].displayOnly,true);
