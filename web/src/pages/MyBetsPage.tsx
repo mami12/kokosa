@@ -11,6 +11,16 @@ import { formatOdds } from '../utils/formatOdds';
 
 const formatMoney=(value:number)=>Number.isFinite(value)?value.toLocaleString('sq-AL',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
 
+const ticketFetchError=(error:unknown)=>{
+  const failure=error as {response?:{status?:number};message?:string};
+  const status=Number(failure?.response?.status)||0;
+  if(status===401)return 'Sesioni ka skaduar. Hyr përsëri për të parë biletat.';
+  if(status===503)return 'Shërbimi i llogarisë është përkohësisht i padisponueshëm (HTTP 503).';
+  if(status>=500)return `Serveri nuk arriti të ngarkojë biletat (HTTP ${status}).`;
+  if(status>=400)return `Kërkesa për biletat u refuzua (HTTP ${status}).`;
+  return 'Nuk u lidh dot me serverin gjatë ngarkimit të biletave.';
+};
+
 export default function MyBetsPage(){
   const {t}=useLanguage();
   const {isAuthenticated}=useAuth();
@@ -19,22 +29,40 @@ export default function MyBetsPage(){
   const [activeTab,setActiveTab]=useState<'active'|'history'>('active');
   const [loading,setLoading]=useState(true);
   const [refreshing,setRefreshing]=useState(false);
-  const [error,setError]=useState(false);
+  const [activeLoaded,setActiveLoaded]=useState(false);
+  const [historyLoaded,setHistoryLoaded]=useState(false);
+  const [activeError,setActiveError]=useState<string|null>(null);
+  const [historyError,setHistoryError]=useState<string|null>(null);
 
   const fetchTickets=useCallback(async(silent=false)=>{
     if(silent)setRefreshing(true);else setLoading(true);
+
+    const loadSection=async(
+      endpoint:'/bets/active'|'/bets/history',
+      setTickets:(tickets:Ticket[])=>void,
+      setLoaded:(loaded:boolean)=>void,
+      setSectionError:(message:string|null)=>void,
+    )=>{
+      try{
+        const response=await apiClient.get(endpoint);
+        if(!Array.isArray(response.data))throw new Error('Invalid ticket response');
+        setTickets(response.data);
+        setLoaded(true);
+        setSectionError(null);
+      }catch(error){
+        console.error(`Failed to fetch ${endpoint}:`,error);
+        setSectionError(ticketFetchError(error));
+      }
+    };
+
     try{
-      const [activeRes,historyRes]=await Promise.all([
-        apiClient.get('/bets/active'),apiClient.get('/bets/history')
+      await Promise.all([
+        loadSection('/bets/active',setActiveTickets,setActiveLoaded,setActiveError),
+        loadSection('/bets/history',setHistoryTickets,setHistoryLoaded,setHistoryError),
       ]);
-      setActiveTickets(Array.isArray(activeRes.data)?activeRes.data:[]);
-      setHistoryTickets(Array.isArray(historyRes.data)?historyRes.data:[]);
-      setError(false);
-    }catch(e){
-      console.error('Failed to fetch tickets:',e);
-      setError(true);
     }finally{
-      setLoading(false);setRefreshing(false);
+      setLoading(false);
+      setRefreshing(false);
     }
   },[]);
 
@@ -169,18 +197,25 @@ export default function MyBetsPage(){
         <div role="tablist" aria-label="Gjendja e biletave"
           className="mb-5 grid grid-cols-2 gap-1 rounded-lg border border-slate-700 bg-[#151e2b] p-1">
           {([
-            {key:'active',label:t('tickets.active_tickets'),count:activeTickets.length},
-            {key:'history',label:t('tickets.ticket_history'),count:historyTickets.length},
+            {key:'active',label:t('tickets.active_tickets'),count:activeLoaded?activeTickets.length:'—'},
+            {key:'history',label:t('tickets.ticket_history'),count:historyLoaded?historyTickets.length:'—'},
           ] as const).map(tab=><button key={tab.key} type="button" role="tab"
             aria-selected={activeTab===tab.key} onClick={()=>setActiveTab(tab.key)}
             className={`min-h-10 rounded-md px-3 py-2 text-xs font-semibold transition-colors ${activeTab===tab.key?'bg-slate-200 text-slate-950':'text-slate-300 hover:bg-slate-700/60'}`}>
             {tab.label} <span className="ml-1 font-mono tabular-nums opacity-75">({tab.count})</span>
           </button>)}
         </div>
-        {error&&<div role="alert" className="mb-4 rounded-md border border-amber-800/60 bg-amber-950/20 px-4 py-3 text-xs text-amber-200">
-          Nuk u rifreskuan biletat. Të dhënat e fundit të ngarkuara mbeten të shfaqura.
+        {(activeTab==='active'?activeError:historyError)&&<div role="alert" className="mb-4 rounded-md border border-amber-800/60 bg-amber-950/20 px-4 py-3 text-xs text-amber-200">
+          {activeTab==='active'?activeError:historyError}
+          {(activeTab==='active'?activeLoaded:historyLoaded)&&<p className="mt-1 text-amber-100/80">Të dhënat e fundit të ngarkuara ruhen dhe mbeten të shfaqura.</p>}
         </div>}
         {loading?<div role="status" className="py-14 text-center text-sm text-slate-400">{t('common.loading')}</div>:
+          (!(activeTab==='active'?activeLoaded:historyLoaded)&&Boolean(activeTab==='active'?activeError:historyError))?
+            <div className="rounded-lg border border-amber-800/50 bg-[#151e2b] px-5 py-10 text-center">
+              <TicketIcon size={25} className="mx-auto text-amber-300"/>
+              <p className="mt-3 text-sm text-slate-200">{activeTab==='active'?activeError:historyError}</p>
+              <button type="button" onClick={()=>void fetchTickets()} className="mt-4 rounded-md border border-slate-600 px-4 py-2 text-xs font-semibold text-slate-100 hover:border-slate-400">Provo përsëri</button>
+            </div>:
           shown.length===0?<div className="rounded-lg border border-slate-700 bg-[#151e2b] px-5 py-12 text-center">
             <TicketIcon size={25} className="mx-auto text-slate-500"/>
             <p className="mt-3 text-sm text-slate-300">
