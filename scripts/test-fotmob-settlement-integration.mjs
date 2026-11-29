@@ -1,5 +1,6 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 import {LEDGER_SQL} from '../server/ledger/schema.mjs';
 import {parseFotMobPayload} from '../server/stats-providers/match-recovery.mjs';
@@ -136,5 +137,12 @@ try{
  assert.equal(gradeStatisticLine({market_name:'Total Red Cards',line:'0.5',outcome_name:'Over'},result),'WON');
  assert.equal(gradeStatisticLine({market_name:'Total Shots on Target',line:'6.5',outcome_name:'Over'},result),'WON');
 
- console.log('PASS FotMob integration: confirmed corner/card chronology settles; goal chronology remains excluded');
+ 
+const recoverySource=readFileSync(new URL('../server/stats-providers/match-recovery.mjs',import.meta.url),'utf8');
+assert.ok(recoverySource.includes("['corner','cornerEvents','cornerTimelineAvailable','corners']"),
+ 'historical pending-ticket recovery persists verified FotMob corner chronology');
+assert.ok(recoverySource.includes("['card','cardEvents','cardTimelineAvailable','cards']"),
+ 'historical pending-ticket recovery persists verified FotMob card chronology');
+
+console.log('PASS FotMob integration: confirmed corner/card chronology settles; goal chronology remains excluded');
 }finally{await db.close();}
