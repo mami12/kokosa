@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {pool} from '../db.mjs';
 import {normalizeEvents} from './event-evidence.mjs';
+import {zizobetStatisticsEventRows} from '../zizobet/statistics-events-source.mjs';
 import {persistVerifiedEventFacts} from './match-event-facts.mjs';
 import {providerResultPair} from '../match-statistics.mjs';
 const whole=v=>v==null||v===''||!Number.isInteger(Number(v))||Number(v)<0?null:Number(v);
@@ -19,6 +20,7 @@ const score=game=>{
 export function normalizeLiveFrame(data){
  const game=data?.Match??{};
  const finished=Number(game.EventStatus??game.MatchStatusID)===40;
+ const timelineRows=zizobetStatisticsEventRows(data);
  // An authoritative FT status closes the match-wide event feed through stoppage time,
  // even when Zizobet leaves MatchTimeExtended at 90:00 on its final response.
  const clock=finished?130:asClock(game),goals=score(game);
@@ -44,15 +46,15 @@ export function normalizeLiveFrame(data){
  const reds={home:whole(game.RedCardsTeam1),away:whole(game.RedCardsTeam2)};
  const cards=yellows.home==null||yellows.away==null||reds.home==null||reds.away==null?null:
    {home:yellows.home+reds.home,away:yellows.away+reds.away};
- const events=Array.isArray(data?.TimeLines)?
+ const events=Array.isArray(timelineRows)?
   normalizeEvents(data,'zizobet').events.filter(e=>['goal','corner','card','foul','offside'].includes(e.type))
     .map(e=>({id:String(e.id),sequence:e.sequence??null,type:e.type,team:e.team,minute:e.minute,seconds:e.seconds??null,
       player:e.player??null,playerId:e.playerId??null,minuteLabel:e.minuteLabel??null,ownGoal:e.ownGoal??null,
       cardColor:e.cardColor??null,phase:e.phase??null})):null;
  // Keep the exact native actor/time/event payload for later replay and
  // manual adjudication, without fetching additional upstream APIs.
- const rawTimeline=Array.isArray(data?.TimeLines)?data.TimeLines.slice(0,2000):null;
- const rawTimelineTruncated=Array.isArray(data?.TimeLines)&&data.TimeLines.length>2000;
+ const rawTimeline=Array.isArray(timelineRows)?timelineRows.slice(0,2000):null;
+ const rawTimelineTruncated=Array.isArray(timelineRows)&&timelineRows.length>2000;
  const coverage={};
  const verify=(kind,counters)=>{
   if(!events||!counters||clock===null||counters.home==null||counters.away==null)return;
