@@ -198,7 +198,7 @@ export function fotMobLivetickerIncidents(payload,details){
   const parsedMain=minutes(rawMain);
   const elapsed=count(event.elapsed);
   const rawAdded=event.time?.added??event.addedTime??event.added_time;
-  const timeAdded=count(String(rawAdded??'').replace(/^\s*\\+/,'')); 
+  const timeAdded=count(String(rawAdded??'').replace(/^\s*\+/,'')); 
   const elapsedPlus=count(event.elapsedPlus);
   const declaredAdded=timeAdded!==null&&timeAdded>0?timeAdded:
    (parsedMain.addedMinute>0?parsedMain.addedMinute:
