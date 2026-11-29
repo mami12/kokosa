@@ -345,8 +345,11 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const detailTimelineRequested=(viewed.get(id)??0)>now();
    const detailTimelineReady=old?.fotmobTimelineChecked===true;
    const detailTimelineAttemptedAt=Number(old?.fotmobTimelineAttemptedAt??0);
-   const detailTimelineRetryMs=Math.max(30000,Number(env.STATS_DETAIL_TIMELINE_RETRY_MS)||300000);
-   const detailTimelineRefresh=detailTimelineRequested&&!detailTimelineReady&&
+   // Only actively opened LIVE fixtures receive this supplementary refresh.
+   // Recheck even after the first successful archive: live incident lists grow.
+   // The bounded 45s cadence avoids polling every live fixture or hammering FotMob.
+   const detailTimelineRetryMs=Math.max(30000,Number(env.STATS_DETAIL_TIMELINE_RETRY_MS)||45000);
+   const detailTimelineRefresh=detailTimelineRequested&&fixtureLive(row)&&
     (!Number.isFinite(detailTimelineAttemptedAt)||detailTimelineAttemptedAt<=0||
      now()-detailTimelineAttemptedAt>=detailTimelineRetryMs);
    const requiredKey=[...requiredForMatch].sort().join('|');
@@ -485,7 +488,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
       if(fotmobReviewNeeded)unavailable.fotmob=issue;
       health.providers.fotmob={...health.providers.fotmob,lastError:issue};
      }else{
-      const details=await fetchFotMobDetails(fm.match.id,{force:urgent.has(id)});
+      const details=await fetchFotMobDetails(fm.match.id,{force:urgent.has(id)||detailTimelineRefresh});
       health.providers.fotmob={...health.providers.fotmob,
        lastFixtureId:String(fm.match.id),
        lastError:details?null:(fotMobTransportStatus().lastError??'FOTMOB_DETAILS_UNAVAILABLE'),
@@ -510,7 +513,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
         }
        }
        try{
-        const incidents=fotMobIncidents(details).filter(item=>['goal','card'].includes(item.kind));
+        const incidents=fotMobIncidents(details).filter(item=>['goal','corner','card'].includes(item.kind));
         const cardIncidents=incidents.filter(item=>item.kind==='card');
         const eventList=details?.content?.matchFacts?.events?.events;
         const shotList=details?.content?.shotmap?.shots;
