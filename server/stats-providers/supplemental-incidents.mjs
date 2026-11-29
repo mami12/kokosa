@@ -187,6 +187,13 @@ export function fotMobLivetickerIncidents(payload,details){
    event.minAdded??event.minutesAddedInput??event.time?.added??event.time?.extra);
   const addedMinute=explicitAdded!==null&&explicitAdded>0?explicitAdded:
    (Number(clock.addedMinute)>0?Number(clock.addedMinute):null);
+  const absoluteMinute=clock.minute+Number(addedMinute??0);
+  // LTC often rounds elapsed seconds up to the displayed minute (e.g. 26:09
+  // is labelled 27'). Keep exact seconds only when they fall inside the
+  // explicit minute bucket; otherwise preserve the minute without inventing
+  // a shifted timestamp that would fail historical validation.
+  const secondsValue=Number.isFinite(seconds)&&seconds>=absoluteMinute*60&&
+   seconds<(absoluteMinute+1)*60?seconds:null;
   const id=event.eventId??event.event_id??event.id??event.reactKey;
   const baseId=id!=null&&String(id).trim()?
    'ltc:'+String(id).trim().slice(0,160):
