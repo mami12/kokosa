@@ -1,6 +1,7 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
-import {candidateDateStrings,fetchFotMobDate,fetchFotMobDetails,fotMobKickoff,findFotMobFixture,parseFotMobPayload,fotMobTransportStatus} from '../server/stats-providers/match-recovery.mjs';
+import {candidateDateStrings,fetchFotMobDate,fetchFotMobDetails,fetchFotMobLiveticker,fotMobKickoff,findFotMobFixture,parseFotMobPayload,fotMobTransportStatus} from '../server/stats-providers/match-recovery.mjs';
+import {fotMobIncidents,fotMobLivetickerIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
 
 const kickoff='2026-11-12T20:00:00.000Z',day='20261112';
 const date={leagues:[{name:'Example League',matches:[
@@ -126,12 +127,21 @@ if(process.env.FOTMOB_LIVE_VERIFY==='true'){
  assert.ok(verified,'FotMob live smoke found no regular-time fixture with exact team/UTC identity and explicit card or aggregate-stat counters in the bounded sample');
  const {match,league,details,real,kickoffIso,statisticCoverage}=verified;
  const eventList=details.content.matchFacts.events.events;
+ const liveticker=await fetchFotMobLiveticker(match.id,details,{force:true});
+ const ltcAvailable=Array.isArray(liveticker?.events)&&liveticker?.hasUrl!==false;
+ const ltcCornerEvents=fotMobLivetickerIncidents(liveticker,details);
+ const displayGoalEvents=fotMobIncidents(details).filter(event=>event.kind==='goal');
+ const ltcCornerCountsMatch=real.cornersHome!=null&&real.cornersAway!=null&&
+  ltcCornerEvents.filter(event=>event.team==='home').length===Number(real.cornersHome)&&
+  ltcCornerEvents.filter(event=>event.team==='away').length===Number(real.cornersAway);
  console.log('PASS FOTMOB LIVE '+JSON.stringify({
   id:String(match.id),league:league,
   home:match.home.name,away:match.away.name,
   kickoff:kickoffIso,score:real.homeScore+'-'+real.awayScore,
-  goalEvents:real.goalEvents.length,cornerTimelineAvailable:real.cornerTimelineAvailable,
-  cornerEvents:real.cornerEvents.length,cardEvents:real.cardEvents.length,statistics:statisticCoverage,detailRequests
+  goalEvents:displayGoalEvents.length,matchDetailsCornerEvents:real.cornerEvents.length,
+  ltcTimelineAvailable:ltcAvailable,ltcEventRows:liveticker?.events?.length??0,
+  ltcCornerEvents:ltcCornerEvents.length,ltcCornerCountsMatch,cardEvents:real.cardEvents.length,
+  statistics:statisticCoverage,detailRequests
  }));
  const transport=fotMobTransportStatus();
  assert.equal(transport.paused,false,'FotMob did not rate-limit or block the successful live verification');
