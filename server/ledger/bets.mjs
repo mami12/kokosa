@@ -1382,7 +1382,7 @@ export async function listLogicalTickets({userId = null, managerId = null, statu
     ${conditions.length?'where '+conditions.join(' and '):''}
     order by coalesce('SYS-'||b.id::text,t.id::text),t.id
   ) select ${TICKET_COLUMNS},u.username from representatives r join app_ticket t on t.id=r.id
-    left join app_user u on u.id=t.user_id order by r.logical_placed_at desc,r.logical_id desc limit ${limitIndex} offset ${offsetIndex}`,params);
+    left join app_user u on u.id=t.user_id order by r.logical_placed_at desc,r.logical_id desc limit $${limitIndex} offset $${offsetIndex}`,params);
   return withLines(result.rows,{runQuery});
 }
 
