@@ -163,9 +163,9 @@ export function fotMobLivetickerIncidents(payload,details){
    return 'home';
   if(/visitors?(?:have|has|win|wins|earn|earned|get|another)[a-z0-9]*corner/.test(compact))
    return 'away';
-  if(/visitors?(?:dealwith|defend|clear|headclear|punchout)[a-z0-9]*corner/.test(compact))
+  if(/visitors?[a-z0-9]{0,24}(?:dealwith|defend|clear|headclear|punchout)[a-z0-9]{0,36}corner/.test(compact))
    return 'home';
-  if(/hosts?(?:dealwith|defend|clear|headclear|punchout)[a-z0-9]*corner/.test(compact))
+  if(/hosts?[a-z0-9]{0,24}(?:dealwith|defend|clear|headclear|punchout)[a-z0-9]{0,36}corner/.test(compact))
    return 'away';
   if(/corners?(?:for|to)([a-z0-9]+)/.test(compact)){
    const match=compact.match(/corners?(?:for|to)([a-z0-9]+)/);
