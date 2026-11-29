@@ -2,9 +2,9 @@
  * Multi-API Match Recovery & Result Historical Collector.
  * Automatically resolves finished matches that were missed during server downtime
  * or lack live FT signals from the primary provider.
- * FotMob is used for final statistics and card verification only; it does not
- * provide a usable corner-event chronology. Other configured providers may
- * recover historical goal/corner facts when needed.
+ * FotMob provides final statistics, card incidents and a separate LTC
+ * commentary timeline for timed corners. Other configured providers remain
+ * available as guarded historical fallbacks.
  * Zizobet remains the sole bookmaker odds, live score and goal-timeline source.
  */
 import { query } from '../db.mjs';
