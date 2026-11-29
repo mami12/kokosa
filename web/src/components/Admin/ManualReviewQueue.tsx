@@ -566,7 +566,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
     }
   }
 
-  const activeNotices = items.filter(item => item.notificationActive).length;
+  const activeNotices = allTickets.length;
   const pendingCount = items.filter(item => item.lineStatus === 'PENDING').length;
   const voidCount = items.filter(item => item.lineStatus === 'VOID').length;
 
@@ -576,10 +576,10 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
         <div>
           <div className="flex items-center gap-2 text-lg font-bold text-white sm:text-xl">
             <ShieldCheck size={21} className="text-sky-400" />
-            Bileta Pending · të gjithë lojtarët
+            Të gjitha biletat · të gjithë lojtarët
           </div>
           <p className="mt-1 max-w-3xl text-xs leading-relaxed text-text-secondary">
-            Lista përfshin të gjitha biletat Pending të çdo lojtari. Rastet që kërkojnë ndërhyrje manuale dallohen veçmas; biletat normale që presin rezultatin nuk shënohen si gabim.
+            Lista përfshin çdo biletë të të gjithë lojtarëve, pavarësisht statusit. Kliko një ndeshje për të parë të gjitha biletat dhe tregjet e saj; rastet që kërkojnë ndërhyrje manuale dallohen veçmas.
           </p>
         </div>
         <button
@@ -595,7 +595,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-tertiary bg-secondary/60 p-3.5">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">Bileta në listë</div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">Raste për kontroll</div>
           <div className="mt-1 text-2xl font-black tabular-nums text-white">{items.length.toLocaleString('sq-AL')}</div>
         </div>
         <div className="rounded-xl border border-tertiary bg-secondary/60 p-3.5">

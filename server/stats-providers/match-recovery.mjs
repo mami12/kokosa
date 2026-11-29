@@ -2,9 +2,9 @@
  * Multi-API Match Recovery & Result Historical Collector.
  * Automatically resolves finished matches that were missed during server downtime
  * or lack live FT signals from the primary provider.
- * FotMob is used for final statistics and card verification only; it does not
- * provide a usable corner-event chronology. Other configured providers may
- * recover historical goal/corner facts when needed.
+ * FotMob provides final statistics, card incidents and a separate LTC
+ * commentary timeline for timed corners. Other configured providers remain
+ * available as guarded historical fallbacks.
  * Zizobet remains the sole bookmaker odds, live score and goal-timeline source.
  */
 import { query } from '../db.mjs';
@@ -97,6 +97,59 @@ export async function fetchFotMobDetails(matchId,{force=false}={}) {
   }
  })().finally(()=>fotmobDetailFlights.delete(id));
  fotmobDetailFlights.set(id,flight);
+ return flight;
+}
+
+
+const fotmobLivetickerCache=new Map(),fotmobLivetickerFlights=new Map();
+const FOTMOB_LIVETICKER_TTL_MS=30*1000;
+
+/**
+ * Fetch FotMob's separate live-ticker/commentary stream. The matchDetails
+ * event list does not consistently include corners; the LTC stream carries
+ * the timed commentary rows used to reconstruct those incidents.
+ */
+export async function fetchFotMobLiveticker(matchId,details,{force=false}={}){
+ const id=String(matchId??'').trim();
+ if(!/^\d+$/.test(id)||!details||typeof details!=='object')return null;
+ const cached=fotmobLivetickerCache.get(id);
+ if(blocked())return cached?.data??null;
+ if(!force&&cached&&Date.now()-cached.at<FOTMOB_LIVETICKER_TTL_MS)return cached.data;
+ if(fotmobLivetickerFlights.has(id))return fotmobLivetickerFlights.get(id);
+ const rawTeams=details?.content?.liveticker?.teams;
+ const home=details?.general?.homeTeam?.name??details?.header?.teams?.[0]?.name;
+ const away=details?.general?.awayTeam?.name??details?.header?.teams?.[1]?.name;
+ const teams=Array.isArray(rawTeams)&&rawTeams.length>=2
+  ?rawTeams.slice(0,2).map(value=>String(value??'').trim())
+  :[String(home??'').trim(),String(away??'').trim()];
+ if(teams.some(team=>!team))return cached?.data??null;
+ const flight=(async()=>{
+  try{
+   const ltcUrl=`https://data.fotmob.com/webcl/ltc/gsm/${id}_en.json.gz`;
+   const params=new URLSearchParams({ltcUrl,teams:JSON.stringify(teams)});
+   const url=`https://www.fotmob.com/api/data/ltc?${params.toString()}`;
+   const response=await fetch(url,{headers:{
+    'Accept':'application/json',
+    'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+   },signal:AbortSignal.timeout(12000)});
+   if(!response.ok){noteRateLimit(response);return cached?.data??null;}
+   const data=await response.json();
+   if(!data||typeof data!=='object'||!Array.isArray(data.events)){
+    fotmobLastError='FOTMOB_LIVETICKER_INVALID_RESPONSE';
+    return cached?.data??null;
+   }
+   fotmobLastError=null;
+   fotmobLivetickerCache.set(id,{at:Date.now(),data});
+   if(fotmobLivetickerCache.size>400)
+    fotmobLivetickerCache.delete(fotmobLivetickerCache.keys().next().value);
+   return data;
+  }catch(error){
+   fotmobLastError='FOTMOB_LIVETICKER_UNAVAILABLE';
+   console.warn('[fotmob-recovery] fetchFotMobLiveticker error for',id,String(error?.message??error));
+   return cached?.data??null;
+  }
+ })().finally(()=>fotmobLivetickerFlights.delete(id));
+ fotmobLivetickerFlights.set(id,flight);
  return flight;
 }
 

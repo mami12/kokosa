@@ -1,6 +1,8 @@
+import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {fotMobIncidents,storeSupplementalIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
+import {fotMobIncidents,fotMobLivetickerIncidents,storeSupplementalIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
+import {validateHistoricalTimedEvents} from '../server/ledger/historical-timed-events.mjs';
 
 const details={
  header:{teams:[{id:11,name:'Home FC'},{id:22,name:'Away FC'}]},
@@ -19,6 +21,86 @@ const details={
   ]}
  }
 };
+
+
+const ltc={
+ hasUrl:true,
+ events:[
+  {id:'ltc-home-corner-1',type:'corner',time:{secs:1569,label:'27'},
+   text:'Corner, Home FC. Conceded by Away Defender.'},
+  {id:'ltc-away-corner-2',type:'corner',time:{secs:2048,label:'35'},
+   text:'Corner, Away FC. Conceded by Home Defender.'},
+  {id:'ltc-home-corner-added',type:'corner',time:{secs:2820,label:'45+2'},
+   text:'Corner, Home FC. Conceded by Away Defender.'},
+  {id:'ltc-free-kick',type:'free kick',time:{secs:2100,label:'36'},
+   text:'Free kick, Away FC.'}
+ ]
+};
+const ltcIncidents=fotMobLivetickerIncidents(ltc,details);
+assert.equal(ltcIncidents.length,3,'FotMob LTC contributes timed corner commentary rows');
+assert.deepEqual(ltcIncidents.map(row=>[row.team,row.minute,row.addedMinute]),[
+ ['home',27,null],['away',35,null],['home',45,2]
+]);
+assert.ok(ltcIncidents.every(row=>row.type==='corner'&&row.id===row.providerEventId),
+ 'LTC corners expose the validated event type and stable event ID expected by settlement');
+assert.equal(ltcIncidents[2].injury,2,'Added-time offset is retained in the historical validation contract');
+assert.equal(ltcIncidents[0].seconds,null,
+ 'Rounded commentary minute labels do not receive fabricated second precision');
+assert.equal(ltcIncidents[2].seconds,2820,
+ 'An added-time clock is retained only when exact seconds agree with the absolute minute');
+assert.equal(fotMobLivetickerIncidents({...ltc,hasUrl:false},details).length,0,
+ 'An unavailable LTC archive cannot be treated as an empty complete corner timeline');
+
+const settlementTimeline=validateHistoricalTimedEvents({
+ source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
+ homeCount:2,awayCount:1,homeScore:1,awayScore:0,throughMinute:91,
+ events:ltcIncidents
+});
+assert.ok(settlementTimeline,'Parsed LTC corners must satisfy the historical settlement contract');
+assert.deepEqual(settlementTimeline.facts.map(row=>row.minute),[27,35,47]);
+assert.deepEqual(settlementTimeline.facts.map(row=>row.team),['home','away','home']);
+
+
+
+const realLtcShape={
+ hasUrl:true,
+ events:[
+  {messageId:'en:corner-home-72',optaEventId:26453087200056,teamEvent:'away',
+   type:'highlight',text:'Everton win a corner on the left, and Alisson punches out.',
+   time:{main:'72‎’‎',added:null},elapsed:72,elapsedPlus:-1},
+  {messageId:'en:corner-home-3',optaEventId:26453080300013,teamEvent:'away',
+   type:'highlight',text:'Garner bends a fine free-kick over the wall, and Alisson parries behind. The visitors then just about deal with the resulting corner.',
+   time:{main:'3‎’‎',added:null},elapsed:3,elapsedPlus:-1},
+  {messageId:'en:corner-away-48',optaEventId:26453084800043,teamEvent:'away',
+   type:'comment',text:'Garner gives away a free kick, but an Everton touch takes it behind for a corner.',
+   time:{main:'48‎’‎',added:null},elapsed:48,elapsedPlus:-1},
+  {messageId:'en:corner-away-40',optaEventId:26453084000035,teamEvent:'away',
+   type:'comment',text:'A poor pass gives Liverpool another corner.',
+   time:{main:'40‎’‎',added:null},elapsed:40,elapsedPlus:-1},
+  {messageId:'en:corner-home-52',optaEventId:26453085200045,teamEvent:'away',
+   type:'comment',text:'The cross is diverted behind, and the hosts have a corner.',
+   time:{main:'52‎’‎',added:null},elapsed:52,elapsedPlus:-1},
+  {messageId:'en:corner-away-38',optaEventId:26453083800034,teamEvent:'away',
+   type:'comment',text:'Szoboszlai sends in a right-sided corner, but Mykolenko clears. O’Brien clears another delivery for a corner again.',
+   time:{main:'38‎’‎',added:null},elapsed:38,elapsedPlus:-1}
+ ]
+};
+const realLtcIncidents=fotMobLivetickerIncidents(realLtcShape,{
+ general:{homeTeam:{name:'Everton',shortName:'EVE'},awayTeam:{name:'Liverpool',shortName:'LIV'}},
+ header:{teams:[{name:'Everton',shortName:'EVE'},{name:'Liverpool',shortName:'LIV'}]}
+});
+assert.equal(realLtcIncidents.length,7,
+ 'Real FotMob comment/highlight rows are parsed, including two corners described in one commentary row');
+assert.deepEqual(realLtcIncidents.map(row=>[row.team,row.minute]),[
+ ['home',72],['home',3],['away',48],['away',40],['home',52],['away',38],['away',38]
+]);
+assert.ok(realLtcIncidents.every(row=>row.type==='corner'&&row.id===row.providerEventId),
+ 'Real LTC commentary events retain stable IDs and the historical corner contract type');
+assert.equal(validateHistoricalTimedEvents({
+ source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
+ homeCount:5,awayCount:9,homeScore:1,awayScore:1,throughMinute:91,
+ events:realLtcIncidents
+}),null,'A partial LTC commentary stream must not be certified against larger FotMob corner counters');
 
 const incidents=fotMobIncidents(details);
 assert.equal(incidents.length,4,'FotMob incident archive retains timed goals, corners and cards');
@@ -84,11 +166,13 @@ assert.match(service,/detailTimelineRequested/,
  'Opening a match explicitly requests the FotMob timeline even if aggregate stats are cached');
 assert.match(service,/reconcileKind\('corner'/,
  'FotMob corner archive completeness is checked against independent team counters');
+assert.match(service,/fotMobLivetickerIncidents/,'FotMob LTC corner commentary is parsed and archived');
+assert.match(service,/fetchFotMobLiveticker/,'Opened fixtures fetch FotMob LTC instead of relying only on matchDetails');
 assert.match(service,/reconcileKind\('card'/,
  'FotMob card archive completeness is checked against independent team counters');
 assert.match(service,/finalTimelineNeeds\.filter\(kind=>kind==='corner'\|\|kind==='card'\)/,
  'FotMob corner and card timelines both enter the historical settlement validator');
-assert.match(service,/entry\.fotmobTimelineChecked=true/,
+assert.match(service,/entry\.fotmobTimelineChecked=ltcTimelineAvailable/,
  'Successful archive refresh is cached to prevent repeated upstream calls');
 
 console.log('PASS FotMob supplemental archive: display-only goals, opportunistic corners/cards and durable storage');
