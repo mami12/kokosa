@@ -200,12 +200,13 @@ export function fotMobLivetickerIncidents(payload,details){
    'ltc:'+eventId('fotmob-ltc','corner',index,event);
   const occurrence=(occurrences.get(baseId)??0)+1;
   occurrences.set(baseId,occurrence);
+  const stableId=occurrence===1?baseId:baseId+'#'+occurrence;
   result.push({
-   kind:'corner',team,minute:clock.minute,addedMinute,
-   seconds:secondsValue,
-   playerId:null,playerName:null,
-   providerEventId:occurrence===1?baseId:baseId+'#'+occurrence,
-   cardColor:null,onTarget:null,sourceOrder:index,raw:event
+   id:stableId,type:'corner',kind:'corner',team,minute:clock.minute,
+   injury:Number(addedMinute??0),addedMinute,
+   seconds:secondsValue,playerId:null,playerName:null,
+   providerEventId:stableId,cardColor:null,onTarget:null,
+   sourceOrder:index,raw:event
   });
  }
  return result;
