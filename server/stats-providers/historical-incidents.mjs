@@ -109,7 +109,9 @@ export function fotMobTimedIncidents(rawEvents,details=null){
   const minute=minuteOf(time),injury=addedOf(time);
   const color=compact==='yellowcard'?'yellow':compact==='redcard'?'red':colorOf(detail||rawLabel);
   const suppliedPhase=e?.phase??e?.scoreInfoTime??e?.period??null;
-  const phase=suppliedPhase??(extraTimeFinished&&minute>90?'AET':null);
+  const extraTimeEvent=extraTimeFinished&&minute>90&&
+    !/shootout|penalt/i.test(String(suppliedPhase??''))&&e?.shootout!==true;
+  const phase=extraTimeEvent?'AET':suppliedPhase;
   return make(phase==null?e:{...e,phase},index,type,sideOf(e),minute,injury,color,detail||rawLabel);
  },{emptyListsAreComplete:true});
 }
