@@ -28,7 +28,9 @@ export function dedupeFotMobTimelineAgainstPrimary(events=[]){
   if(primary.kind==='card'&&primary.cardColor&&backup.cardColor&&
      String(primary.cardColor).toLowerCase()!==String(backup.cardColor).toLowerCase())return false;
   const left=normalizeName(primary.playerName),right=normalizeName(backup.playerName);
-  return !left||!right||left===right;
+  if(left&&right&&left!==right)return false;
+  const a=Number(primary.seconds),b=Number(backup.seconds);
+  return !Number.isFinite(a)||!Number.isFinite(b)||Math.abs(a-b)<=60;
  };
  const buckets=new Map();
  for(const event of events){
