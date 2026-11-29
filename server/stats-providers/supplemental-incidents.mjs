@@ -2,7 +2,7 @@
  * Source-labelled event archive for opened/watched fixtures. Never use these
  * partial secondary timelines as automatic settlement evidence.
  * Primary Zizobet goals/corners/cards/fouls remain in app_match_event_fact.
- * FotMob contributes cards only; its corner list is not available in this feed.
+ * FotMob contributes separately sourced timed corners and cards. Goal rows are display-only.
  */
 import {createHash} from 'node:crypto';
 import {teamsMatch} from './adapters.mjs';
@@ -97,7 +97,7 @@ export function fotMobIncidents(details){
   for(const [i,e] of eventRows.entries()){
    if(e?.cancelled===true||e?.canceled===true||e?.disabled===true||
       e?.isDisallowed===true||e?.isPenaltyShootoutEvent===true)continue;
-   const label=String(e?.type??e?.eventType??'').trim()
+   const label=String(e?.type??e?.eventType??e?.event_type??'').trim()
     .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()
     .replace(/[_-]+/g,' ').replace(/\s+/g,' ');
    // FotMob goal, corner and card rows are retained as a separate display archive.
