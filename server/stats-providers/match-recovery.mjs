@@ -177,12 +177,17 @@ export function parseFotMobPayload(summary, details = null) {
   const completionLabels=statuses.flatMap(status=>
     [status?.reason?.short,status?.reason?.shortKey,status?.reason?.name,
      status?.reason?.long,status?.reason?.text].filter(value=>typeof value==='string')).join(' ').trim();
-  // Any explicit extra-time/penalty status overrides a generic finished flag.
-  const extended=/\b(?:aet|after\s*extra\s*time|extra\s*time|after\s*et|pens?|penalties|penalty\s*shootout)\b/i.test(completionLabels);
-  const isFinished=!extended&&statuses.some(status=>status?.finished===true||
+  // AET is a completed match for event chronology, but not a 90-minute FT
+  // result. Penalty-shootout status is deliberately not treated as football time.
+  const afterExtraTime=/\b(?:aet|after\s*extra\s*time|extra\s*time|after\s*et)\b/i.test(completionLabels);
+  const penaltyShootout=/\b(?:pens?|penalties|penalty\s*shootout)\b/i.test(completionLabels);
+  const extended=afterExtraTime||penaltyShootout;
+  const statusFinished=statuses.some(status=>status?.finished===true||
     /^(?:ft|full.?time|ended|finished)$/i.test(String(status?.reason?.short??status?.reason?.shortKey??'').trim()));
-
-  // Number('') is zero: never manufacture a 0-0 when FotMob omits its score.
+  const isFinished=!extended&&statusFinished;
+  const timelineFinished=!penaltyShootout&&(statusFinished||afterExtraTime);
+  
+  // Number('') is zero: never manufacture a 0-0 when FotMob omits its score.  // Number('') is zero: never manufacture a 0-0 when FotMob omits its score.
   const scoreStr = header?.status?.scoreStr || summary?.status?.scoreStr || null;
   const scoreParts = typeof scoreStr==='string'?scoreStr.match(/^\s*(\d{1,2})\s*[-:]\s*(\d{1,2})\s*$/):null;
   const scoreNumber=value=>value!=null&&value!==''&&Number.isSafeInteger(Number(value))&&
@@ -210,6 +215,15 @@ export function parseFotMobPayload(summary, details = null) {
   const rawEvents = details?.content?.matchFacts?.events?.events;
   const events = Array.isArray(rawEvents)?rawEvents:[];
   const timed=fotMobTimedIncidents(rawEvents,details);
+  const eventMinutes=[...timed.cornerEvents,...timed.cardEvents]
+    .map(event=>Number(event.minute)+Number(event.injury??0))
+    .filter(minute=>Number.isSafeInteger(minute)&&minute>=0&&minute<=130);
+  const hasExtraTime=afterExtraTime||eventMinutes.some(minute=>minute>90)||
+    [...timed.cornerEvents,...timed.cardEvents].some(event=>
+      /^(?:aet|et|extra.?time)/i.test(String(event.phase??'')));
+  const timelineThroughMinute=timelineFinished
+    ?Math.max(hasExtraTime?120:91,...eventMinutes)
+    :null;
   let yellowVerified=false,redVerified=false;
   for (const ev of events) {
     if (ev.type === 'Card') {
@@ -289,6 +303,8 @@ export function parseFotMobPayload(summary, details = null) {
 
   return {
     finished: isFinished,
+    timelineFinished,
+    timelineThroughMinute,
     homeScore,
     awayScore,
     cornersHome: cornersH,
