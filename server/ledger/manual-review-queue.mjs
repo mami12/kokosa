@@ -203,7 +203,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
   // FotMob's separate supplemental archive is display-only. Include its timed
   // goal/corner/card rows in Admin even when they are not eligible for grading.
   const supplementalRows=(await runQuery(`select match_id,provider_event_id,kind,team,minute,added_minute,seconds,
-      player_name,card_color,own_goal,raw
+      player_name,card_color,raw
      from app_supplemental_match_incident
     where match_id=any($1::bigint[]) and provider='fotmob' and active=true
       and kind=any($2::text[]) and team in ('home','away') and minute is not null
@@ -215,11 +215,13 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
    const events=eventsByMatch.get(id);
    if(events.some(event=>event.provider==='fotmob'&&event.id===eventId))continue;
    const added=Number(row.added_minute)||0;
+   let raw=row.raw??{};
+   if(typeof raw==='string'){try{raw=JSON.parse(raw);}catch{raw={};}}
    events.push({id:eventId,provider:'fotmob',kind:String(row.kind),team:String(row.team),
     minute:Number(row.minute),addedMinute:added,
     minuteLabel:added>0?`${Number(row.minute)}+${added}`:String(row.minute),
     seconds:row.seconds==null?null:Number(row.seconds),playerName:row.player_name??null,
-    cardColor:row.card_color??null,ownGoal:row.own_goal??null,verified:false,displayOnly:true});
+    cardColor:row.card_color??null,ownGoal:raw?.ownGoal===true||raw?.isOwnGoal===true,verified:false,displayOnly:true});
   }
   for(const events of eventsByMatch.values())
    events.sort((a,b)=>a.minute-b.minute||
