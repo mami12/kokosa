@@ -163,6 +163,20 @@ try{
   'FotMob detail and LTC endpoints are unioned after duplicate removal');
  assert.equal(fotMobCornerTimelineMatches(mergedNapoliCorners,{home:1,away:10}),true,
   'only the exact 1-10 merged chronology is eligible for settlement');
+
+ // Two distinct corners for the same team in the same minute are both real
+ // events. De-duplication applies across the two endpoints, not within one.
+ const sameMinuteDetail=[
+  {id:'detail-35a',type:'corner',team:'away',minute:35,injury:0},
+  {id:'detail-35b',type:'corner',team:'away',minute:35,injury:0}
+ ];
+ const sameMinuteLtc=[
+  {id:'ltc-35a',type:'corner',team:'away',minute:35,injury:0}
+ ];
+ const sameMinuteMerged=mergeFotMobCornerTimelines(sameMinuteLtc,sameMinuteDetail,{home:0,away:2});
+ assert.equal(sameMinuteMerged.length,2,
+  'same-minute incidents are not collapsed within a single FotMob endpoint');
+
  const napoliMatchId=92820263;
  await run(`insert into app_match_result(match_id,home_team,away_team,home_score,away_score,
   corners_home,corners_away,source)
