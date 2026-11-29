@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {fotMobIncidents,fotMobLivetickerIncidents,storeSupplementalIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
+import {validateHistoricalTimedEvents} from '../server/ledger/historical-timed-events.mjs';
 
 const details={
  header:{teams:[{id:11,name:'Home FC'},{id:22,name:'Away FC'}]},
@@ -48,6 +49,16 @@ assert.equal(ltcIncidents[2].seconds,2820,
  'An added-time clock is retained only when exact seconds agree with the absolute minute');
 assert.equal(fotMobLivetickerIncidents({...ltc,hasUrl:false},details).length,0,
  'An unavailable LTC archive cannot be treated as an empty complete corner timeline');
+
+const settlementTimeline=validateHistoricalTimedEvents({
+ source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
+ homeCount:2,awayCount:1,homeScore:1,awayScore:0,throughMinute:91,
+ events:ltcIncidents
+});
+assert.ok(settlementTimeline,'Parsed LTC corners must satisfy the historical settlement contract');
+assert.deepEqual(settlementTimeline.facts.map(row=>row.minute),[27,35,47]);
+assert.deepEqual(settlementTimeline.facts.map(row=>row.team),['home','away','home']);
+
 
 const incidents=fotMobIncidents(details);
 assert.equal(incidents.length,4,'FotMob incident archive retains timed goals, corners and cards');
