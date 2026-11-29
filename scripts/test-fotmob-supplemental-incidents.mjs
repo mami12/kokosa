@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {fotMobIncidents,fotMobLivetickerIncidents,storeSupplementalIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
 import {validateHistoricalTimedEvents} from '../server/ledger/historical-timed-events.mjs';
+import {historicalEventCounters} from '../server/stats-providers/historical-event-counters.mjs';
 
 const details={
  header:{teams:[{id:11,name:'Home FC'},{id:22,name:'Away FC'}]},
@@ -63,6 +64,34 @@ assert.deepEqual(settlementTimeline.facts.map(row=>row.minute),[27,35,47]);
 assert.deepEqual(settlementTimeline.facts.map(row=>row.team),['home','away','home']);
 
 
+
+const structuredLtc={
+ hasUrl:true,
+ events:[
+  {id:'structured-away-corner',type:'event',eventType:'corner_kick',
+   team:{id:22},time:{main:'41',secs:2460},text:''},
+  {id:'structured-home-corner',type:'Corner Kick Awarded',teamId:11,
+   time:{main:'63',secs:3780},text:''}
+ ]
+};
+const structuredIncidents=fotMobLivetickerIncidents(structuredLtc,details);
+assert.deepEqual(structuredIncidents.map(row=>[row.team,row.minute]),[
+ ['away',41],['home',63]
+],'LTC parser handles nested eventType and structured team IDs even when commentary text is absent');
+assert.ok(validateHistoricalTimedEvents({
+ source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
+ homeCount:1,awayCount:1,homeScore:1,awayScore:0,throughMinute:91,
+ events:structuredIncidents
+ }),'Structured FotMob corner rows remain eligible after full counter reconciliation');
+
+assert.deepEqual(historicalEventCounters({
+ providerHome:null,providerAway:null,primaryHome:1,primaryAway:10
+ }),{home:1,away:10,source:'ZIZOBET_FINAL'},
+ 'Zizobet final counters independently validate a complete FotMob timeline when FotMob omits its own corner pair');
+assert.deepEqual(historicalEventCounters({
+ providerHome:1,providerAway:10,primaryHome:1,primaryAway:10
+ }),{home:1,away:10,source:'PROVIDER'},
+ 'Explicit FotMob team counters remain preferred when available');
 
 const realLtcShape={
  hasUrl:true,
