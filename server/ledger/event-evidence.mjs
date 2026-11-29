@@ -79,7 +79,7 @@ export function normalizeEvents(data,source){
  // schemas are not assumed to expose this flag universally: when an explicit
  // unexecuted/awarded marker exists, never turn it into a financial incident.
  // A contradictory official corner counter then prevents timeline coverage.
- const cornerNotTaken=e=>e.type==='corner_kick'&&
+ const cornerNotTaken=e=>isZizobetCornerEventType(e.type)&&
   (e.isTaken===false||e.taken===false||
    /^(?:awarded|not[_ -]?taken|unexecuted|not[_ -]?executed)$/i.test(String(e.status??'').trim()));
  const explicitOwnGoal=e=>{
