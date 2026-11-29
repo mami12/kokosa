@@ -86,7 +86,7 @@ export function verifiedSecondLiveDecision(row,{now=Date.now}={}){
  const stored=millis(row.preview_at),latest=millis(row.frame_at),second=millis(row.second_seen_at);
  if(![placed,first,stored,latest,second,now].every(Number.isFinite))return null;
  if(first<placed||stored<first||latest<first||latest>second||second<stored+5000||
-    second>now+5000||now-second>60000||now-stored>300000||now-latest>300000)return null;
+    second>now+5000||now-second>60000||now-stored>420000||now-latest>420000)return null;
 
  const pairValid=pair=>pair&&['home','away'].every(side=>Number.isSafeInteger(pair[side])&&pair[side]>=0);
  const countersConsistent=(before,after)=>{
