@@ -119,7 +119,7 @@ assert.match(service,/reconcileKind\('card'/,
  'FotMob card archive completeness is checked against independent team counters');
 assert.match(service,/finalTimelineNeeds\.filter\(kind=>kind==='corner'\|\|kind==='card'\)/,
  'FotMob corner and card timelines both enter the historical settlement validator');
-assert.match(service,/entry\.fotmobTimelineChecked=true/,
+assert.match(service,/entry\.fotmobTimelineChecked=ltcTimelineAvailable/,
  'Successful archive refresh is cached to prevent repeated upstream calls');
 
 console.log('PASS FotMob supplemental archive: display-only goals, opportunistic corners/cards and durable storage');
