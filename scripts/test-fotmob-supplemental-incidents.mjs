@@ -43,13 +43,13 @@ const calls=[];
 const stored=await storeSupplementalIncidents(101,'fotmob','fotmob-9001',incidents,{
  execute:async(sql,params=[])=>{calls.push({sql,params});return {rowCount:1};},
  payload:details,
- completeKinds:['goal','card']
+ completeKinds:['goal','corner','card']
 });
 assert.deepEqual(stored,{stored:4});
 assert.equal(calls.length,3,'Archive reconciles active rows, inserts incidents and stores the source snapshot');
 const deactivation=calls.find(call=>call.sql.startsWith('update app_supplemental_match_incident'));
-assert.deepEqual(deactivation.params[3],['goal','card'],
- 'Only independently complete categories retire stale FotMob rows; partial corners are preserved');
+assert.deepEqual(deactivation.params[3],['goal','corner','card'],
+ 'Only independently complete categories retire stale FotMob rows; partial categories are preserved');
 const insertion=calls.find(call=>call.sql.includes('insert into app_supplemental_match_incident'));
 const savedRows=JSON.parse(insertion.params[3]);
 assert.deepEqual(new Set(savedRows.map(row=>row.kind)),new Set(['goal','corner','card']));
@@ -82,8 +82,8 @@ assert.match(collector,/if\(displayStats&&!board\)await Promise\.all\(rows\.map\
  'Match detail waits for source enrichment before it reads supplemental incidents');
 assert.match(service,/detailTimelineRequested/,
  'Opening a match explicitly requests the FotMob timeline even if aggregate stats are cached');
-assert.doesNotMatch(service,/reconcileKind\('corner'/,
- 'FotMob does not certify corner event chronology');
+assert.match(service,/reconcileKind\('corner'/,
+ 'FotMob corner archive completeness is checked against independent team counters');
 assert.match(service,/reconcileKind\('card'/,
  'FotMob card archive completeness is checked against independent team counters');
 assert.match(service,/entry\.fotmobTimelineChecked=true/,
