@@ -32,7 +32,9 @@ export function normalizeLiveFrame(data){
  // The official final corner pair is the authoritative cumulative count when
  // the match has ended. The HT pair is stored separately and never replaces
  // the current live count or the full-time coverage counter.
- const corners=finished?(resultFullCorners??runningCorners):runningCorners;
+ // Prefer complete cumulative counters when a finished match has stale RESULT_CORNERFT fields.
+ const hasRunningCornerPair=runningCorners?.home!=null&&runningCorners?.away!=null;
+ const corners=finished?(hasRunningCornerPair?runningCorners:(resultFullCorners??runningCorners)):runningCorners;
  const cornerPeriods=resultHalfCorners&&resultFullCorners&&
   resultFullCorners.home>=resultHalfCorners.home&&
   resultFullCorners.away>=resultHalfCorners.away
