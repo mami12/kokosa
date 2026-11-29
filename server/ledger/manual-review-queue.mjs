@@ -247,8 +247,8 @@ export async function manualReviewQueue({runQuery=query,getMatch=getMatchById,li
   runQuery("select match_id,details,observed_at from app_zizobet_match_history where match_id=any($1::bigint[])",[matchIds])
    .catch(error=>{console.warn('[manual review] Zizobet current archive unavailable:',error?.message??error);return {rows:[]};}),
   Promise.all(matchIds.map(async id=>{
-   try{return [String(id),await getMatch(id)] as const;}
-   catch(error){console.warn('[manual review] current match state unavailable:',id,error?.message??error);return [String(id),null] as const;}
+   try{return [String(id),await getMatch(id)];}
+   catch(error){console.warn('[manual review] current match state unavailable:',id,error?.message??error);return [String(id),null];}
   }))
  ]):[{rows:[]},[]];
  const archives=new Map((archiveResult.rows??[]).map(row=>{
