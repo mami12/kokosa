@@ -200,7 +200,6 @@ export function fotMobLivetickerIncidents(payload,details){
    'ltc:'+eventId('fotmob-ltc','corner',index,event);
   const occurrence=(occurrences.get(baseId)??0)+1;
   occurrences.set(baseId,occurrence);
-  const secondsValue=Number.isFinite(seconds)&&seconds>=0?seconds:null;
   result.push({
    kind:'corner',team,minute:clock.minute,addedMinute,
    seconds:secondsValue,
