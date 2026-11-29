@@ -31,6 +31,38 @@ const extended=parseFotMobPayload(
 assert.equal(extended.finished,false,
  'An explicit extra-time or penalty label must override a generic FT flag');
 
+const aetFixture={
+ status:{scoreStr:'1 - 1',finished:true,reason:{short:'After Extra Time'}},
+ home:{score:1},away:{score:1}
+};
+const aetDetails={
+ header:{status:{finished:true,reason:{short:'AET'},scoreStr:'1 - 1'}},
+ content:{matchFacts:{events:{events:[
+  {type:'Corner',eventId:'aet-corner-105',isHome:true,time:'105'},
+  {eventType:'Yellow Card',eventId:'aet-card-120',isHome:false,time:'120',player:{id:45,name:'AET Booked'}}
+ ]}},stats:{Periods:{All:{stats:[
+  {title:'Corners',stats:['1','0']},
+  {title:'Cards',stats:[
+   {title:'Yellow Cards',stats:['0','1']},
+   {title:'Red Cards',stats:['0','0']}
+  ]}
+ ]}}}}
+};
+const aet=parseFotMobPayload(aetFixture,aetDetails);
+assert.equal(aet.finished,false,'AET is not the normal-time full-time status');
+assert.equal(aet.timelineFinished,true,'AET is a completed match timeline');
+assert.equal(aet.timelineThroughMinute,120,'AET coverage extends through the 120th minute');
+assert.deepEqual(aet.cornerEvents.map(event=>[event.minute,event.phase]),[[105,'AET']]);
+assert.deepEqual(aet.cardEvents.map(event=>[event.minute,event.phase,event.cardColor]),[[120,'AET','yellow']]);
+assert.ok(validateHistoricalTimedEvents({
+ source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:aet.cornerTimelineAvailable,
+ homeCount:1,awayCount:0,throughMinute:aet.timelineThroughMinute,events:aet.cornerEvents
+ }),'A 105th-minute AET corner can be verified against explicit totals');
+assert.ok(validateHistoricalTimedEvents({
+ source:'fotmob',kind:'card',final:true,complete:true,timelineAvailable:aet.cardTimelineAvailable,
+ homeCount:0,awayCount:1,throughMinute:aet.timelineThroughMinute,events:aet.cardEvents
+ }),'A 120th-minute AET card can be verified against explicit totals');
+
 assert.equal(parsed.finished,true);
 assert.deepEqual(parsed.yellowCards,{home:2,away:1});
 assert.deepEqual(parsed.redCards,{home:1,away:0});
