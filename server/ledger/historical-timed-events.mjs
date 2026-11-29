@@ -20,28 +20,50 @@ export function validateHistoricalTimedEvents(payload){
  const home=Number(payload.homeCount),away=Number(payload.awayCount);
  if(payload.events.length!==home+away)return null;
  const facts=[],unique=new Set();
+ const extraTimePhases=new Set([
+  'et','et1','et2','aet','overtime','extratime',
+  'extratimefirsthalf','extratimesecondhalf','extratime1','extratime2'
+ ]);
+ const regularPhases=new Set([
+  'regular','regulartime','ft','fulltime','normal','normaltime',
+  'regulation','regulationtime','90','stoppage','stoppagetime','injurytime'
+ ]);
  for(const event of payload.events){
   if(event?.type!==kind||!['home','away'].includes(event.team)||
       event.disabled===true||event.cancelled===true||event.canceled===true||
       event.id==null||!String(event.id).trim())return null;
-  // Stoppage or extended-time event attribution is provider-specific.
   const time=Number(event.minute);
   const injury=Number(event.injury??0);
   const rawPhase=String(event.phase??'').toLowerCase().trim();
-  // 45+N / 90+N is regular-time stoppage. Store the absolute minute
-  // (90+6 => 96) so separate incidents keep their chronological order.
-  if(!Number.isSafeInteger(time)||time<0||time>90||
+  const phaseKey=rawPhase.replace(/[^a-z0-9]/g,'');
+  const isExtra=extraTimePhases.has(phaseKey);
+  const isRegular=regularPhases.has(phaseKey);
+  const isFirstHalf=/^(?:1$|h1|1h|1st|first|half1)/.test(phaseKey);
+  const isSecondHalf=/^(?:2$|h2|2h|2nd|second|half2)/.test(phaseKey);
+  // Regular-time stoppage uses 45+N / 90+N. Extra time is accepted only
+  // with an explicit extra-time phase, so an unexplained 105/120/130 minute
+  // can never be guessed into regulation or extra time.
+  if(!Number.isSafeInteger(time)||time<0||time>130||
       !Number.isSafeInteger(injury)||injury<0||injury>30||
-      (injury>0&&time!==45&&time!==90)||
-      /extra|shootout|penalt/.test(rawPhase)||event.shootout===true)return null;
+      (injury>0&&![45,90,105,120].includes(time))||
+      (time>90&&!isExtra&&!isSecondHalf&&!isRegular)||
+      (time>105&&!isExtra)||
+      (isExtra&&time<=90)||
+      (isSecondHalf&&time<46)||
+      (isSecondHalf&&time>105)||
+      (isFirstHalf&&time>45)||
+      (injury>0&&[105,120].includes(time)&&!isExtra)||
+      (injury>0&&[45,90].includes(time)&&isExtra)||
+      /shootout|penalt/.test(rawPhase)||event.shootout===true)return null;
+  if(injury>0&&rawPhase&&(
+      time===45&&isSecondHalf||
+      time===90&&isFirstHalf||
+      [105,120].includes(time)&&!isExtra))return null;
   const absoluteMinute=time+injury;
-  const phase=injury>0?(time===45?'H1':'H2'):(event.phase==null?null:String(event.phase));
-  const phaseText=String(phase??'').toLowerCase();
-  if((/^(?:2$|h2|2nd|second)/.test(phaseText)&&time<45)||
-      (/^(?:1$|h1|1st|first)/.test(phaseText)&&time>45)||
-      (injury>0&&rawPhase&&
-       ((time===45&&/^(?:2$|h2|2nd|second)/.test(rawPhase))||
-        (time===90&&/^(?:1$|h1|1st|first)/.test(rawPhase)))))return null;
+  if(absoluteMinute>130)return null;
+  const phase=injury>0
+   ?time===45?'H1':time===90?'H2':'AET'
+   :isExtra?'AET':event.phase==null?null:String(event.phase);
   const key=String(event.id);
   if(unique.has(key))return null;
   unique.add(key);
@@ -66,8 +88,12 @@ export function validateHistoricalTimedEvents(payload){
  }
  if(facts.filter(e=>e.team==='home').length!==home||
     facts.filter(e=>e.team==='away').length!==away)return null;
- const signature=createHash('sha256').update(JSON.stringify({source,kind,home,away,facts})).digest('hex');
- return {source,kind,home,away,facts,signature};
+ const requestedThrough=Number(payload.throughMinute);
+ const throughMinute=Number.isSafeInteger(requestedThrough)&&requestedThrough>=91&&requestedThrough<=130
+  ?Math.max(requestedThrough,...facts.map(event=>event.minute))
+  :Math.max(91,...facts.map(event=>event.minute));
+ const signature=createHash('sha256').update(JSON.stringify({source,kind,home,away,throughMinute,facts})).digest('hex');
+ return {source,kind,home,away,facts,throughMinute,signature};
 }
 
 export async function persistHistoricalTimedEvents(matchId,payload,{database=pool}={}){
@@ -116,9 +142,9 @@ export async function persistHistoricalTimedEvents(matchId,payload,{database=poo
   const inserted=await client.query(`insert into app_match_event_coverage
      (match_id,provider,kind,through_minute,count_home,count_away,
       complete,observed_at,confirmed_at,card_colors_verified,sample_signature,sample_first_seen_at)
-     values($1,$2,$3,91,$4,$5,true,$6,$6,$7,$8,$6)
+     values($1,$2,$3,$4,$5,$6,true,$7,$7,$8,$9,$7)
      on conflict(match_id,provider,kind) do nothing`,
-     [id,data.source,data.kind,data.home,data.away,now,data.kind==='card',data.signature]);
+     [id,data.source,data.kind,data.throughMinute,data.home,data.away,now,data.kind==='card',data.signature]);
   if(inserted.rowCount!==1){
    await client.query('rollback');return {stored:false,reason:'CONCURRENT_UPDATE'};
   }
