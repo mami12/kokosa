@@ -1,5 +1,6 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {reviewReason,manualReviewQueue} from '../server/ledger/manual-review-queue.mjs';
 import {manualSettlement} from '../server/ledger/financial-monitoring.mjs';
 import {SETTLEMENT_REVIEW_SQL} from '../server/ledger/settlement-review.mjs';
@@ -201,5 +202,15 @@ const result=await manualSettlement({lineId,status:'VOID',reason:'Confirmed mark
 assert.equal(result.changed.length,1);
 assert.deepEqual(writes,[{id:lineId,status:'VOID'}]);
 assert.match(SETTLEMENT_REVIEW_SQL,/PENDING','WON','LOST','VOID/);
+const adminQueueUi=readFileSync(new URL('../web/src/components/Admin/ManualReviewQueue.tsx',import.meta.url),'utf8');
+assert.match(adminQueueUi,/apiClient\.get\('\/admin\/tickets'/,
+ 'the match-grouped admin view loads the complete admin ticket list');
+assert.match(adminQueueUi,/setAllTickets\(rows\)/,
+ 'all ticket statuses are retained for the match groups');
+assert.doesNotMatch(adminQueueUi,/rows\.filter\(\(ticket: any\) => ticket\.status === 'PENDING'\)/,
+ 'the all-ticket group must not filter out WON, LOST, VOID or REVERTED tickets');
+assert.match(adminQueueUi,/group\.tickets\.map\(\(\{ ticket, lines \}\)/,
+ 'opening a match lists each user's ticket and only that match's selections');
+
 await assert.rejects(()=>manualSettlement({lineId:otherId,status:'NOT_VALID',reason:'x',source:'x'},admin,{database}),e=>e.status===400);
 console.log('PASS manual review queue and selection-specific audited decisions; no real wallet writes');
