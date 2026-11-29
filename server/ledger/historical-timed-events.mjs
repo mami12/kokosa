@@ -173,7 +173,7 @@ export async function persistHistoricalTimedEvents(matchId,payload,{database=poo
       where match_id=$1 and status='AWAITING_BACKUP_API'
       and event_types <@ ARRAY[$2]::text[]`,[id,data.kind]);
   await client.query('commit');
-  return {stored:true,source:data.source,kind:data.kind,events:data.facts.length};
+  return {stored:true,updated:!!previous,...(previous?{reason:'TIMELINE_UPDATED'}:{}),source:data.source,kind:data.kind,events:data.facts.length};
  }catch(error){
   await client.query('rollback').catch(()=>{});
   throw error;
