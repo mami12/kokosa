@@ -209,7 +209,7 @@ export function parseFotMobPayload(summary, details = null) {
 
   const rawEvents = details?.content?.matchFacts?.events?.events;
   const events = Array.isArray(rawEvents)?rawEvents:[];
-  const timed=fotMobTimedIncidents(rawEvents);
+  const timed=fotMobTimedIncidents(rawEvents,details);
   let yellowVerified=false,redVerified=false;
   for (const ev of events) {
     if (ev.type === 'Card') {
