@@ -566,7 +566,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
     }
   }
 
-  const activeNotices = items.filter(item => item.notificationActive).length;
+  const activeNotices = allTickets.length;
   const pendingCount = items.filter(item => item.lineStatus === 'PENDING').length;
   const voidCount = items.filter(item => item.lineStatus === 'VOID').length;
 
