@@ -10,6 +10,7 @@ import {persistHistoricalTimedEvents} from '../server/ledger/historical-timed-ev
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
 import {gradeStatisticLine} from '../server/ledger/statistic-markets.mjs';
 import {gradeLine} from '../server/ledger/settler.mjs';
+import {historicalCardCounters} from '../server/stats-providers/historical-card-counters.mjs';
 
 // FotMob supplies timed corner and card chronology for settlement after
 // exact fixture, score and independent team-counter reconciliation. Goal rows
@@ -136,6 +137,44 @@ try{
  assert.equal(gradeStatisticLine({market_name:'Total Yellow Cards',line:'1.5',outcome_name:'Under'},result),'WON');
  assert.equal(gradeStatisticLine({market_name:'Total Red Cards',line:'0.5',outcome_name:'Over'},result),'WON');
  assert.equal(gradeStatisticLine({market_name:'Total Shots on Target',line:'6.5',outcome_name:'Over'},result),'WON');
+
+
+ // Fulham-Bournemouth regression: FotMob has the complete 2-6 card timeline,
+ // while the parser did not expose its separate card counter pair. Reuse the
+ // independently archived Zizobet final counters to validate the whole list.
+ // A single 80' card is NOT enough for Over 1.5 cards in 76-80; the 90' cards
+ // are outside the interval. This must settle LOST, not remain PENDING.
+ const cardCounts=historicalCardCounters({
+  providerHome:null,providerAway:null,primaryHome:2,primaryAway:6
+ });
+ assert.deepEqual(cardCounts,{home:2,away:6,source:'ZIZOBET_FINAL'});
+ const fulhamMatchId=92820262;
+ await run(`insert into app_match_result(match_id,home_team,away_team,home_score,away_score,
+  cards_home,cards_away,source)
+  values($1,'Fulham','Bournemouth',1,2,2,6,'ZIZOBET')`,[fulhamMatchId]);
+ const fulhamCards=[
+  ['fm-card-31','away',31,'yellow'],
+  ['fm-card-38','home',38,'yellow'],
+  ['fm-card-41','home',41,'yellow'],
+  ['fm-card-52','away',52,'yellow'],
+  ['fm-card-66','away',66,'yellow'],
+  ['fm-card-80','away',80,'yellow'],
+  ['fm-card-90-red','away',90,'red'],
+  ['fm-card-90-yellow','away',90,'yellow']
+ ].map(([id,team,minute,cardColor])=>({id,type:'card',team,minute,cardColor}));
+ const fulhamEvidence=await persistHistoricalTimedEvents(fulhamMatchId,{
+  source:'fotmob',kind:'card',final:true,complete:true,timelineAvailable:true,
+  homeCount:cardCounts.home,awayCount:cardCounts.away,homeScore:1,awayScore:2,
+  throughMinute:91,events:fulhamCards
+ },{database});
+ assert.equal(fulhamEvidence.stored,true,
+  'FotMob card chronology is validated against the independent archived Zizobet 2-6 final pair');
+ const intervalOver={id:'00000000-0000-4000-8000-000000000098',match_id:fulhamMatchId,
+  live_contract:{version:1,event:'card',kind:'window-total',from:76,to:80,threshold:1.5,choice:'over'}};
+ assert.equal(await gradeStoredEventContract(intervalOver,{
+  source:'ZIZOBET',home_score:1,away_score:2,cards_home:2,cards_away:6
+ },{execute:run}),'LOST',
+ 'Exactly one 76-80 card loses Over 1.5 once the full verified alternate timeline closes the interval');
 
  
 const recoverySource=readFileSync(new URL('../server/stats-providers/match-recovery.mjs',import.meta.url),'utf8');
