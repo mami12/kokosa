@@ -150,13 +150,19 @@ try {
   assert.equal((await state()).user,null);assert.equal((await state()).token,null,'a current authoritative 401 removes an invalid token');
 
   // Real cross-tab token changes invalidate the first tab's in-flight read.
-  const storagePage=await browser.newPage();await storagePage.goto(origin+'/empty');
+  const storagePage=await browser.newPage();
+  await storagePage.goto(origin+'/empty');
+  // Keep the AuthProvider tab in the foreground while changing storage from
+  // the second tab. Otherwise Chromium may emit focus/visibility refreshes at
+  // the same time as the storage event, making the test reply to a stale read.
+  await page.bringToFront();
+  await page.waitForFunction(()=>document.visibilityState==='visible',{timeout:10000});
   await storagePage.evaluate(()=>localStorage.setItem('token','local-token-F'));
   reply(await queued(requests,++meCount),user('F',700));
-  await page.waitForFunction(()=>window.auth.user?.id==='F');
+  await page.waitForFunction(()=>window.auth?.user?.id==='F'&&!window.auth.isLoading,{timeout:10000});
   const storageOld=await refresh('storageOld');
   await storagePage.evaluate(()=>localStorage.removeItem('token'));
-  await page.waitForFunction(()=>window.auth.user===null);
+  await page.waitForFunction(()=>window.auth?.user===null&&!window.auth.isLoading,{timeout:10000});
   reply(storageOld,user('F',999));await finish('storageOld');
   assert.equal((await state()).user,null);assert.equal((await state()).token,null);
   assert.equal((await state()).stable,true);assert.deepEqual(failures,[]);
