@@ -51,7 +51,8 @@ const minutes=value=>{
    (value.elapsed!=null?String(value.elapsed)+(value.extra!=null&&Number(value.extra)>0?'+'+value.extra:''):
     value.minute??value.min)
   :value;
- const match=String(raw??'').trim().match(/^(\d{1,3})(?:\s*\+\s*(\d{1,2}))?(?:['’])?$/);
+ const match=String(raw??'').replace(/[\\u200e\\u200f\\u202a-\\u202e]/g,'').trim()
+  .match(/^(\\d{1,3})(?:\\s*\\+\\s*(\\d{1,2}))?(?:['’])?$/);
  if(!match)return {minute:null,addedMinute:null};
  const minute=Number(match[1]),addedMinute=Number(match[2]??0);
  return minute<=130&&addedMinute<=30?{minute,addedMinute}:{minute:null,addedMinute:null};
@@ -177,17 +178,17 @@ export function fotMobLivetickerIncidents(payload,details){
   }
   return null;
  };
- const occurrences=new Map(),result=[];
+ const seenIds=new Set(),result=[];
  for(const [index,event] of eventRows.entries()){
   if(!event||typeof event!=='object'||event.cancelled===true||event.canceled===true||
      event.disabled===true||event.isDisallowed===true||event.isPenaltyShootoutEvent===true)continue;
   const label=String(event.type??event.eventType??event.event_type??'').trim()
    .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()
-   .replace(/[_-]+/g,' ').replace(/\s+/g,' ');
+   .replace(/[_-]+/g,' ').replace(/\\s+/g,' ');
   const description=String(event.text??event.comment??event.description??event.message??'')
-   .replace(/[\u200e\u200f\u202a-\u202e]/g,'').replace(/\s+/g,' ').trim();
+   .replace(/[\\u200e\\u200f\\u202a-\\u202e]/g,'').replace(/\\s+/g,' ').trim();
   const explicitCorner=/^(?:corner|corner kick|corner awarded)$/.test(label);
-  const commentaryCorner=['comment','highlight'].includes(label)&&/\bcorner(?:s)?\b/i.test(description);
+  const commentaryCorner=['comment','highlight'].includes(label)&&/\\bcorner(?:s)?\\b/i.test(description);
   if(!explicitCorner&&!commentaryCorner)continue;
   const team=sideOfText(description)??(
    ['home','away'].includes(String(event.teamEvent??'').toLowerCase())
@@ -196,14 +197,34 @@ export function fotMobLivetickerIncidents(payload,details){
   const rawMain=event.time?.main??event.time?.display??event.time?.label??event.time;
   const parsedMain=minutes(rawMain);
   const elapsed=count(event.elapsed);
-  const minute=elapsed!==null&&elapsed<=130?elapsed:parsedMain.minute;
-  const timeAdded=event.time?.added??event.addedTime??event.added_time;
-  const timeAddedCount=count(String(timeAdded??'').replace(/^\s*\+/,''));
+  const rawAdded=event.time?.added??event.addedTime??event.added_time;
+  const timeAdded=count(String(rawAdded??'').replace(/^\\s*\\+/,'')); 
   const elapsedPlus=count(event.elapsedPlus);
-  const parsedAdded=parsedMain.addedMinute??0;
-  const addedMinute=timeAddedCount!==null&&timeAddedCount>0?timeAddedCount:
-   (elapsedPlus!==null&&elapsedPlus>0?elapsedPlus:
-    (parsedAdded>0?parsedAdded:null));
+  const declaredAdded=timeAdded!==null&&timeAdded>0?timeAdded:
+   (parsedMain.addedMinute>0?parsedMain.addedMinute:
+    (elapsedPlus!==null&&elapsedPlus>0?elapsedPlus:0));
+  // FotMob's elapsed clock is often already the absolute minute (47 for 45+2).
+  // Keep the displayed base minute and stoppage offset separate; never add +2
+  // to an already-advanced elapsed minute.
+  let minute,addedMinute;
+  if(declaredAdded>0){
+   if(parsedMain.minute!==null){
+    minute=parsedMain.minute;
+    addedMinute=declaredAdded;
+   }else if(elapsed!==null&&elapsed>=declaredAdded){
+    minute=elapsed-declaredAdded;
+    addedMinute=declaredAdded;
+   }else{
+    minute=elapsed;
+    addedMinute=declaredAdded;
+   }
+  }else if(elapsed!==null){
+   minute=elapsed;
+   addedMinute=0;
+  }else{
+   minute=parsedMain.minute;
+   addedMinute=parsedMain.addedMinute??0;
+  }
   if(minute==null||minute<0||minute>130||Number(addedMinute??0)>30)continue;
   const absoluteMinute=minute+Number(addedMinute??0);
   if(absoluteMinute>130)continue;
@@ -216,19 +237,17 @@ export function fotMobLivetickerIncidents(payload,details){
   const baseId=id!=null&&String(id).trim()?
    'ltc:'+String(id).trim().slice(0,160):
    'ltc:'+eventId('fotmob-ltc','corner',index,event);
-  const mentions=[...description.matchAll(/\bcorner(?:s)?\b/gi)].length;
-  const copies=Math.max(1,Math.min(mentions,4));
-  for(let n=0;n<copies;n++){
-   const occurrence=(occurrences.get(baseId)??0)+1;
-   occurrences.set(baseId,occurrence);
-   const stableId=occurrence===1?baseId:baseId+'#'+occurrence;
-   result.push({
-    id:stableId,type:'corner',kind:'corner',team,minute,
-    injury:Number(addedMinute??0),addedMinute,seconds:secondsValue,
-    playerId:null,playerName:null,providerEventId:stableId,
-    cardColor:null,onTarget:null,sourceOrder:index*4+n,raw:event
-   });
-  }
+  // One commentary/event row represents at most one corner. A sentence may
+  // mention "corner" several times while describing the same phase of play;
+  // counting words here used to manufacture extra corners at one timestamp.
+  if(seenIds.has(baseId))continue;
+  seenIds.add(baseId);
+  result.push({
+   id:baseId,type:'corner',kind:'corner',team,minute,
+   injury:Number(addedMinute??0),addedMinute:Number(addedMinute??0),
+   seconds:secondsValue,playerId:null,playerName:null,providerEventId:baseId,
+   cardColor:null,onTarget:null,sourceOrder:index,raw:event
+  });
  }
  return result;
 }
