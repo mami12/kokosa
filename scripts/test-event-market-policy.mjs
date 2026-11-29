@@ -23,6 +23,9 @@ const code=ts.transpileModule(readFileSync(src,'utf8'),{compilerOptions}).output
   return `from ${q}${target}${q}`;
  });
 const {filterDecidedOutcomes,isMarketOfferSupported}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+assert.equal(eventMarketRequirement({market_name:'Bookingbet'}),'EVENT_SEQUENCE_DATA_REQUIRED',
+ 'Bookingbet must register the match for confirmed card chronology');
+
 const unsupported=['Player to score','Anytime Goal Scorer - Within the Regular Time','Player to Score Anytime','Player Total Goals','Haaland to score 2 goals',
  'Time of Scoring','Goal before 20 minutes','1X2 till the 15th minute','Total Goals in Minutes 1-15','To Score In Both Halves',
  'Next Goal','First Team To Score','Last Goal','3rd Goal','Race to 3 Goals','Own Goals','Full Time Result (Early payout 1:0)',
