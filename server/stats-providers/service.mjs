@@ -769,6 +769,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   if(!enabled()||!row?.home||!row?.away||!Number.isFinite(Date.parse(row.start_at??row.startAt)))return null;
   await init();
   let best=null,bestCoverage=-1;
+  const requestedKinds=[...new Set(neededKinds??[])];
+  const bestByKind=new Map();
   for(const provider of await providerOrder('historical-result')){
    try{
     const fixture=await discover(provider,row);
@@ -803,31 +805,47 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
       cornerTimelineAvailable:evidence.cornerTimelineAvailable===true,
       cardTimelineAvailable:evidence.cardTimelineAvailable===true,
       timelineThroughMinute:evidence.timelineThroughMinute??91};
+    const matchesTeamCounts=(events,home,away)=>{
+      if(!Array.isArray(events)||!Number.isSafeInteger(home)||!Number.isSafeInteger(away)||
+         events.length!==home+away||events.some(event=>!['home','away'].includes(event.team)))return false;
+      return events.filter(event=>event.team==='home').length===home&&
+       events.filter(event=>event.team==='away').length===away;
+    };
     const covers=kind=>{
-      if(kind==='goal')return evidence.goalsAvailable===true&&
-        evidence.events.filter(e=>e.type==='goal'&&!e.shootout).length===
-        candidate.homeScore+candidate.awayScore;
+      if(kind==='goal'){
+       const goals=(Array.isArray(evidence.events)?evidence.events:[])
+        .filter(event=>event.type==='goal'&&!event.shootout);
+       return evidence.goalsAvailable===true&&
+        matchesTeamCounts(goals,candidate.homeScore,candidate.awayScore);
+      }
       const prefix=kind==='corner'?'corner':'card',
        h=candidate[prefix==='corner'?'cornersHome':'cardsHome'],
        a=candidate[prefix==='corner'?'cornersAway':'cardsAway'],
        list=candidate[prefix+'Events'];
-      return candidate[prefix+'TimelineAvailable']===true&&h!=null&&a!=null&&
-        list.length===h+a;
+      if(candidate[prefix+'TimelineAvailable']!==true||!matchesTeamCounts(list,h,a))return false;
+      // The historical card writer requires each incident to carry an explicit
+      // colour; do not select a source that can only pass its count check.
+      return kind!=='card'||list.every(event=>['yellow','red'].includes(String(event.cardColor??'').toLowerCase()));
     };
     // Independent supplementary results must agree with an already known
     // FT score before their incident list can authorize any ticket status.
     if(expectedScore&&(
       candidate.homeScore!==Number(expectedScore.home)||
       candidate.awayScore!==Number(expectedScore.away)))continue;
-    const coverage=neededKinds.filter(covers).length;
+    const coverage=requestedKinds.filter(covers).length;
     if(coverage>bestCoverage){best=candidate;bestCoverage=coverage;}
-    if(coverage===neededKinds.length)break;
+    // Keep the best independently validated source for EACH event kind.
+    // A provider that can reconstruct corners but not cards must not block
+    // another provider from supplying the missing card chronology.
+    for(const kind of requestedKinds)if(!bestByKind.has(kind)&&covers(kind))
+      bestByKind.set(kind,candidate);
+    if(requestedKinds.length&&bestByKind.size===requestedKinds.length)break;
    }catch(error){
     health.providers[provider]={...(health.providers[provider]??{}),
       lastError:/^STATS_[A-Z_0-9]+$/.test(error.message)?error.message:'STATS_UNAVAILABLE'};
    }
   }
-  return best;
+  return best?{...best,byKind:Object.fromEntries(bestByKind)}:null;
  }
  function displayScorers(row){
    const entry=displayCache.get(String(row.match_id??row.id));
