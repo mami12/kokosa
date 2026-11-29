@@ -1858,7 +1858,7 @@ export async function updatePendingLinesBulk(items,{database=pool}={}){
     and x.status in ('WON','LOST','VOID')
     and not exists(select 1 from app_settlement_override o where o.line_id=l.id)
    returning l.id,l.ticket_id,l.match_id,l.status`,
-   [JSON.stringify(batch.map(item=>({id:item.lineId,ticket_id:item.ticketId,status:item.status,settled_odds:item.settledOdds??null})))]);
+   [JSON.stringify(readyBatch.map(item=>({id:item.lineId,ticket_id:item.ticketId,status:item.status,settled_odds:item.settledOdds??null})))]);
   if(changed.rows.length){
    const byId=new Map(batch.map(item=>[String(item.lineId),item]));
    const auditRows=changed.rows.map(row=>{
@@ -2190,11 +2190,7 @@ export async function settleLiveMatchMilestones(matchId){
  * Reuse the existing locked, idempotent payment transaction for every retry.
  */
 export async function recoverResolvedTickets() {
-  const { rows } = await query(`select t.id from app_ticket t
-    where t.status='PENDING'
-      and exists(select 1 from app_ticket_line l where l.ticket_id=t.id)
-      and (exists(select 1 from app_ticket_line l where l.ticket_id=t.id and l.status='LOST')
-        or not exists(select 1 from app_ticket_line l where l.ticket_id=t.id and l.status='PENDING'))
+  const guard=automaticSettlementDelay.enabled?`
       and not exists(
        select 1 from app_ticket_line l
        left join app_settlement_override o on o.line_id=l.id and o.source='ADMIN'
@@ -2202,7 +2198,12 @@ export async function recoverResolvedTickets() {
        where l.ticket_id=t.id and l.status in ('WON','LOST','VOID')
          and o.line_id is null
          and (v.line_id is null or v.ready_at is null or v.proposed_status<>l.status)
-      )
+      )`:'';
+  const { rows } = await query(`select t.id from app_ticket t
+    where t.status='PENDING'
+      and exists(select 1 from app_ticket_line l where l.ticket_id=t.id)
+      and (exists(select 1 from app_ticket_line l where l.ticket_id=t.id and l.status='LOST')
+        or not exists(select 1 from app_ticket_line l where l.ticket_id=t.id and l.status='PENDING'))`+guard+`
     order by t.placed_at,t.id`);
   const recovered = await mapLimit(rows,4,async({id})=>{
     try{return await recalcTicket(id);}
