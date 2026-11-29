@@ -194,6 +194,29 @@ try{
   {home_score:0,away_score:0,corners_home:30,corners_away:0,cards_home:30,cards_away:0},
   {execute:run}),'WON','90+15 is the last ordered corner');
 
+ // Extra-time chronology must retain AET phase and 120-minute coverage.
+ const aetId=id+100;
+ await run(`insert into app_match_result(match_id,home_team,away_team,
+   home_score,away_score,corners_home,corners_away,cards_home,cards_away,source)
+   values($1,'Home','Away',1,1,1,0,0,1,'RECOVERY')`,[aetId]);
+ const aetPayload={source:'fotmob',kind:'corner',final:true,complete:true,
+  timelineAvailable:true,throughMinute:120,homeScore:1,awayScore:1,
+  homeCount:1,awayCount:0,events:[
+   {id:'aet-corner-105',type:'corner',team:'home',minute:105,phase:'AET'}
+  ]};
+ assert.equal((await persistHistoricalTimedEvents(aetId,aetPayload,{database})).stored,true);
+ const aetCoverage=(await run(`select through_minute from app_match_event_coverage
+  where match_id=$1 and provider='fotmob' and kind='corner'`,[aetId])).rows[0];
+ assert.equal(Number(aetCoverage.through_minute),120,'AET coverage is stored through 120 minutes');
+ const aetEvents=(await run(`select minute,phase from app_match_event_fact
+  where match_id=$1 and provider='fotmob' and kind='corner'`,[aetId])).rows;
+ assert.deepEqual(aetEvents.map(row=>[Number(row.minute),row.phase]),[[105,'AET']]);
+ assert.equal(await gradeStoredEventContract({
+  ...bet('corner','window',{from:105,to:120,choice:true,normalTimeOnly:false}),
+  match_id:aetId
+ },{home_score:1,away_score:1,corners_home:1,corners_away:0},
+ {execute:run}),'WON','A 105th-minute corner grades only in a contract that explicitly includes extra time');
+
  // Missing Zizobet corner counters may be filled by one complete, independently
  // matched FT timeline. The alternate provider never changes the stored score.
  const missingTotalsId=id+1;
