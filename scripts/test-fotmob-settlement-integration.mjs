@@ -10,6 +10,8 @@ import {persistHistoricalTimedEvents} from '../server/ledger/historical-timed-ev
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
 import {gradeStatisticLine} from '../server/ledger/statistic-markets.mjs';
 import {gradeLine} from '../server/ledger/settler.mjs';
+import {historicalTimedEventCounters} from '../server/stats-providers/historical-timed-event-counters.mjs';
+import {mergeFotMobCornerTimelines,fotMobCornerTimelineMatches} from '../server/stats-providers/fotmob-corner-timeline-merge.mjs';
 
 // FotMob supplies timed corner and card chronology for settlement after
 // exact fixture, score and independent team-counter reconciliation. Goal rows
@@ -137,10 +139,108 @@ try{
  assert.equal(gradeStatisticLine({market_name:'Total Red Cards',line:'0.5',outcome_name:'Over'},result),'WON');
  assert.equal(gradeStatisticLine({market_name:'Total Shots on Target',line:'6.5',outcome_name:'Over'},result),'WON');
 
+
+ // Sassuolo-Napoli (29 Nov 2026): the official chronology lists 1 Sassuolo
+ // corner and 10 Napoli corners at 6, 26, 37, 50, 54, 55, 68, 75, 78, 85, 91.
+ // Reconstruct the same provider's list from two partial FotMob endpoints:
+ // matchDetails omits 37', while LTC contains 6', 37' and 85'.
+ const officialCornerEvents=[
+  ['home',50],['away',6],['away',26],['away',37],['away',54],['away',55],
+  ['away',68],['away',75],['away',78],['away',85],['away',91]
+ ].map(([team,minute],index)=>({
+  id:'seriea-corner-'+index,type:'corner',team,minute,injury:0
+ }));
+ const detailCornerEvents=officialCornerEvents.filter(event=>event.minute!==37);
+ const ltcCornerEvents=officialCornerEvents.filter(event=>[6,37,85].includes(event.minute));
+ assert.equal(fotMobCornerTimelineMatches(detailCornerEvents,{home:1,away:10}),false,
+  'a partial matchDetails corner list is not independently complete');
+ assert.equal(fotMobCornerTimelineMatches(ltcCornerEvents,{home:1,away:10}),false,
+  'a partial LTC corner list is not independently complete');
+ const mergedNapoliCorners=mergeFotMobCornerTimelines(
+  ltcCornerEvents,detailCornerEvents,{home:1,away:10}
+ );
+ assert.equal(mergedNapoliCorners.length,11,
+  'FotMob detail and LTC endpoints are unioned after duplicate removal');
+ assert.equal(fotMobCornerTimelineMatches(mergedNapoliCorners,{home:1,away:10}),true,
+  'only the exact 1-10 merged chronology is eligible for settlement');
+ const napoliMatchId=92820263;
+ await run(`insert into app_match_result(match_id,home_team,away_team,home_score,away_score,
+  corners_home,corners_away,source)
+  values($1,'Sassuolo','Napoli',0,0,1,10,'ZIZOBET')`,[napoliMatchId]);
+ const napoliEvidence=await persistHistoricalTimedEvents(napoliMatchId,{
+  source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
+  homeCount:1,awayCount:10,homeScore:0,awayScore:0,throughMinute:91,
+  events:mergedNapoliCorners
+ },{database});
+ assert.equal(napoliEvidence.stored,true,
+  'the merged 11-event FotMob chronology is stored against the independent Zizobet 1-10 pair');
+ const cornerWindowOver={id:'00000000-0000-4000-8000-000000000097',match_id:napoliMatchId,
+  live_contract:{version:1,event:'corner',kind:'window-total',from:76,to:80,threshold:1.5,choice:'over'}};
+ assert.equal(await gradeStoredEventContract(cornerWindowOver,{
+  source:'ZIZOBET',home_score:0,away_score:0,corners_home:1,corners_away:10
+ },{execute:run}),'LOST',
+ 'the verified 76-80 chronology contains only one corner, so Over 1.5 loses');
+
+ // Do not promote a partial 4-event list to an 11-corner complete timeline.
+ const incompleteNapoliMatchId=92820264;
+ await run(`insert into app_match_result(match_id,home_team,away_team,home_score,away_score,
+  corners_home,corners_away,source)
+  values($1,'Sassuolo','Napoli',0,0,1,10,'ZIZOBET')`,[incompleteNapoliMatchId]);
+ const partialCornerEvidence=await persistHistoricalTimedEvents(incompleteNapoliMatchId,{
+  source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
+  homeCount:1,awayCount:10,homeScore:0,awayScore:0,throughMinute:91,
+  events:ltcCornerEvents
+ },{database});
+ assert.equal(partialCornerEvidence.stored,false,
+  'an incomplete corner event list cannot become settlement evidence');
+
+ // Fulham-Bournemouth regression: the FotMob card chronology is complete
+ // (2-6), but its separate final card counters are absent. Use the archived
+ // Zizobet final pair to validate it. Only the card at 80' is in 76-80.
+ const cardCounts=historicalTimedEventCounters({
+  providerHome:null,providerAway:null,primaryHome:2,primaryAway:6
+ });
+ assert.deepEqual(cardCounts,{home:2,away:6,source:'ZIZOBET_FINAL'});
+ const fulhamMatchId=92820262;
+ await run(`insert into app_match_result(match_id,home_team,away_team,home_score,away_score,
+  cards_home,cards_away,source)
+  values($1,'Fulham','Bournemouth',1,2,2,6,'ZIZOBET')`,[fulhamMatchId]);
+ const fulhamCards=[
+  ['fm-card-31','away',31,'yellow'],
+  ['fm-card-38','home',38,'yellow'],
+  ['fm-card-41','home',41,'yellow'],
+  ['fm-card-52','away',52,'yellow'],
+  ['fm-card-66','away',66,'yellow'],
+  ['fm-card-80','away',80,'yellow'],
+  ['fm-card-90-red','away',90,'red'],
+  ['fm-card-90-yellow','away',90,'yellow']
+ ].map(([id,team,minute,cardColor])=>({id,type:'card',team,minute,cardColor}));
+ const fulhamEvidence=await persistHistoricalTimedEvents(fulhamMatchId,{
+  source:'fotmob',kind:'card',final:true,complete:true,timelineAvailable:true,
+  homeCount:cardCounts.home,awayCount:cardCounts.away,homeScore:1,awayScore:2,
+  throughMinute:91,events:fulhamCards
+ },{database});
+ assert.equal(fulhamEvidence.stored,true,
+  'FotMob card chronology is validated against the archived Zizobet 2-6 pair');
+ const intervalOver={id:'00000000-0000-4000-8000-000000000098',match_id:fulhamMatchId,
+  live_contract:{version:1,event:'card',kind:'window-total',from:76,to:80,threshold:1.5,choice:'over'}};
+ assert.equal(await gradeStoredEventContract(intervalOver,{
+  source:'ZIZOBET',home_score:1,away_score:2,cards_home:2,cards_away:6
+ },{execute:run}),'LOST',
+ 'one card in 76-80 loses Over 1.5 once the alternative timeline verifies');
+
+
  
 const recoverySource=readFileSync(new URL('../server/stats-providers/match-recovery.mjs',import.meta.url),'utf8');
 assert.ok(recoverySource.includes("['corner','cornerEvents','cornerTimelineAvailable','corners']"),
  'historical pending-ticket recovery persists verified FotMob corner chronology');
+const serviceSource=readFileSync(new URL('../server/stats-providers/service.mjs',import.meta.url),'utf8');
+assert.ok(serviceSource.includes('mergeFotMobCornerTimelines'),
+ 'FotMob matchDetails and LTC corners are reconciled instead of selecting only one endpoint');
+assert.ok(serviceSource.includes('historicalTimedEventCounters'),
+ 'FotMob timed incidents may be validated by archived primary final counters when provider totals are absent');
+assert.ok(recoverySource.includes('historicalTimedEventCounters'),
+ 'pending-ticket recovery reuses independent archived final counters for historical event lists');
 assert.ok(recoverySource.includes("['card','cardEvents','cardTimelineAvailable','cards']"),
  'historical pending-ticket recovery persists verified FotMob card chronology');
 
