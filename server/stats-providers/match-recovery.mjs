@@ -13,6 +13,7 @@ import { settleMatch } from '../ledger/settler.mjs';
 import {persistHistoricalGoalFacts,validateHistoricalGoals} from '../ledger/historical-event-facts.mjs';
 import {persistHistoricalTimedEvents} from '../ledger/historical-timed-events.mjs';
 import {fotMobTimedIncidents} from './historical-incidents.mjs';
+import {historicalCardCounters} from './historical-card-counters.mjs';
 
 const fotmobDailyCache = new Map(),fotmobDateFlights=new Map();
 let fotmobPauseUntil=0,fotmobLastError=null;
@@ -576,7 +577,13 @@ export async function recoverPendingMatch(matchId, { matchName = null, placedAt 
       ['corner','cornerEvents','cornerTimelineAvailable','corners'],
       ['card','cardEvents','cardTimelineAvailable','cards']
     ]){
-      const homeCount=details[prefix+'Home'],awayCount=details[prefix+'Away'];
+      const providerHome=details[prefix+'Home'],providerAway=details[prefix+'Away'];
+      const cardCounts=kind==='card'?historicalCardCounters({
+        providerHome,providerAway,
+        primaryHome:priorResult?.cards_home,primaryAway:priorResult?.cards_away
+      }):null;
+      const homeCount=kind==='card'?(cardCounts?.home??providerHome):providerHome;
+      const awayCount=kind==='card'?(cardCounts?.away??providerAway):providerAway;
       if(details[flag]!==true||homeCount==null||awayCount==null)continue;
       try{
         await persistHistoricalTimedEvents(id,{source:src,kind,final:true,complete:true,
