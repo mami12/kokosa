@@ -137,6 +137,8 @@ if(process.env.FOTMOB_LIVE_VERIFY==='true'){
  };
  console.log('FOTMOB LTC REAL SHAPE '+JSON.stringify(ltcDiagnostics));
  const displayGoalEvents=fotMobIncidents(details).filter(event=>event.kind==='goal');
+ assert.ok(ltcAvailable,'The live FotMob fixture exposes its separate LTC timeline');
+ assert.ok(ltcCornerEvents.length>0,'The live FotMob LTC parser extracts real corner commentary rows');
  const ltcCornerCountsMatch=real.cornersHome!=null&&real.cornersAway!=null&&
   ltcCornerEvents.filter(event=>event.team==='home').length===Number(real.cornersHome)&&
   ltcCornerEvents.filter(event=>event.team==='away').length===Number(real.cornersAway);
