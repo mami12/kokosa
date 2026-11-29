@@ -4,6 +4,7 @@ import {CACHE,META,get,decode,startMqtt} from './zizobet/transport.mjs';
 import {rowOf,infoOf,oddsOf,isZizoId,OFFSET} from './zizobet/normalize.mjs';
 import {rankCompetitionRow} from './football-competitions.mjs';
 import {collectEventEvidence} from './zizobet/event-collector.mjs';
+import {zizobetStatisticsEventRows} from './zizobet/statistics-events-source.mjs';
 import {archiveZizobetMatchHistory} from './ledger/zizobet-match-history.mjs';
 import {providerTimeline,inheritEventPlayers,mergeProviderTimeline} from './live-event-timeline.mjs';
 import {normalizeLiveFrame} from './ledger/live-observation-store.mjs';
@@ -201,7 +202,8 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
  async function publish(row,game,rows,{complete=false,startedAt=++revision}={}){
   if(startedAt<(versions.get(row.match_id)??0))return;versions.set(row.match_id,startedAt);
   const entry=games.get(Number(row.raw?.nativeId));
-  const received=providerTimeline(row.match_id,game.TimeLines,game);
+  const eventRows=zizobetStatisticsEventRows(game);
+  const received=providerTimeline(row.match_id,eventRows,game);
   const previousTimeline=entry?.row?.raw?.eventTimeline??row.raw?.eventTimeline;
   let timeline;
   if(Array.isArray(received)){
@@ -209,7 +211,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    // last observed goal/corner/card. Replace only kinds reconciled to this
    // exact Zizobet snapshot's counters.
    const frame=normalizeLiveFrame({Match:game,
-    ...(Array.isArray(game.TimeLines)?{TimeLines:game.TimeLines}:{})});
+    ...(Array.isArray(eventRows)?{TimeLines:eventRows}:{})});
    const verifiedKinds=['goal','corner','card','foul']
     .filter(kind=>frame.coverage?.[kind+'Through']!=null);
    const incoming=inheritEventPlayers(received,previousTimeline);
@@ -357,7 +359,8 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
     // Intersect it with the global dictionary before admitting IDs to admin.
     if(Array.isArray(data.gmk)&&rememberFootballLiveMarkets(data.gmk))archiveMarketDefinitions();
     if(!shouldProcessFinalHistoryDetail(entry.row.status,data.Match))return;
-    const game={...entry.raw,...data.Match,...(Array.isArray(data.TimeLines)?{TimeLines:data.TimeLines}:{})},row={...entry.row,service:'LIVE',status:entry.row.status==='ended'||isFinalZizobetMatch(game)?'ended':'live'};
+    const eventRows=zizobetStatisticsEventRows(data);
+    const game={...entry.raw,...data.Match,...(Array.isArray(eventRows)?{TimeLines:eventRows}:{})},row={...entry.row,service:'LIVE',status:entry.row.status==='ended'||isFinalZizobetMatch(game)?'ended':'live'};
     // One upstream response has one observation time, even when it feeds
     // both the all-match archive and the ticket recovery reader.
     const sampledAt=new Date();
@@ -375,7 +378,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
     if(historyEnabled){
      try{
       const recorded=await archiveHistory(row.match_id,{Match:data.Match,
-       ...(Array.isArray(data.TimeLines)?{TimeLines:data.TimeLines}:{})},row,
+       ...(Array.isArray(eventRows)?{TimeLines:eventRows}:{})},row,
        {observedAt:sampledAt});
       archiveFactsPersisted=Array.isArray(recorded?.verifiedKinds)&&recorded.verifiedKinds.length>0;
       const confirmed=Array.isArray(recorded?.confirmedKinds)?recorded.confirmedKinds:[];
