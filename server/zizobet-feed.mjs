@@ -497,7 +497,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
  function watchdog(){
   if(stopped||state.paused)return;
   const at=now();
-  if(at-lastWatchdogAt<15000)return;
+  if(at-lastWatchdogAt<60000)return;
   const flushStale=flushing&&flushingStartedAt>0&&at-flushingStartedAt>120000;
   const tickStale=state.running&&tickStartedAt>0&&at-tickStartedAt>120000;
   const lastSync=state.syncedAt?new Date(state.syncedAt).getTime():0;
@@ -520,8 +520,8 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   dirty.add('live/headerformobilenew/en');
   dirty.add('prematch/markets');
   dirty.add('prematch/header');
-  if(!state.running)void tick();
-  if(!flushing)void flush();
+  if(loopStale||tickStale){void tick();return;}
+  if(flushStale&&!flushing)void flush();
  }
  mqtt=connectMqtt({onInvalidate:topic=>dirty.add(topic),onStatus:s=>{state.socket=s;onStatus?.({...s,provider:'ZIZOBET'});}});
  let timers=[];
