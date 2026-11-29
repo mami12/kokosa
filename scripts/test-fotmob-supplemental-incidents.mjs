@@ -86,6 +86,8 @@ assert.match(service,/reconcileKind\('corner'/,
  'FotMob corner archive completeness is checked against independent team counters');
 assert.match(service,/reconcileKind\('card'/,
  'FotMob card archive completeness is checked against independent team counters');
+assert.match(service,/finalTimelineNeeds\.filter\(kind=>kind==='corner'\|\|kind==='card'\)/,
+ 'FotMob corner and card timelines both enter the historical settlement validator');
 assert.match(service,/entry\.fotmobTimelineChecked=true/,
  'Successful archive refresh is cached to prevent repeated upstream calls');
 
