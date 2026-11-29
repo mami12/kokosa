@@ -504,6 +504,7 @@ export async function recoverPendingMatch(matchId, { matchName = null, placedAt 
       }catch(error){console.warn('[recovery] historical goal verification:',error.message);}
     }
     for(const [kind,eventKey,flag,prefix] of [
+      ['corner','cornerEvents','cornerTimelineAvailable','corners'],
       ['card','cardEvents','cardTimelineAvailable','cards']
     ]){
       const homeCount=details[prefix+'Home'],awayCount=details[prefix+'Away'];
