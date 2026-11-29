@@ -72,7 +72,15 @@ const runQuery=async(sql,params)=>{
  if(sql.includes('select line_id,first_seen_at from app_manual_review_notice')){
   return {rows:params[0].filter(id=>notices.has(id)).map(id=>({line_id:id,first_seen_at:notices.get(id)}))};
  }
- if(sql.includes('from app_zizobet_match_incident z')){
+ if(sql.includes('from app_supplemental_match_incident')){
+ return {rows:[
+  {match_id:123,provider_event_id:'fotmob-goal-12',kind:'goal',team:'home',minute:12,
+   added_minute:0,seconds:720,player_name:'FotMob Scorer',card_color:null,raw:{ownGoal:false}},
+  {match_id:123,provider_event_id:'fotmob-corner-33',kind:'corner',team:'away',minute:33,
+   added_minute:0,seconds:1980,player_name:null,card_color:null,raw:{}}
+ ]};
+}
+if(sql.includes('from app_zizobet_match_incident z')){
   return {rows:[{match_id:123,provider_event_id:'corner-90-plus-4',kind:'corner',
    team:'home',minute:94,detail:{minuteLabel:'90+4',seconds:5646,phase:'2nd half'}}]};
  }
@@ -126,22 +134,30 @@ assert.equal(queue.items[0].finalCounters.statistics.shotsOnTarget.home,3);
 assert.equal(queue.items[0].finalCounters.source,'ZIZOBET');
 assert.equal(queue.items[0].placementSnapshot.scoreHome,1);
 assert.equal(queue.items[0].placementSnapshot.scoreAway,0);
-assert.equal(queue.items[0].eventTimeline.length,5,
- 'Raw Zizobet archive events remain visible when no canonical fact row is available');
-assert.equal(queue.items[0].eventTimeline[0].minute,24);
-assert.equal(queue.items[0].eventTimeline[0].playerName,'Test Scorer');
-assert.equal(queue.items[0].eventTimeline[1].kind,'corner');
-assert.equal(queue.items[0].eventTimeline[1].verified,false,'archived but unconfirmed incidents remain visible and clearly labelled');
-assert.equal(queue.items[0].eventTimeline[2].kind,'card');
-assert.equal(queue.items[0].eventTimeline[2].cardColor,'yellow');
-assert.equal(queue.items[0].eventTimeline[3].kind,'foul');
-assert.equal(queue.items[0].eventTimeline[4].minute,94);
-assert.equal(queue.items[0].eventTimeline[4].minuteLabel,'90+4');
-assert.equal(queue.items[0].eventTimeline[4].verified,false,
+assert.equal(queue.items[0].eventTimeline.length,7,
+ 'Zizobet and separately archived FotMob events remain visible in Admin');
+assert.equal(queue.items[0].eventTimeline[0].minute,12);
+assert.equal(queue.items[0].eventTimeline[1].minute,24);
+assert.equal(queue.items[0].eventTimeline[1].playerName,'Test Scorer');
+assert.equal(queue.items[0].eventTimeline[2].kind,'corner');
+assert.equal(queue.items[0].eventTimeline[2].provider,'zizobet');
+assert.equal(queue.items[0].eventTimeline[2].verified,false,'archived but unconfirmed incidents remain visible and clearly labelled');
+assert.equal(queue.items[0].eventTimeline[3].provider,'fotmob');
+assert.equal(queue.items[0].eventTimeline[3].displayOnly,true);
+assert.equal(queue.items[0].eventTimeline[4].kind,'card');
+assert.equal(queue.items[0].eventTimeline[4].cardColor,'yellow');
+assert.equal(queue.items[0].eventTimeline[5].kind,'foul');
+assert.equal(queue.items[0].eventTimeline[6].minute,94);
+assert.equal(queue.items[0].eventTimeline[6].minuteLabel,'90+4');
+assert.equal(queue.items[0].eventTimeline[6].verified,false,
  'The 90+4 native incident is visible but remains explicitly unconfirmed');
 assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='card').cardColorsVerified,true);
 assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='goal').countHome,2);
-assert.equal(queue.items[0].eventTimelineSource,'ZIZOBET_ARCHIVED');
+assert.equal(queue.items[0].eventTimelineSource,'MULTI_PROVIDER');
+assert.ok(queue.items[0].eventTimeline.some(event=>event.provider==='fotmob'&&event.kind==='goal'&&event.verified===false),
+ 'FotMob goals are visible as advisory rows, not financial facts');
+assert.ok(queue.items[0].eventTimeline.some(event=>event.provider==='fotmob'&&event.kind==='corner'&&event.displayOnly===true),
+ 'FotMob corners are visible in Admin without being marked verified');
 assert.equal(queue.items[2].lineStatus,'VOID');
 assert.match(observedSql,/app_settlement_override/);
 assert.deepEqual(observedParams,[25,0,false]);
