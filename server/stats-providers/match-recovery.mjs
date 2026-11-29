@@ -214,7 +214,7 @@ export function parseFotMobPayload(summary, details = null) {
 
   const rawEvents = details?.content?.matchFacts?.events?.events;
   const events = Array.isArray(rawEvents)?rawEvents:[];
-  const timed=fotMobTimedIncidents(rawEvents,details);
+  const timed=fotMobTimedIncidents(rawEvents,details,completionLabels);
   const eventMinutes=[...timed.cornerEvents,...timed.cardEvents]
     .map(event=>Number(event.minute)+Number(event.injury??0))
     .filter(minute=>Number.isSafeInteger(minute)&&minute>=0&&minute<=130);
