@@ -6,7 +6,7 @@ const styles=readFileSync(new URL('../web/src/styles/zshop.css',import.meta.url)
 
 assert.match(scoreboard,/title=\{lang==='en'\?'Yellow cards':'Kartonë të verdhë'\}>🟨/,
  'yellow-card column keeps its own label and icon');
-assert.match(scoreboard,/title=\{lang==='en'\?'Red cards':'Kartonë të kuq'\}><span className="zshop-red-card-icon"/,
+assert.match(scoreboard,/title=\{lang==='en'\?'Red cards':'Kartonë të kuq'\}><span className="zshop-red-card-icon"[^>]*\/>/,
  'red cards have a distinct red-card icon');
 assert.match(scoreboard,/yellowCards:match\.yellowCards\?\.home/);
 assert.match(scoreboard,/yellowCards:match\.yellowCards\?\.away/);
