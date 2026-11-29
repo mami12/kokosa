@@ -297,6 +297,12 @@ assert.ok(adminRoutesSource.includes('const offset = Math.max(0,Math.trunc(Numbe
 
 assert.ok(adminQueueUi.includes('Konfirmimi i ngjarjeve për këtë ndeshje'),
  'all-status ticket groups keep the match event verification audit visible');
+assert.ok(adminQueueUi.includes('Gjendja aktuale e ndeshjes'),
+ 'the admin audit distinguishes the latest live match state from ticket placement');
+assert.ok(adminQueueUi.includes('Gjendja në momentin e bastit'),
+ 'the original placement snapshot remains a separate historical record');
+assert.ok(adminQueueUi.includes('Mospërputhje mes statistikave live dhe kronologjisë Zizobet'),
+ 'live card-counter mismatches are shown without promoting missing incidents to verified events');
 assert.ok(adminQueueUi.includes("provider === 'fotmob' ? 'FotMob'"),
  'the audit names FotMob separately from Zizobet');
 assert.ok(adminQueueUi.includes("'Konfirmuar nga ' + providerNames.join(' + ')"),
