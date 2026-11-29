@@ -1,11 +1,22 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {reviewReason,manualReviewQueue} from '../server/ledger/manual-review-queue.mjs';
+import {reviewReason,manualReviewQueue,dedupeFotMobTimelineAgainstPrimary} from '../server/ledger/manual-review-queue.mjs';
 import {manualSettlement} from '../server/ledger/financial-monitoring.mjs';
 import {SETTLEMENT_REVIEW_SQL} from '../server/ledger/settlement-review.mjs';
 
 const now=Date.parse('2026-11-05T20:00:00Z');
+
+const sameMinuteTimeline=dedupeFotMobTimelineAgainstPrimary([
+ {id:'z-corner-1',provider:'zizobet',kind:'corner',team:'home',minute:12,seconds:720},
+ {id:'z-corner-2',provider:'zizobet',kind:'corner',team:'home',minute:12,seconds:742},
+ {id:'fm-corner-1',provider:'fotmob',kind:'corner',team:'home',minute:12,seconds:721},
+ {id:'fm-corner-2',provider:'fotmob',kind:'corner',team:'home',minute:12,seconds:743},
+]);
+assert.equal(sameMinuteTimeline.length,2,
+ 'Two distinct corners in one minute remain two incidents after cross-provider deduplication');
+assert.ok(sameMinuteTimeline.every(event=>event.alsoReportedBy?.includes('fotmob')),
+ 'Each deduplicated primary event records that FotMob reported the same incident');
 const base={line_id:'line-a',ticket_id:'ticket-a',match_id:123,
  market_key:'corner-five',line:'11-15',outcome_key:'Yes',
  market_name:'Corner in minutes 11-15',outcome_name:'Yes',match_name:'Home - Away',
