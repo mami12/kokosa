@@ -96,10 +96,11 @@ export function fotMobTimedIncidents(rawEvents,details=null){
    /^(?:card|yellow card|red card|booking|caution|sending off|dismissal|yellowcard|redcard)$/.test(compact)?'card':null;
   if(!type||e?.cancelled===true||e?.canceled===true||e?.disabled===true||
      e?.isDisallowed===true||e?.isPenaltyShootoutEvent===true)return null;
-  const time=e?.time&&typeof e.time==='object'
-   ?e.time.display??e.time.label??e.time.elapsed!=null
-     ?String(e.time.elapsed)+(Number(e.time.extra??0)>0?'+'+Number(e.time.extra):'')
-     :e.time.minute??e.time.min??e.minute
+  const timeObject=e?.time&&typeof e.time==='object'?e.time:null;
+  const time=timeObject
+   ?(timeObject.display??timeObject.label??
+     (timeObject.elapsed!=null?String(timeObject.elapsed)+(Number(timeObject.extra??0)>0?'+'+Number(timeObject.extra):''):
+      timeObject.minute??timeObject.min??e?.minute))
    :e?.time??e?.timeStr??e?.minute??e?.clock;
   const minute=minuteOf(time),injury=addedOf(time);
   const color=compact==='yellowcard'?'yellow':compact==='redcard'?'red':colorOf(detail||rawLabel);
