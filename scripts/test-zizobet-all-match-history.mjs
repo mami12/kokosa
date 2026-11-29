@@ -2,7 +2,7 @@ import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {LEDGER_SQL} from '../server/ledger/schema.mjs';
-import {projectZizobetHistory,createZizobetHistoryArchive} from '../server/ledger/zizobet-match-history.mjs';
+import {projectZizobetHistory,createZizobetHistoryArchive,createObservedZizobetTimelineArchive} from '../server/ledger/zizobet-match-history.mjs';
 import {normalizeLiveFrame} from '../server/ledger/live-observation-store.mjs';
 import {startZizoFeed,timelineCounterMismatches} from '../server/zizobet-feed.mjs';
 import {providerTimeline,mergeProviderTimeline} from '../server/live-event-timeline.mjs';
@@ -344,6 +344,55 @@ try{
   await feed.tick();
   assert.equal(detailReads,5,'Post-FT polling stops after the fixed 45-minute bound');
  }finally{feed.stop();await feed.drain();}
+}
+
+
+{
+ // The primary Match statistics and events socket payload can retain incidents
+ // that are no longer present in the provider's next TimeLines response. Archive
+ // that exact list immediately, without treating it as reconciled settlement proof.
+ const observedPg=new PGlite();
+ try{
+  await observedPg.exec(LEDGER_SQL);
+  const observedDb={connect:async()=>({query:(sql,args=[])=>observedPg.query(sql,args),release(){}})};
+  let observedAt=Date.parse('2026-11-29T19:00:00Z');
+  const archive=createObservedZizobetTimelineArchive({database:observedDb,now:()=>new Date(observedAt)});
+  const matchId=8000000000094;
+  const pisilli={id:'pisilli-yellow-94',matchId:String(matchId),type:'yellow_card',
+   minute:94,minuteLabel:'90+4',sequence:12,team:'home',text:'Yellow card',
+   player:'Niccolo Pisilli',counterOrdinal:2};
+  const first=await archive(matchId,[pisilli]);
+  assert.equal(first.stored,1,'A live 94th-minute card shown on the frontend is archived immediately');
+  let saved=(await observedPg.query(
+   "select kind,provider_event_id,team,minute,sequence,detail,active "+
+   "from app_zizobet_match_incident where match_id=$1",[matchId])).rows;
+  assert.equal(saved.length,1);
+  assert.equal(saved[0].kind,'card');
+  assert.equal(saved[0].minute,94);
+  assert.equal(saved[0].detail.minuteLabel,'90+4');
+  assert.equal(saved[0].detail.playerName,'Niccolo Pisilli');
+  assert.equal(saved[0].detail.cardColor,'yellow');
+  const repeated=await archive(matchId,[pisilli]);
+  assert.equal(repeated.reason,'UNCHANGED','Unchanged socket timelines do not cause repeated database transactions');
+  const goal={id:'late-goal-95',matchId:String(matchId),type:'goal',
+   minute:95,minuteLabel:'90+5',sequence:13,team:'away',text:'Goal',player:'Away Scorer'};
+  observedAt+=1000;
+  await archive(matchId,[pisilli,goal]);
+  observedAt+=1000;
+  await archive(matchId,[goal]); // a partial update must not retire the earlier card
+  saved=(await observedPg.query(
+   "select kind,provider_event_id,active from app_zizobet_match_incident "+
+   "where match_id=$1 order by minute",[matchId])).rows;
+  assert.deepEqual(saved.map(row=>[row.kind,row.provider_event_id,row.active]),[
+   ['card','pisilli-yellow-94',true],['goal','late-goal-95',true]
+  ],'A retained/partial frontend timeline is append-only and never deletes earlier incidents');
+  assert.equal((await observedPg.query(
+   'select count(*)::int as n from app_match_event_fact where match_id=$1',[matchId])).rows[0].n,0,
+   'Display timeline archiving does not create financial event facts');
+  assert.equal((await observedPg.query(
+   'select count(*)::int as n from app_match_event_coverage where match_id=$1',[matchId])).rows[0].n,0,
+   'Display timeline archiving does not claim verified coverage');
+ }finally{await observedPg.close();}
 }
 
 console.log('PASS all-match Zizobet history, actor minute labels, 45-minute FT recovery bound, corrections and odds exclusion');
