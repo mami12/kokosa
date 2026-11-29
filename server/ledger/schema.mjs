@@ -6,6 +6,7 @@ import {ZIZOBET_MATCH_HISTORY_SQL} from './zizobet-match-history.mjs';
 import {HALFTIME_RESULT_SQL} from './halftime-results.mjs';
 import {PROVIDER_OFFER_ARCHIVE_SQL} from './provider-offer-archive.mjs';
 import {LIVE_OBSERVATION_SQL} from './live-observation-store.mjs';
+import {AUTO_SETTLEMENT_VERIFICATION_SQL} from './auto-settlement-verification.mjs';
 import {FOOTBALL_INFORMATION_SQL} from '../stats-providers/football-information.mjs';
 import {SUPPLEMENTAL_INCIDENT_SQL} from '../stats-providers/supplemental-incidents.mjs';
 /**
@@ -407,6 +408,7 @@ create table if not exists app_manual_review_notice (
   first_seen_at timestamptz not null
 );
 ${LIVE_OBSERVATION_SQL}
+${AUTO_SETTLEMENT_VERIFICATION_SQL}
 ${FOOTBALL_INFORMATION_SQL}
 ${MATCH_EVENT_FACT_SQL}
 ${ZIZOBET_MATCH_HISTORY_SQL}
