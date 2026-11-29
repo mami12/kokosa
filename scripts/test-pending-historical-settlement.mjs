@@ -34,7 +34,7 @@ try{
  const timestamp=new Date();
  await query(`insert into app_match_event_coverage
  (match_id,provider,kind,through_minute,count_home,count_away,complete,observed_at,confirmed_at)
- values($1,'fotmob','corner',91,2,1,true,$2,$2)`,[matchId,timestamp]);
+ values($1,'apifootball','corner',91,2,1,true,$2,$2)`,[matchId,timestamp]);
  let supplied=null;
  let result=await settleVerifiedEventFacts({
   runQuery:query,

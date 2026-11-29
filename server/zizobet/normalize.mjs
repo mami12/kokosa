@@ -201,10 +201,9 @@ export function infoOf(row,game,meta){
    const values=periods.map(pair);
    if(values[0]&&values[1]){
     info.periodsScore=values.slice(0,2).map(p=>({t1:p[0],t2:p[1]}));
-    if(periods.length>2){
-     info.homeScore=values[0][0]+values[1][0];
-     info.awayScore=values[0][1]+values[1][1];
-    }
+    // SetScores is period detail, not the authoritative match total. Never
+    // add its entries over game.Score: extra-time/penalty segments or a
+    // provider correction can otherwise turn a valid 3-0 into 4-0.
    }else if(values[0]&&/^(?:ht|half.?time|break time|interval|break|2h|h2|second half|2nd half)$/i.test(
       String(info.feedStatus??'').trim())){
     // A single completed first-period score is real HT evidence. It is

@@ -2,8 +2,10 @@
  * Source-labelled event archive for opened/watched fixtures. Never use these
  * partial secondary timelines as automatic settlement evidence.
  * Primary Zizobet goals/corners/cards/fouls remain in app_match_event_fact.
+ * FotMob contributes separately sourced timed corners and cards. Goal rows are display-only.
  */
 import {createHash} from 'node:crypto';
+import {teamsMatch} from './adapters.mjs';
 
 export const SUPPLEMENTAL_INCIDENT_SQL=String.raw`
 create table if not exists app_supplemental_match_incident (
@@ -74,6 +76,8 @@ export function fotMobIncidents(details){
  const homeId=homeTeam?.id??null,awayId=awayTeam?.id??null;
  const normalize=value=>String(value??'').normalize('NFD')
   .replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ const matchesTeam=(name,team)=>[team?.name,team?.shortName].some(label=>
+  label&&((normalize(name)&&normalize(name)===normalize(label))||teamsMatch(name,label)));
  const teamOf=e=>{
   if(e?.isHome===true||e?.isHomeTeam===true||e?.is_home===true||e?.team?.isHome===true)return 'home';
   if(e?.isHome===false||e?.isHomeTeam===false||e?.is_home===false||e?.team?.isHome===false)return 'away';
@@ -85,21 +89,22 @@ export function fotMobIncidents(details){
   if(id!=null&&awayId!=null&&String(id)===String(awayId))return 'away';
   const name=e?.teamName??e?.team_name??e?.team?.name??e?.team;
   const normalized=normalize(name);
-  if(normalized&&normalized===normalize(homeTeam?.name))return 'home';
-  if(normalized&&normalized===normalize(awayTeam?.name))return 'away';
+  if(normalized&&matchesTeam(name,homeTeam))return 'home';
+  if(normalized&&matchesTeam(name,awayTeam))return 'away';
   return null;
  };
  if(Array.isArray(eventRows)){
   for(const [i,e] of eventRows.entries()){
    if(e?.cancelled===true||e?.canceled===true||e?.disabled===true||
       e?.isDisallowed===true||e?.isPenaltyShootoutEvent===true)continue;
-   const label=String(e?.type??e?.eventType??'').trim()
+   const label=String(e?.type??e?.eventType??e?.event_type??'').trim()
     .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()
     .replace(/[_-]+/g,' ').replace(/\s+/g,' ');
-   // FotMob is intentionally limited to corner/card chronology.
-   // Goals, fouls and shot-map rows remain outside its financial evidence.
-   const kind=/card|booking|caution|sending off|dismissal/.test(label)?'card':
-    /corner/.test(label)?'corner':null;
+   // FotMob goal, corner and card rows are retained as a separate display archive.
+   // They are advisory only. They never become financial evidence merely by being present.
+   const kind=/^(?:goal|own goal|score change|scoring)$/.test(label)?'goal':
+    /corner(?: kick)?|corner awarded/.test(label)?'corner':
+    /card|booking|caution|sending off|dismissal/.test(label)?'card':null;
    if(!kind)continue;
    const clock=minutes(e.time??e.timeStr??e.minute??e.clock);
    const added=count(e.addedTime??e.added_time??e.minuteAdded??e.minAdded??e.time?.added??e.time?.extra);
@@ -212,6 +217,9 @@ export async function storeSupplementalIncidents(matchId,provider,fixtureId,rows
   uniqueByIdentity.set(key,merged);
  }
  const valid=[...uniqueByIdentity.values()];
+ // Retire old source rows only when the provider's event list independently
+ // reconciles with the explicit team counters. Partial corner lists are kept
+ // as advisory rows and never treated as zero or as settlement proof.
  const certifiedKinds=[...new Set(completeKinds)].filter(kind=>kinds.has(kind));
  if(certifiedKinds.length){
   const ids=valid.filter(row=>certifiedKinds.includes(row.kind)).map(row=>row.provider_event_id);

@@ -2,8 +2,9 @@
  * Multi-API Match Recovery & Result Historical Collector.
  * Automatically resolves finished matches that were missed during server downtime
  * or lack live FT signals from the primary provider.
- * FotMob is used only for final statistics and corner/card verification.
- * Other configured providers may recover historical goal facts when needed.
+ * FotMob is used for final statistics and card verification only; it does not
+ * provide a usable corner-event chronology. Other configured providers may
+ * recover historical goal/corner facts when needed.
  * Zizobet remains the sole bookmaker odds, live score and goal-timeline source.
  */
 import { query } from '../db.mjs';
@@ -64,7 +65,7 @@ export async function fetchFotMobDate(dateStr) {
 }
 
 /**
- * Fetch detailed match statistics and corner/card incidents from FotMob.
+ * Fetch detailed match statistics and card incidents from FotMob.
  */
 export async function fetchFotMobDetails(matchId,{force=false}={}) {
  const id=String(matchId??'').trim();
@@ -176,11 +177,16 @@ export function parseFotMobPayload(summary, details = null) {
   const completionLabels=statuses.flatMap(status=>
     [status?.reason?.short,status?.reason?.shortKey,status?.reason?.name,
      status?.reason?.long,status?.reason?.text].filter(value=>typeof value==='string')).join(' ').trim();
-  // Any explicit extra-time/penalty status overrides a generic finished flag.
-  const extended=/\b(?:aet|after\s*extra\s*time|extra\s*time|after\s*et|pens?|penalties|penalty\s*shootout)\b/i.test(completionLabels);
-  const isFinished=!extended&&statuses.some(status=>status?.finished===true||
+  // AET is a completed match for event chronology, but not a 90-minute FT
+  // result. Penalty-shootout status is deliberately not treated as football time.
+  const afterExtraTime=/\b(?:aet|after\s*extra\s*time|extra\s*time|after\s*et)\b/i.test(completionLabels);
+  const penaltyShootout=/\b(?:pens?|penalties|penalty\s*shootout)\b/i.test(completionLabels);
+  const extended=afterExtraTime||penaltyShootout;
+  const statusFinished=statuses.some(status=>status?.finished===true||
     /^(?:ft|full.?time|ended|finished)$/i.test(String(status?.reason?.short??status?.reason?.shortKey??'').trim()));
-
+  const isFinished=!extended&&statusFinished;
+  const timelineFinished=!penaltyShootout&&(statusFinished||afterExtraTime);
+  
   // Number('') is zero: never manufacture a 0-0 when FotMob omits its score.
   const scoreStr = header?.status?.scoreStr || summary?.status?.scoreStr || null;
   const scoreParts = typeof scoreStr==='string'?scoreStr.match(/^\s*(\d{1,2})\s*[-:]\s*(\d{1,2})\s*$/):null;
@@ -208,7 +214,16 @@ export function parseFotMobPayload(summary, details = null) {
 
   const rawEvents = details?.content?.matchFacts?.events?.events;
   const events = Array.isArray(rawEvents)?rawEvents:[];
-  const timed=fotMobTimedIncidents(rawEvents);
+  const timed=fotMobTimedIncidents(rawEvents,details,completionLabels);
+  const eventMinutes=[...timed.cornerEvents,...timed.cardEvents]
+    .map(event=>Number(event.minute)+Number(event.injury??0))
+    .filter(minute=>Number.isSafeInteger(minute)&&minute>=0&&minute<=130);
+  const hasExtraTime=afterExtraTime||eventMinutes.some(minute=>minute>90)||
+    [...timed.cornerEvents,...timed.cardEvents].some(event=>
+      /^(?:aet|et|extra.?time)/i.test(String(event.phase??'')));
+  const timelineThroughMinute=timelineFinished
+    ?Math.max(hasExtraTime?120:91,...eventMinutes)
+    :null;
   let yellowVerified=false,redVerified=false;
   for (const ev of events) {
     if (ev.type === 'Card') {
@@ -288,6 +303,8 @@ export function parseFotMobPayload(summary, details = null) {
 
   return {
     finished: isFinished,
+    timelineFinished,
+    timelineThroughMinute,
     homeScore,
     awayScore,
     cornersHome: cornersH,
@@ -394,9 +411,9 @@ export async function recoverPendingMatch(matchId, { matchName = null, placedAt 
   if(!targetDate||!Number.isFinite(Date.parse(targetDate)))return {recovered:false,reason:'KICKOFF_DATE_NOT_VERIFIED'};
   // Historical APIs must not be polled for matches still in progress.
   if(Date.now()-Date.parse(targetDate)<2*60*60*1000)return {recovered:false,reason:'MATCH_NOT_YET_FINISHED'};
-  // FotMob is deliberately excluded from score and goal recovery. Its
-  // statistics/corner/card fallback runs in the stats service against an
-  // already identified Zizobet fixture and never authorizes a goal result.
+  // FotMob is deliberately excluded from score, goal and corner-event recovery.
+  // Its statistics/card fallback runs only against an already identified
+  // Zizobet fixture and never authorizes a goal or corner-event result.
   const requested=(await runQuery(`select distinct l.live_contract->>'event' as kind
     from app_ticket_line l join app_ticket t on t.id=l.ticket_id
     where l.match_id=$1 and l.status='PENDING' and t.status='PENDING'
@@ -510,7 +527,8 @@ export async function recoverPendingMatch(matchId, { matchName = null, placedAt 
       if(details[flag]!==true||homeCount==null||awayCount==null)continue;
       try{
         await persistHistoricalTimedEvents(id,{source:src,kind,final:true,complete:true,
-          timelineAvailable:true,homeScore,awayScore,homeCount,awayCount,events:details[eventKey]??[]});
+          timelineAvailable:true,homeScore,awayScore,homeCount,awayCount,
+          throughMinute:details.timelineThroughMinute??91,events:details[eventKey]??[]});
       }catch(error){console.warn('[recovery] timed',kind,'verification:',error.message);}
     }
   }

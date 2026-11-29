@@ -4,6 +4,7 @@ import {parseTeamCountMarket,liveContract,gradeLiveContract} from '../server/led
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
 import {gradeLine,hasRequiredSettlementEvidence} from '../server/ledger/settler.mjs';
 import {goalTotalContract} from '../server/ledger/goal-total-contract.mjs';
+import {backfillPendingTeamCornerContracts} from '../server/ledger/live-contract-backfill.mjs';
 const line=(market_name,outcome_name,amount='')=>({market_name,outcome_name,line:amount});
 for(const [market,outcome,amount,event,side,kind] of [
  ['Home Team Total Corners','Over','2.5','corner','home','over'],
@@ -16,7 +17,9 @@ for(const [market,outcome,amount,event,side,kind] of [
  ['Home Team Total Goals','Over','1.5','goal','home','team-total-goals'],
  ['Home Team Total Fouls','2+','','foul','home','atLeast'],
  ['Hometeam total corners (8.5)','Over','8.5','corner','home','over'],
- ['Awayteam total corners (5.5)','Under','5.5','corner','away','under']
+ ['Awayteam total corners (5.5)','Under','5.5','corner','away','under'],
+ ['Total Corners awayteam 2.5','Under','2.5','corner','away','under'],
+ ['Total Corners hometeam 2.5','Over','2.5','corner','home','over']
 ]){
  const quote=line(market,outcome,amount);
  const contract=event==='foul'?parseTeamCountMarket(quote):liveContract(quote);
@@ -53,6 +56,53 @@ const home=liveContract(line('Home Team Total Corners','Over','2.5'));
 const frame={clock:45,counts:{corner:10},teams:{corner:{home:1,away:9}}};
 assert.equal(gradeLiveContract(home,frame),null,'Nine away corners cannot win a HOME corner line');
 assert.equal(gradeLiveContract(home,{...frame,teams:{corner:{home:3,away:7}}}),'WON');
+const awayUnder=liveContract(line('Total Corners awayteam 2.5','Under',''));
+assert.deepEqual({kind:awayUnder?.kind,event:awayUnder?.event,side:awayUnder?.side,
+ threshold:awayUnder?.threshold},{kind:'under',event:'corner',side:'away',threshold:2.5},
+ 'Native unparenthesized away-team corner total must freeze a team-scoped contract');
+const liveCornerAtTwelve=async(sql,args)=>{
+ assert.match(sql,/with covered as/);
+ assert.equal(args[1],'corner');
+ assert.equal(args[4],'away');
+ const observed='2026-11-28T08:52:00.000Z';
+ return {rows:[{home:1,away:3,total:4,normal_home:1,normal_away:3,
+  count_home:1,count_away:3,through_minute:13.8167,complete:false,
+  observed_at:observed,confirmed_at:observed,second_poll_at:observed,
+  open_recovery_gap:false,phase_ambiguous:false}]};
+};
+assert.equal(await gradeStoredEventContract({
+ id:'00000000-0000-4000-8000-000000000003',match_id:8000078091056,
+ market_name:'Total Corners awayteam 2.5',outcome_name:'Under',line:'',
+ live_contract:awayUnder
+},null,{execute:liveCornerAtTwelve}),'LOST',
+ 'Three confirmed away corners must lose Under 2.5 immediately during live play');
+
+// A ticket accepted before the parser fix has no frozen live_contract. Recover
+// it only from the immutable Zizobet quote, then persist that structured rule.
+let recoveredContract=null;
+const legacyLine={id:'legacy-away-corner',match_id:8000078091056,
+ market_name:'Total Corners awayteam 2.5',outcome_name:'Under',outcome_key:'Under',
+ line:'',period:0,market_key:'zz123@e30',
+ accepted_contract:{sourceProviderId:'ZIZOBET',providerMarketName:'Total Corners awayteam 2.5',
+  nativeMarketName:'Total Corners awayteam 2.5',providerMarketKey:'zz123@e30',
+  providerOutcomeName:'Under',nativeOutcomeName:'Under',providerOutcomeKey:'Under',
+  line:'',providerPeriod:0,settlementHold:'NATIVE_FINAL_RULE_UNMAPPED'}};
+const backfill=await backfillPendingTeamCornerContracts({runQuery:async(sql,args)=>{
+ if(sql.startsWith('select l.*'))return {rows:[legacyLine]};
+ if(sql.startsWith('update app_ticket_line')){
+  recoveredContract=JSON.parse(args[1]);return {rowCount:1};
+ }
+ throw Error('Unexpected backfill SQL '+sql.slice(0,90));
+}});
+assert.deepEqual(backfill,{examined:1,filled:1});
+assert.deepEqual({kind:recoveredContract?.kind,event:recoveredContract?.event,
+ side:recoveredContract?.side,threshold:recoveredContract?.threshold},
+ {kind:'under',event:'corner',side:'away',threshold:2.5},
+ 'Legacy accepted ticket is safely backfilled from its native quote');
+assert.equal(await gradeStoredEventContract({...legacyLine,live_contract:recoveredContract},
+ null,{execute:liveCornerAtTwelve}),'LOST',
+ 'Backfilled legacy quote grades against the already-confirmed live Zizobet chronology');
+
 const yellow=liveContract(line('Home Team Yellow Cards','Over','1.5'));
 assert.equal(yellow.cardColor,'yellow');
 assert.equal(gradeLiveContract(yellow,{clock:80,counts:{card:6},teams:{card:{home:3,away:3}}}),null,

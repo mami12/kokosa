@@ -15,8 +15,9 @@ const query=async(...a)=>(await import('../db.mjs')).query(...a);
 const specs={bsd:{base:'https://sports.bzzoiro.com/api/v2',env:'BSD_API_KEY',header:'Authorization',prefix:'Token ',day:1000,month:14000},worldcup26:{base:'https://worldcup26.ir',day:500,month:10000},sportapi:{base:'https://sportapi.ai/api',env:'SPORTAPI_API_KEY',header:'X-Api-Key',day:2000,month:14000},goalapi:{base:'https://api.goal-api.com/v1',env:'GOALAPI_API_KEY',header:'Authorization',prefix:'Bearer ',day:1000,month:31000},apifootball:{base:'https://v3.football.api-sports.io',env:'APIFOOTBALL_API_KEY',header:'x-apisports-key',day:100,month:3100}};
 const refreshMs=10*60*1000;
 // Zizobet owns the bookmaker offers, prices, live status, score and goal chronology.
-// FotMob supplies statistics plus an independently checked corner/card fallback only;
-// other configured providers may recover missing Zizobet goal chronology.
+// FotMob supplies independently fixture-matched corner and card chronology
+// when Zizobet's event history is incomplete. Its timeline must reconcile with
+// FotMob's explicit team totals and every available Zizobet final counter.
 const supplementalStats=['shotsOnTarget','fouls','shots','possession','corners','goalKicks','yellow','red','cards'];
 const requiredStats=['shotsOnTarget','fouls','shots'];
 const supplementalSnapshot=values=>Object.fromEntries(supplementalStats
@@ -345,8 +346,11 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const detailTimelineRequested=(viewed.get(id)??0)>now();
    const detailTimelineReady=old?.fotmobTimelineChecked===true;
    const detailTimelineAttemptedAt=Number(old?.fotmobTimelineAttemptedAt??0);
-   const detailTimelineRetryMs=Math.max(30000,Number(env.STATS_DETAIL_TIMELINE_RETRY_MS)||300000);
-   const detailTimelineRefresh=detailTimelineRequested&&!detailTimelineReady&&
+   // Only actively opened LIVE fixtures receive this supplementary refresh.
+   // Recheck even after the first successful archive: live incident lists grow.
+   // The bounded 45s cadence avoids polling every live fixture or hammering FotMob.
+   const detailTimelineRetryMs=Math.max(30000,Number(env.STATS_DETAIL_TIMELINE_RETRY_MS)||45000);
+   const detailTimelineRefresh=detailTimelineRequested&&fixtureLive(row)&&
     (!Number.isFinite(detailTimelineAttemptedAt)||detailTimelineAttemptedAt<=0||
      now()-detailTimelineAttemptedAt>=detailTimelineRetryMs);
    const requiredKey=[...requiredForMatch].sort().join('|');
@@ -357,12 +361,13 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     fotmobTimelineChecked:detailTimelineReady,
     fotmobTimelineAttemptedAt:old?.fotmobTimelineAttemptedAt??null};
    const persistedHistoricalKinds=new Set();
-   const persistTimedKind=async(source,kind,homeCount,awayCount,events,timelineAvailable,homeScore,awayScore)=>{
+   const persistTimedKind=async(source,kind,homeCount,awayCount,events,timelineAvailable,homeScore,awayScore,throughMinute=91)=>{
     if(!finalTimelineNeeds.includes(kind)||typeof persistTimedFacts!=='function'||timelineAvailable!==true||
        !Array.isArray(events)||!validCount(homeCount)||!validCount(awayCount))return null;
     try{
      const saved=await persistTimedFacts(Number(id),{source,kind,final:true,complete:true,timelineAvailable:true,
-      homeCount:Number(homeCount),awayCount:Number(awayCount),homeScore,awayScore,events});
+      homeCount:Number(homeCount),awayCount:Number(awayCount),homeScore,awayScore,
+      throughMinute:Number(throughMinute)||91,events});
      if(saved?.stored===true||saved?.reason==='ALREADY_VERIFIED')persistedHistoricalKinds.add(kind);
      return saved;
     }catch(error){
@@ -485,7 +490,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
       if(fotmobReviewNeeded)unavailable.fotmob=issue;
       health.providers.fotmob={...health.providers.fotmob,lastError:issue};
      }else{
-      const details=await fetchFotMobDetails(fm.match.id,{force:urgent.has(id)});
+      const details=await fetchFotMobDetails(fm.match.id,{force:urgent.has(id)||detailTimelineRefresh});
       health.providers.fotmob={...health.providers.fotmob,
        lastFixtureId:String(fm.match.id),
        lastError:details?null:(fotMobTransportStatus().lastError??'FOTMOB_DETAILS_UNAVAILABLE'),
@@ -494,23 +499,26 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
        if(fotmobReviewNeeded)unavailable.fotmob=fotMobTransportStatus().lastError??'FOTMOB_DETAILS_UNAVAILABLE';
       }else{
        const parsed=parseFotMobPayload(fm.match,details);
-       // FotMob may fill a missing Zizobet corner/card chronology only when
+       // FotMob may fill missing Zizobet corner or card chronology only when
        // this exact fixture and its FT score match the archived primary result.
        const rawTimeline=details?.content?.matchFacts?.events?.events;
-       if(final&&parsed.finished&&result&&Number(parsed.homeScore)===Number(result.home_score)&&
+       if(final&&parsed.timelineFinished&&result&&Number(parsed.homeScore)===Number(result.home_score)&&
           Number(parsed.awayScore)===Number(result.away_score)&&Array.isArray(rawTimeline)){
-       for(const kind of finalTimelineNeeds.filter(kind=>['corner','card'].includes(kind))){
+       for(const kind of finalTimelineNeeds.filter(kind=>kind==='corner'||kind==='card')){
          const events=kind==='corner'?parsed.cornerEvents:parsed.cardEvents;
+         const timelineAvailable=kind==='corner'?parsed.cornerTimelineAvailable:parsed.cardTimelineAvailable;
          // Never infer a provider's final total from the same event list we are
          // trying to validate. FotMob must supply explicit FT team counters too.
          const homeCount=kind==='corner'?parsed.cornersHome:parsed.cardsHome;
          const awayCount=kind==='corner'?parsed.cornersAway:parsed.cardsAway;
          if(homeCount==null||awayCount==null)continue;
-         await persistTimedKind('fotmob',kind,homeCount,awayCount,events,true,parsed.homeScore,parsed.awayScore);
+         await persistTimedKind('fotmob',kind,homeCount,awayCount,events,timelineAvailable,
+          parsed.homeScore,parsed.awayScore,parsed.timelineThroughMinute??91);
         }
        }
        try{
-        const incidents=fotMobIncidents(details).filter(item=>['corner','card'].includes(item.kind));
+        const incidents=fotMobIncidents(details).filter(item=>['goal','corner','card'].includes(item.kind));
+        const cardIncidents=incidents.filter(item=>item.kind==='card');
         const eventList=details?.content?.matchFacts?.events?.events;
         const shotList=details?.content?.shotmap?.shots;
         const completeKinds=[];
@@ -524,14 +532,21 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
         // A kind is marked complete only when its timed events reconcile with
         // independent team totals. This keeps corrections safe without erasing
         // valid corners/cards merely because another category was returned.
-        reconcileKind('corner',parsed.cornersHome,parsed.cornersAway,Array.isArray(eventList));
-        reconcileKind('card',parsed.cardsHome,parsed.cardsAway,Array.isArray(eventList));
+        const sameFinalScore=final&&parsed.finished&&result&&
+         Number(parsed.homeScore)===Number(result.home_score)&&
+         Number(parsed.awayScore)===Number(result.away_score);
+        if(sameFinalScore)reconcileKind('goal',parsed.homeScore,parsed.awayScore,Array.isArray(eventList));
+        reconcileKind('corner',parsed.cornersHome,parsed.cornersAway,parsed.cornerTimelineAvailable);
+        reconcileKind('card',parsed.cardsHome,parsed.cardsAway,parsed.cardTimelineAvailable);
         reconcileKind('foul',parsed.statistics?.fouls?.home,parsed.statistics?.fouls?.away,Array.isArray(eventList));
         reconcileKind('shot',parsed.statistics?.shots?.home,parsed.statistics?.shots?.away,Array.isArray(shotList));
         await storeSupplementalIncidents(Number(id),'fotmob',fm.match.id,incidents,
          {execute:runQuery,payload:details,completeKinds});
         entry.fotmobTimelineChecked=true;
-        await enrichPrimaryActors(Number(id),'fotmob',primaryActors,incidents,{execute:runQuery});
+        // FotMob's timed corner/card timelines are eligible only through the
+        // separate historical validator; goal rows remain display-only and
+        // never become canonical goal/score evidence.
+        await enrichPrimaryActors(Number(id),'fotmob',primaryActors,cardIncidents,{execute:runQuery});
         await refreshActors();
        }catch(error){
         console.warn('[supplemental incident archive]',String(error?.message??error));
@@ -607,7 +622,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
        const awayCount=kind==='corner'?backup.cornersAway:backup.cardsAway;
        const timelineAvailable=kind==='corner'?backup.cornerTimelineAvailable:backup.cardTimelineAvailable;
        await persistTimedKind(backup.source,kind,homeCount,awayCount,events,timelineAvailable,
-        backup.homeScore,backup.awayScore);
+        backup.homeScore,backup.awayScore,backup.timelineThroughMinute??backup.evidence?.timelineThroughMinute??91);
       }
      }
     }catch(error){console.warn('[historical event recovery]',id,String(error?.message??error));}
@@ -751,7 +766,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
       cardsHome:cards?.home??null,cardsAway:cards?.away??null,statistics,evidence,
       cornerEvents:evidence.cornerEvents??[],cardEvents:evidence.cardEvents??[],
       cornerTimelineAvailable:evidence.cornerTimelineAvailable===true,
-      cardTimelineAvailable:evidence.cardTimelineAvailable===true};
+      cardTimelineAvailable:evidence.cardTimelineAvailable===true,
+      timelineThroughMinute:evidence.timelineThroughMinute??91};
     const covers=kind=>{
       if(kind==='goal')return evidence.goalsAvailable===true&&
         evidence.events.filter(e=>e.type==='goal'&&!e.shootout).length===

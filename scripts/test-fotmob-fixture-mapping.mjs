@@ -59,6 +59,16 @@ assert.equal(inter?.match.id,887766,
 assert.equal(await findFotMobFixture('Internazionale Milano','Cagliari',[day],kickoff,
  {fetchDate:async()=>interFixture}).then(x=>x?.match.id),887766,
  'Internazionale Milano must resolve to the same senior club');
+const shortNameFixture={leagues:[{name:'Serie A',matches:[{
+ id:887767,home:{name:'Inter',shortName:'Inter'},
+ away:{name:'Juventus',shortName:'Juve'},status:{utcTime:kickoff}
+}]}]};
+assert.equal(await findFotMobFixture('Inter Milan','Juventus Turin',[day],kickoff,
+ {fetchDate:async()=>shortNameFixture}).then(x=>x?.match.id),887767,
+ 'Zizobet Inter Milan vs Juventus Turin must match FotMob Inter vs Juventus');
+assert.equal(await findFotMobFixture('Juventus Turin','Inter Milan',[day],kickoff,
+ {fetchDate:async()=>shortNameFixture}),null,
+ 'Home/away order is still required when aliases are normalized');
 assert.equal(await findFotMobFixture('Inter Miami','Cagliari',[day],kickoff,
  {fetchDate:async()=>interFixture}),null,
  'Inter Miami must never collapse into Inter Milan');
@@ -113,15 +123,15 @@ if(process.env.FOTMOB_LIVE_VERIFY==='true'){
   }
   if(verified||detailRequests>=16)break;
  }
- assert.ok(verified,'FotMob live smoke found no regular-time fixture with exact team/UTC identity and explicit corner/card counters in the bounded sample');
+ assert.ok(verified,'FotMob live smoke found no regular-time fixture with exact team/UTC identity and explicit card or aggregate-stat counters in the bounded sample');
  const {match,league,details,real,kickoffIso,statisticCoverage}=verified;
  const eventList=details.content.matchFacts.events.events;
  console.log('PASS FOTMOB LIVE '+JSON.stringify({
   id:String(match.id),league:league,
   home:match.home.name,away:match.away.name,
   kickoff:kickoffIso,score:real.homeScore+'-'+real.awayScore,
-  goalEvents:real.goalEvents.length,cornerEvents:real.cornerEvents.length,
-  cardEvents:real.cardEvents.length,statistics:statisticCoverage,detailRequests
+  goalEvents:real.goalEvents.length,cornerTimelineAvailable:real.cornerTimelineAvailable,
+  cornerEvents:real.cornerEvents.length,cardEvents:real.cardEvents.length,statistics:statisticCoverage,detailRequests
  }));
  const transport=fotMobTransportStatus();
  assert.equal(transport.paused,false,'FotMob did not rate-limit or block the successful live verification');

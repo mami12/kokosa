@@ -31,6 +31,38 @@ const extended=parseFotMobPayload(
 assert.equal(extended.finished,false,
  'An explicit extra-time or penalty label must override a generic FT flag');
 
+const aetFixture={
+ status:{scoreStr:'1 - 1',finished:true,reason:{short:'After Extra Time'}},
+ home:{score:1},away:{score:1}
+};
+const aetDetails={
+ header:{status:{finished:true,scoreStr:'1 - 1'}},
+ content:{matchFacts:{events:{events:[
+  {type:'Corner',eventId:'aet-corner-105',isHome:true,time:'105'},
+  {eventType:'Yellow Card',eventId:'aet-card-120',isHome:false,time:'120',period:'Second Half',player:{id:45,name:'AET Booked'}}
+ ]}},stats:{Periods:{All:{stats:[
+  {title:'Corners',stats:['1','0']},
+  {title:'Cards',stats:[
+   {title:'Yellow Cards',stats:['0','1']},
+   {title:'Red Cards',stats:['0','0']}
+  ]}
+ ]}}}}
+};
+const aet=parseFotMobPayload(aetFixture,aetDetails);
+assert.equal(aet.finished,false,'AET is not the normal-time full-time status');
+assert.equal(aet.timelineFinished,true,'AET is a completed match timeline');
+assert.equal(aet.timelineThroughMinute,120,'AET coverage extends through the 120th minute');
+assert.deepEqual(aet.cornerEvents.map(event=>[event.minute,event.phase]),[[105,'AET']]);
+assert.deepEqual(aet.cardEvents.map(event=>[event.minute,event.phase,event.cardColor]),[[120,'AET','yellow']]);
+assert.ok(validateHistoricalTimedEvents({
+ source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:aet.cornerTimelineAvailable,
+ homeCount:1,awayCount:0,throughMinute:aet.timelineThroughMinute,events:aet.cornerEvents
+ }),'A 105th-minute AET corner can be verified against explicit totals');
+assert.ok(validateHistoricalTimedEvents({
+ source:'fotmob',kind:'card',final:true,complete:true,timelineAvailable:aet.cardTimelineAvailable,
+ homeCount:0,awayCount:1,throughMinute:aet.timelineThroughMinute,events:aet.cardEvents
+ }),'A 120th-minute AET card can be verified against explicit totals');
+
 assert.equal(parsed.finished,true);
 assert.deepEqual(parsed.yellowCards,{home:2,away:1});
 assert.deepEqual(parsed.redCards,{home:1,away:0});
@@ -95,14 +127,17 @@ assert.deepEqual(actual.statistics.possession,{home:61,away:39},
 assert.equal('goalEvents' in actual,false,'FotMob does not expose goal chronology to settlement');
 assert.equal('halfHomeScore' in actual,false,'FotMob does not supply half-time scores');
 assert.equal(actual.cornerTimelineAvailable,true);
+assert.deepEqual(actual.cornerEvents.map(event=>[event.team,event.minute,event.injury]),
+ [['home',45,3],['home',90,4]]);
 assert.equal(actual.cardTimelineAvailable,true);
-assert.deepEqual(actual.cornerEvents.map(event=>[event.minute,event.injury]),[[45,3],[90,4]],
- '45+3 and 90+4 event clock details survive normalization');
+assert.equal(actual.cardEvents.length,2,
+ 'FotMob provides separate timed corner and card event lists');
 const verifiedCorners=validateHistoricalTimedEvents({
- source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
+ source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:actual.cornerTimelineAvailable,
  homeCount:2,awayCount:0,homeScore:1,awayScore:0,events:actual.cornerEvents
 });
-assert.ok(verifiedCorners,'A complete FotMob corner timeline must reconcile to its own final counters');
+assert.ok(verifiedCorners,
+ 'FotMob corner chronology becomes settlement evidence only when its timed events reconcile with its explicit team totals');
 const verifiedCards=validateHistoricalTimedEvents({
  source:'fotmob',kind:'card',final:true,complete:true,timelineAvailable:true,
  homeCount:1,awayCount:1,homeScore:1,awayScore:0,events:actual.cardEvents
@@ -123,9 +158,9 @@ const noEvents=parseFotMobPayload(noEventFixture,noEventDetails);
 assert.equal(noEvents.cornerTimelineAvailable,true);
 assert.equal(noEvents.cardTimelineAvailable,true);
 assert.ok(validateHistoricalTimedEvents({
- source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
- homeCount:0,awayCount:0,events:[]
-}),'An explicitly present empty event list and explicit 0-0 counters verify no corners');
+ source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:noEvents.cornerTimelineAvailable,
+ homeCount:0,awayCount:0,events:noEvents.cornerEvents
+}),'An explicitly present empty event list plus explicit 0-0 counters verifies no corners');
 assert.ok(validateHistoricalTimedEvents({
  source:'fotmob',kind:'card',final:true,complete:true,timelineAvailable:true,
  homeCount:0,awayCount:0,events:[]

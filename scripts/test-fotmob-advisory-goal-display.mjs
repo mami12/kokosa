@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {parseFotMobPayload} from '../server/stats-providers/match-recovery.mjs';
 import {fotMobIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
 
-// FotMob is an aggregate-statistics and corner/card verification source only.
+// FotMob goal rows remain display-only. Timed corner and card lists can be
+// reconciled against independent provider counters for historical settlement.
+// Its score fields never authorize financial goal settlement.
 // Its score fields are used for fixture/counter reconciliation, never as goal
 // chronology, scorer identity, halftime score, or goal-market evidence.
 const summary={
@@ -29,13 +31,15 @@ assert.equal('goalEvents' in parsed,false,'FotMob cannot expose a goal timeline 
 assert.equal('halfHomeScore' in parsed,false,'FotMob cannot provide a halftime score');
 assert.equal('halfAwayScore' in parsed,false,'FotMob cannot provide a halftime score');
 assert.equal('scorers' in parsed,false,'FotMob cannot supply scorer identities');
-assert.deepEqual(parsed.cornerEvents.map(e=>[e.team,e.minute]),[['away',22]]);
+assert.deepEqual(parsed.cornerEvents.map(e=>[e.team,e.minute,e.type]),[['away',22,'corner']]);
+assert.equal(parsed.cornerTimelineAvailable,true);
 assert.deepEqual(parsed.cardEvents.map(e=>[e.team,e.minute,e.cardColor]),[['home',33,'yellow']]);
 assert.equal(parsed.cornerTimelineAvailable,true);
 assert.equal(parsed.cardTimelineAvailable,true);
 
 const incidents=fotMobIncidents(details);
-assert.deepEqual(incidents.map(e=>e.kind).sort(),['card','corner'],
- 'The supplemental archive stores only corner and card incidents');
-assert.equal(incidents.some(e=>e.kind==='goal'||e.kind==='foul'||e.kind==='shot'),false);
-console.log('PASS FotMob limited to aggregate statistics and corner/card evidence; no goals, scorers or halftime');
+assert.deepEqual(incidents.map(e=>e.kind),['goal','corner','card'],
+ 'The supplemental archive stores separately sourced goals, corners and cards');
+assert.deepEqual([incidents.find(e=>e.kind==='goal')?.team,incidents.find(e=>e.kind==='goal')?.minute],['home',12]);
+assert.equal(incidents.some(e=>e.kind==='foul'||e.kind==='shot'),false);
+console.log('PASS FotMob display-only goal and card archive; no corner or financial goal evidence');

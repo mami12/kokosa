@@ -71,6 +71,9 @@ const teamIdentity=s=>{
  // "Inter Milan", "Internazionale Milano" and "Inter FC" are the same club.
  // Collapse only this exact senior-club identity; never match Inter Miami/Turku.
  if(core==='inter milan')core='inter';
+ // FotMob often shortens Juventus Turin to Juventus. Keep the alias exact so
+ // other Turin clubs (especially Torino) never match by a shared city token.
+ if(core==='juventus turin'||core==='juventus of turin')core='juventus';
  return core.length>=3?{core,category:categoryParts.sort().join('|')}:null;
 };
 /** Human-readable standardized comparison key, not a provider or database ID. */

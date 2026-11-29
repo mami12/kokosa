@@ -1,3 +1,4 @@
+import {teamsMatch} from './adapters.mjs';
 /** Provider-specific event projection. Never infer a corner/card minute from
  * a final team total or an unrelated soccer scoreboard.
  *
@@ -68,17 +69,50 @@ const make=(event,index,type,team,minute,injury,color=null,detail='')=>({
  phase:event?.phase??event?.scoreInfoTime??event?.period??null
 });
 
-export function fotMobTimedIncidents(rawEvents){
+export function fotMobTimedIncidents(rawEvents,details=null,statusHint=null){
  if(!Array.isArray(rawEvents))return {cornerEvents:[],cardEvents:[],cornerTimelineAvailable:false,cardTimelineAvailable:false};
+ const home=details?.general?.homeTeam??details?.header?.teams?.[0]??{};
+ const away=details?.general?.awayTeam??details?.header?.teams?.[1]??{};
+ const statusLabels=[details?.header?.status?.reason?.short,
+  details?.header?.status?.reason?.long,details?.header?.status?.reason?.text,
+  details?.general?.status?.reason?.short,statusHint].filter(Boolean).join(' ');
+ const extraTimeFinished=/\b(?:aet|after\s*extra\s*time|after\s*et|extra[- ]?time)\b/i.test(statusLabels);
+ const sideOf=e=>{
+  if(e?.isHome===true||e?.isHomeTeam===true||e?.is_home===true||e?.team?.isHome===true)return 'home';
+  if(e?.isHome===false||e?.isHomeTeam===false||e?.is_home===false||e?.team?.isHome===false)return 'away';
+  const side=String(e?.side??e?.teamSide??e?.team_side??'').toLowerCase();
+  if(['home','home team','h','1'].includes(side))return 'home';
+  if(['away','away team','a','2'].includes(side))return 'away';
+  const id=e?.teamId??e?.team_id??e?.team?.id;
+  if(id!=null&&home?.id!=null&&String(id)===String(home.id))return 'home';
+  if(id!=null&&away?.id!=null&&String(id)===String(away.id))return 'away';
+  const name=e?.teamName??e?.team_name??e?.team?.name??(typeof e?.team==='string'?e.team:null);
+  if(name&&[home?.name,home?.shortName].some(label=>label&&teamsMatch(name,label)))return 'home';
+  if(name&&[away?.name,away?.shortName].some(label=>label&&teamsMatch(name,label)))return 'away';
+  return null;
+ };
  return map(rawEvents,(e,index)=>{
-  const label=String(e?.type??'').toLowerCase();
-  const type=label==='corner'||label==='cornerkick'||label==='corner kick'?'corner':
-   label==='card'?'card':null;
-  if(!type)return null;
-  const team=e.isHome===true?'home':e.isHome===false?'away':null;
-  const minute=minuteOf(e.time),injury=addedOf(e.time);
-  const detail=e.card??e.cardType??e.detail??'';
-  return make(e,index,type,team,minute,injury,type==='card'?colorOf(detail):null,detail);
+  const rawLabel=String(e?.type??e?.eventType??e?.event_type??'')
+   .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().replace(/[\s_-]+/g,' ').trim();
+  const compact=rawLabel.replace(/\s+/g,'');
+  const detail=e?.card??e?.cardType??e?.card_type??e?.detail??e?.description??'';
+  const type=/^(?:corner|corner kick|corner awarded)$/.test(rawLabel)?'corner':
+   /^(?:card|yellow card|red card|booking|caution|sending off|dismissal|yellowcard|redcard)$/.test(compact)?'card':null;
+  if(!type||e?.cancelled===true||e?.canceled===true||e?.disabled===true||
+     e?.isDisallowed===true||e?.isPenaltyShootoutEvent===true)return null;
+  const timeObject=e?.time&&typeof e.time==='object'?e.time:null;
+  const time=timeObject
+   ?(timeObject.display??timeObject.label??
+     (timeObject.elapsed!=null?String(timeObject.elapsed)+(Number(timeObject.extra??0)>0?'+'+Number(timeObject.extra):''):
+      timeObject.minute??timeObject.min??e?.minute))
+   :e?.time??e?.timeStr??e?.minute??e?.clock;
+  const minute=minuteOf(time),injury=addedOf(time);
+  const color=compact==='yellowcard'?'yellow':compact==='redcard'?'red':colorOf(detail||rawLabel);
+  const suppliedPhase=e?.phase??e?.scoreInfoTime??e?.period??null;
+  const extraTimeEvent=extraTimeFinished&&minute>90&&
+    !/shootout|penalt/i.test(String(suppliedPhase??''))&&e?.shootout!==true;
+  const phase=extraTimeEvent?'AET':suppliedPhase;
+  return make(phase==null?e:{...e,phase},index,type,sideOf(e),minute,injury,color,detail||rawLabel);
  },{emptyListsAreComplete:true});
 }
 

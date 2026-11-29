@@ -47,7 +47,7 @@ import {statisticsNeedReview,settlementStatisticFields} from './settlement-revie
 import {createLiveSettlementPreviews} from './live-shadow-settlement.mjs';
 import {gradeStoredEventContract,SUPPORTED_FACT_KINDS,loadVerifiedHalfTimeScore} from './match-event-facts.mjs';
 import {recoverLegacyZizobetCornerContract,recoverLegacyZizobetEventContract} from './legacy-zizobet-corner-contract.mjs';
-import {backfillPendingTeamGoalContracts} from './live-contract-backfill.mjs';
+import {backfillPendingTeamGoalContracts,backfillPendingTeamCornerContracts} from './live-contract-backfill.mjs';
 import {settleVerifiedLiveProposals} from './verified-live-settlement.mjs';
 import {nativeZizobetContractRow} from './native-zizobet-contract.mjs';
 import {isWinningMethodMarket,gradeWinningMethod} from './winning-method.mjs';
@@ -2136,6 +2136,9 @@ export async function settleLiveMatchMilestones(matchId){
  const id=Number(matchId);
  if(!Number.isSafeInteger(id)||id<=0)
   return {matchId:null,events:0,windows:0,previews:0,graded:0,closed:0};
+ let legacyCorners={examined:0,filled:0};
+ try{legacyCorners=await backfillPendingTeamCornerContracts({matchId:id,limit:300});}
+ catch(error){console.error('[settle] live legacy team-corner backfill failed for',id,error.message);}
  let events={examined:0,graded:0,closed:[]};
  let windows={graded:0,closed:[]};
  let previews={examined:0,proposed:0,held:0};
@@ -2181,6 +2184,9 @@ export async function settleAll() {
   let backfilled={examined:0,filled:0};
   try{backfilled=await backfillPendingTeamGoalContracts();}
   catch(error){console.error('[settle] team-goal backfill failed:',error.message);}
+  let backfilledCorners={examined:0,filled:0};
+  try{backfilledCorners=await backfillPendingTeamCornerContracts();}
+  catch(error){console.error('[settle] team-corner backfill failed:',error.message);}
   let halfTime={examined:0,recorded:0,confirmed:0};
   try{halfTime=await captureHalfTimeResults();}
   catch(error){console.warn('[settle] half-time capture failed:',error?.message);}
@@ -2231,6 +2237,7 @@ export async function settleAll() {
     closed: atHalfTime.closed.length + results.reduce((acc, r) => acc + (r.tickets?.length ?? 0), 0) + windows.closed.length + primaryFacts.closed.length + verifiedLive.closed.length + recovered.length,
     recovered: recovered.length,
     backfilled,
+    backfilledCorners,
     halftime:{...halfTime,graded:atHalfTime.graded,held:atHalfTime.held,closed:atHalfTime.closed.length},
     primaryFacts:{examined:primaryFacts.examined,graded:primaryFacts.graded,closed:primaryFacts.closed.length},
     verifiedLive:{enabled:verifiedLive.enabled,examined:verifiedLive.examined,graded:verifiedLive.graded,closed:verifiedLive.closed.length},

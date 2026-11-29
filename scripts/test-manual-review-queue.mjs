@@ -1,10 +1,22 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
-import {reviewReason,manualReviewQueue} from '../server/ledger/manual-review-queue.mjs';
+import {readFileSync} from 'node:fs';
+import {reviewReason,manualReviewQueue,dedupeFotMobTimelineAgainstPrimary} from '../server/ledger/manual-review-queue.mjs';
 import {manualSettlement} from '../server/ledger/financial-monitoring.mjs';
 import {SETTLEMENT_REVIEW_SQL} from '../server/ledger/settlement-review.mjs';
 
 const now=Date.parse('2026-11-05T20:00:00Z');
+
+const sameMinuteTimeline=dedupeFotMobTimelineAgainstPrimary([
+ {id:'z-corner-1',provider:'zizobet',kind:'corner',team:'home',minute:12,seconds:720},
+ {id:'z-corner-2',provider:'zizobet',kind:'corner',team:'home',minute:12,seconds:742},
+ {id:'fm-corner-1',provider:'fotmob',kind:'corner',team:'home',minute:12,seconds:721},
+ {id:'fm-corner-2',provider:'fotmob',kind:'corner',team:'home',minute:12,seconds:743},
+]);
+assert.equal(sameMinuteTimeline.length,2,
+ 'Two distinct corners in one minute remain two incidents after cross-provider deduplication');
+assert.ok(sameMinuteTimeline.every(event=>event.alsoReportedBy?.includes('fotmob')),
+ 'Each deduplicated primary event records that FotMob reported the same incident');
 const base={line_id:'line-a',ticket_id:'ticket-a',match_id:123,
  market_key:'corner-five',line:'11-15',outcome_key:'Yes',
  market_name:'Corner in minutes 11-15',outcome_name:'Yes',match_name:'Home - Away',
@@ -72,7 +84,19 @@ const runQuery=async(sql,params)=>{
  if(sql.includes('select line_id,first_seen_at from app_manual_review_notice')){
   return {rows:params[0].filter(id=>notices.has(id)).map(id=>({line_id:id,first_seen_at:notices.get(id)}))};
  }
- if(sql.includes('from app_zizobet_match_incident z')){
+ if(sql.includes('from app_supplemental_match_incident')){
+ return {rows:[
+  {match_id:123,provider_event_id:'fotmob-goal-12',kind:'goal',team:'home',minute:12,
+   added_minute:0,seconds:720,player_name:'FotMob Scorer',card_color:null,raw:{ownGoal:false}},
+  {match_id:123,provider_event_id:'fotmob-corner-31-duplicate',kind:'corner',team:'away',minute:31,
+   added_minute:0,seconds:1872,player_name:null,card_color:null,raw:{}},
+  {match_id:123,provider_event_id:'fotmob-card-40-duplicate',kind:'card',team:'home',minute:40,
+   added_minute:0,seconds:2409,player_name:'Booked Player',card_color:'yellow',raw:{}},
+  {match_id:123,provider_event_id:'fotmob-corner-33',kind:'corner',team:'away',minute:33,
+   added_minute:0,seconds:1980,player_name:null,card_color:null,raw:{}}
+ ]};
+}
+if(sql.includes('from app_zizobet_match_incident z')){
   return {rows:[{match_id:123,provider_event_id:'corner-90-plus-4',kind:'corner',
    team:'home',minute:94,detail:{minuteLabel:'90+4',seconds:5646,phase:'2nd half'}}]};
  }
@@ -126,22 +150,38 @@ assert.equal(queue.items[0].finalCounters.statistics.shotsOnTarget.home,3);
 assert.equal(queue.items[0].finalCounters.source,'ZIZOBET');
 assert.equal(queue.items[0].placementSnapshot.scoreHome,1);
 assert.equal(queue.items[0].placementSnapshot.scoreAway,0);
-assert.equal(queue.items[0].eventTimeline.length,5,
- 'Raw Zizobet archive events remain visible when no canonical fact row is available');
-assert.equal(queue.items[0].eventTimeline[0].minute,24);
-assert.equal(queue.items[0].eventTimeline[0].playerName,'Test Scorer');
-assert.equal(queue.items[0].eventTimeline[1].kind,'corner');
-assert.equal(queue.items[0].eventTimeline[1].verified,false,'archived but unconfirmed incidents remain visible and clearly labelled');
-assert.equal(queue.items[0].eventTimeline[2].kind,'card');
-assert.equal(queue.items[0].eventTimeline[2].cardColor,'yellow');
-assert.equal(queue.items[0].eventTimeline[3].kind,'foul');
-assert.equal(queue.items[0].eventTimeline[4].minute,94);
-assert.equal(queue.items[0].eventTimeline[4].minuteLabel,'90+4');
-assert.equal(queue.items[0].eventTimeline[4].verified,false,
+assert.equal(queue.items[0].eventTimeline.length,7,
+ 'Zizobet and separately archived FotMob events remain visible in Admin');
+assert.equal(queue.items[0].eventTimeline[0].minute,12);
+assert.equal(queue.items[0].eventTimeline[1].minute,24);
+assert.equal(queue.items[0].eventTimeline[1].playerName,'Test Scorer');
+assert.equal(queue.items[0].eventTimeline[2].kind,'corner');
+assert.equal(queue.items[0].eventTimeline[2].provider,'zizobet');
+assert.ok(queue.items[0].eventTimeline[2].alsoReportedBy?.includes('fotmob'),
+ 'An event reported by both Zizobet and FotMob is represented once and retains source overlap');
+assert.ok(!queue.items[0].eventTimeline.some(event=>
+ event.provider==='fotmob'&&event.kind==='corner'&&event.minute===31),
+ 'A duplicate FotMob corner does not inflate the Admin chronology');
+assert.ok(queue.items[0].eventTimeline.find(event=>
+ event.provider==='zizobet'&&event.kind==='card'&&event.minute===40)?.alsoReportedBy?.includes('fotmob'),
+ 'Matching card copies are collapsed while the source overlap remains auditable');
+assert.equal(queue.items[0].eventTimeline[2].verified,false,'archived but unconfirmed incidents remain visible and clearly labelled');
+assert.equal(queue.items[0].eventTimeline[3].provider,'fotmob');
+assert.equal(queue.items[0].eventTimeline[3].displayOnly,true);
+assert.equal(queue.items[0].eventTimeline[4].kind,'card');
+assert.equal(queue.items[0].eventTimeline[4].cardColor,'yellow');
+assert.equal(queue.items[0].eventTimeline[5].kind,'foul');
+assert.equal(queue.items[0].eventTimeline[6].minute,94);
+assert.equal(queue.items[0].eventTimeline[6].minuteLabel,'90+4');
+assert.equal(queue.items[0].eventTimeline[6].verified,false,
  'The 90+4 native incident is visible but remains explicitly unconfirmed');
 assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='card').cardColorsVerified,true);
 assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='goal').countHome,2);
-assert.equal(queue.items[0].eventTimelineSource,'ZIZOBET_ARCHIVED');
+assert.equal(queue.items[0].eventTimelineSource,'MULTI_PROVIDER');
+assert.ok(queue.items[0].eventTimeline.some(event=>event.provider==='fotmob'&&event.kind==='goal'&&event.verified===false),
+ 'FotMob goals are visible as advisory rows, not financial facts');
+assert.ok(queue.items[0].eventTimeline.some(event=>event.provider==='fotmob'&&event.kind==='corner'&&event.displayOnly===true),
+ 'FotMob corners are visible in Admin without being marked verified');
 assert.equal(queue.items[2].lineStatus,'VOID');
 assert.match(observedSql,/app_settlement_override/);
 assert.deepEqual(observedParams,[25,0,false]);
@@ -186,4 +226,36 @@ assert.equal(result.changed.length,1);
 assert.deepEqual(writes,[{id:lineId,status:'VOID'}]);
 assert.match(SETTLEMENT_REVIEW_SQL,/PENDING','WON','LOST','VOID/);
 await assert.rejects(()=>manualSettlement({lineId:otherId,status:'NOT_VALID',reason:'x',source:'x'},admin,{database}),e=>e.status===400);
+
+const adminQueueUi=readFileSync(new URL('../web/src/components/Admin/ManualReviewQueue.tsx',import.meta.url),'utf8');
+assert.ok(adminQueueUi.includes('setAllTickets(allRows)'), 'the admin match groups load every ticket status');
+assert.ok(adminQueueUi.includes('limit: pageSize, offset'), 'the admin ticket list requests every page');
+assert.ok(!adminQueueUi.includes("rows.filter((ticket: any) => ticket.status === 'PENDING')"),
+ 'the match groups must not filter out settled, cancelled, reverted or cashed-out tickets');
+assert.ok(adminQueueUi.includes("statusText(String(ticket.status ?? 'PENDING'))"),
+ 'each grouped ticket displays its actual status');
+assert.ok(adminQueueUi.includes("CASHED_OUT: 'Cash Out'"), 'cash-out status has a distinct admin label');
+assert.ok(adminQueueUi.includes("CANCELLED: 'Anuluar'"), 'cancelled status has a distinct admin label');
+assert.ok(adminQueueUi.includes("REVERTED: 'Rikthyer'"), 'reverted status has a distinct admin label');
+
+const logicalTicketsSource=readFileSync(new URL('../server/ledger/bets.mjs',import.meta.url),'utf8');
+assert.ok(logicalTicketsSource.includes('offset = 0'), 'logical-ticket pagination is backwards-compatible by default');
+assert.ok(logicalTicketsSource.includes('limit ${limitIndex} offset ${offsetIndex}'),
+ 'the logical-ticket query applies both page size and page offset');
+const adminRoutesSource=readFileSync(new URL('../server/ledger/admin.mjs',import.meta.url),'utf8');
+assert.ok(adminRoutesSource.includes('const offset = Math.max(0,Math.trunc(Number(req.query.offset)||0));'),
+ 'the admin tickets endpoint accepts a non-negative page offset');
+
+assert.ok(adminQueueUi.includes('Konfirmimi i ngjarjeve për këtë ndeshje'),
+ 'all-status ticket groups keep the match event verification audit visible');
+assert.ok(adminQueueUi.includes("provider === 'fotmob' ? 'FotMob'"),
+ 'the audit names FotMob separately from Zizobet');
+assert.ok(adminQueueUi.includes("'Konfirmuar nga ' + providerNames.join(' + ')"),
+ 'the audit can show Zizobet + FotMob confirmation together');
+assert.ok(adminQueueUi.includes("{ kind: 'corner', label: 'Kornera' }") &&
+ adminQueueUi.includes("{ kind: 'card', label: 'Kartona' }"),
+ 'the grouped audit verifies corners and cards as separate categories');
+assert.ok(adminRoutesSource.includes('line.eventCoverage=byMatch.get(String(line.matchId))??[]'),
+ 'the all-ticket endpoint attaches event coverage to settled as well as pending tickets');
+
 console.log('PASS manual review queue and selection-specific audited decisions; no real wallet writes');

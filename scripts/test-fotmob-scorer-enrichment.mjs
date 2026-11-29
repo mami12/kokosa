@@ -26,10 +26,11 @@ assert.deepEqual(parsed.statistics.goalKicks,{home:8,away:6});
 assert.deepEqual(parsed.statistics.fouls,{home:14,away:10});
 assert.equal('goalEvents' in parsed,false,'FotMob has no goal event output');
 assert.equal('halfHomeScore' in parsed,false,'FotMob has no halftime scoreboard');
-assert.deepEqual(parsed.cornerEvents.map(e=>e.kind),['corner']);
+assert.deepEqual(parsed.cornerEvents,[]);
+assert.equal(parsed.cornerTimelineAvailable,false);
 assert.deepEqual(parsed.cardEvents.map(e=>e.kind),['card']);
-assert.deepEqual(fotMobIncidents(details).map(e=>e.kind).sort(),['card','corner']);
-assert.equal(fotMobIncidents(details).some(e=>e.kind==='goal'),false);
+assert.deepEqual(fotMobIncidents(details).map(e=>e.kind),['goal','card']);
+assert.equal(fotMobIncidents(details).some(e=>e.kind==='corner'),false);
 
 const goals={market_name:'Total Goals',line:'1.5',outcome_name:'Over'};
 assert.equal(statisticMarketContract(goals).supported,false,
@@ -38,4 +39,4 @@ const goalKicks={market_name:'Total Goal Kicks',line:'10.5',outcome_name:'Over'}
 assert.equal(statisticMarketContract(goalKicks).supported,true);
 assert.equal(statisticMarketContract(goalKicks).stat,'goalKicks');
 assert.equal(gradeStatisticLine(goalKicks,{statistics:parsed.statistics}),'WON');
-console.log('PASS FotMob statistics only: goal-kicks/fouls, corners/cards chronology, no goal/scorer/HT evidence');
+console.log('PASS FotMob aggregate statistics and display-only goal/card rows; no corner or financial goal evidence');

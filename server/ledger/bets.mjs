@@ -1348,7 +1348,7 @@ export async function withLines(rows, {runQuery = query, consolidate = true} = {
 }
 
 /** Select one representative per logical ticket; filter its COMPLETE status before LIMIT. */
-export async function listLogicalTickets({userId = null, managerId = null, statuses = null, from = null, to = null, limit = 200} = {}, {runQuery = query} = {}) {
+export async function listLogicalTickets({userId = null, managerId = null, statuses = null, from = null, to = null, limit = 200, offset = 0} = {}, {runQuery = query} = {}) {
   const params = [], conditions = [], batchConditions = [];
   if (userId) {
     params.push(userId); conditions.push(`t.user_id=$${params.length}`); batchConditions.push(`b.user_id=$${params.length}`);
@@ -1364,7 +1364,11 @@ export async function listLogicalTickets({userId = null, managerId = null, statu
   // The player's active/history views must not silently truncate a large test run.
   // Keep the bound finite to protect the database while allowing all ordinary
   // tickets in a local account to be returned in one request.
-  params.push(Math.min(Math.max(Number(limit)||200,1),10000));
+  const pageLimit = Math.min(Math.max(Number(limit)||200,1),10000);
+  params.push(pageLimit);
+  const limitIndex = params.length;
+  params.push(Math.max(0,Math.trunc(Number(offset)||0)));
+  const offsetIndex = params.length;
   const result = await runQuery(`with batch_state as (
     select b.id,b.user_id,b.ticket_ids,b.created_at,${SYSTEM_STATUS_SQL} as logical_status
     from app_ticket_batch b join app_ticket c on c.id=any(b.ticket_ids) and c.user_id=b.user_id
@@ -1378,7 +1382,7 @@ export async function listLogicalTickets({userId = null, managerId = null, statu
     ${conditions.length?'where '+conditions.join(' and '):''}
     order by coalesce('SYS-'||b.id::text,t.id::text),t.id
   ) select ${TICKET_COLUMNS},u.username from representatives r join app_ticket t on t.id=r.id
-    left join app_user u on u.id=t.user_id order by r.logical_placed_at desc,r.logical_id desc limit $${params.length}`,params);
+    left join app_user u on u.id=t.user_id order by r.logical_placed_at desc,r.logical_id desc limit ${limitIndex} offset ${offsetIndex}`,params);
   return withLines(result.rows,{runQuery});
 }
 

@@ -537,7 +537,37 @@ adminRouter.post('/admin/settlement-check/place', ...admin, guard(async (req, re
 const listTickets = (scoped) =>
   guard(async (req, res) => {
     const limit = Math.min(Number(req.query.limit) || 200, 10000);
-    res.json(await bets.listLogicalTickets({managerId:scoped?req.user.id:null,limit}));
+    const offset = Math.max(0,Math.trunc(Number(req.query.offset)||0));
+    const tickets=await bets.listLogicalTickets({managerId:scoped?req.user.id:null,limit,offset});
+    const matchIds=[...new Set(tickets.flatMap(ticket=>(ticket.lines??[])
+      .map(line=>Number(line.matchId)).filter(id=>Number.isSafeInteger(id)&&id>0)))];
+    if(matchIds.length){
+      try{
+        const coverage=(await query(
+          "select match_id,provider,kind,through_minute,complete,confirmed_at,count_home,count_away,card_colors_verified "+
+          "from app_match_event_coverage where match_id=any($1::bigint[]) "+
+          "and provider in ('zizobet','fotmob') and kind in ('goal','corner','card') "+
+          "order by match_id,kind,provider",[matchIds])).rows;
+        const byMatch=new Map();
+        for(const row of coverage){
+          const id=String(row.match_id);
+          if(!byMatch.has(id))byMatch.set(id,[]);
+          byMatch.get(id).push({
+            provider:String(row.provider),kind:String(row.kind),
+            throughMinute:Number(row.through_minute),complete:row.complete===true,
+            confirmed:row.confirmed_at!=null,confirmedAt:row.confirmed_at??null,
+            countHome:Number(row.count_home),countAway:Number(row.count_away),
+            cardColorsVerified:row.card_colors_verified===true
+          });
+        }
+        for(const ticket of tickets)for(const line of ticket.lines??[])
+          line.eventCoverage=byMatch.get(String(line.matchId))??[];
+      }catch(error){
+        console.warn('[admin tickets] event coverage lookup failed:',error?.message??error);
+        for(const ticket of tickets)for(const line of ticket.lines??[])line.eventCoverage=[];
+      }
+    }
+    res.json(tickets);
   });
 
 adminRouter.get('/admin/tickets', ...admin, listTickets(false));
