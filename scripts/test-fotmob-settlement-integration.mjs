@@ -115,6 +115,44 @@ try{
  assert.equal(await grade('corner','race',{target:2,side:'home'}),'WON');
  assert.equal(await grade('corner','window',{from:90,to:90,choice:true}),'WON',
   'A fully reconciled FotMob corner chronology grades sequence, race and timed-window markets');
+ // Re-reading the same provider sample is idempotent, but a later valid
+ // correction must replace the old active chronology instead of being
+ // rejected forever as TIMELINE_CHANGED.
+ const repeatedCornerEvidence=await persistHistoricalTimedEvents(matchId,{
+  source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
+  homeCount:2,awayCount:1,homeScore:parsed.homeScore,awayScore:parsed.awayScore,
+  events:[
+   {id:'legacy-corner-1',type:'corner',team:'home',minute:10},
+   {id:'legacy-corner-2',type:'corner',team:'away',minute:45,injury:3},
+   {id:'legacy-corner-3',type:'corner',team:'home',minute:90,injury:4}
+  ]
+ },{database});
+ assert.equal(repeatedCornerEvidence.reason,'ALREADY_VERIFIED',
+  'identical historical observations remain idempotent');
+ const correctedCornerEvidence=await persistHistoricalTimedEvents(matchId,{
+  source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
+  homeCount:2,awayCount:1,homeScore:parsed.homeScore,awayScore:parsed.awayScore,
+  events:[
+   {id:'legacy-corner-1',type:'corner',team:'home',minute:10},
+   {id:'legacy-corner-2',type:'corner',team:'away',minute:45,injury:3},
+   {id:'legacy-corner-3-corrected',type:'corner',team:'home',minute:60}
+  ]
+ },{database});
+ assert.equal(correctedCornerEvidence.stored,true,
+  'a corrected complete chronology replaces the previously stored timeline');
+ assert.equal(correctedCornerEvidence.updated,true);
+ assert.equal(correctedCornerEvidence.reason,'TIMELINE_UPDATED');
+ const correctedRows=(await run(`select provider_event_id,minute,active
+  from app_match_event_fact where match_id=$1 and provider='fotmob' and kind='corner'
+  order by provider_event_id`,[matchId])).rows;
+ const activeCorrected=correctedRows.filter(row=>row.active);
+ assert.deepEqual(activeCorrected.map(row=>[row.provider_event_id,Number(row.minute)]),[
+  ['legacy-corner-1',10],['legacy-corner-2',48],['legacy-corner-3-corrected',60]
+ ],'only the corrected event set remains active in the canonical provider chronology');
+ assert.equal(correctedRows.find(row=>row.provider_event_id==='legacy-corner-3').active,false,
+  'the superseded event is retained for audit but is no longer eligible for grading');
+ assert.equal(await grade('corner','window',{from:90,to:90,choice:true}),'LOST',
+  'settlement reads the corrected minute and no longer counts the superseded 90+4 corner');
 
  // Card sequence, exact color, and timed window.
  assert.equal(await grade('card','sequence',{target:2,side:'away'}),'WON');
