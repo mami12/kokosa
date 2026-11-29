@@ -102,9 +102,9 @@ export function dedupeFotMobTimelineAgainstPrimary(events=[]){
    ?String(event.kind)+'|'+String(event.team)+'|'+minute:null;
  };
  const normalizeName=value=>{
-  const raw=String(value??'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+  const raw=String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   // Providers often reverse "Surname, Given" versus "Given Surname".
-  return raw.split(/[\\s,]+/).map(part=>part.replace(/[^a-z0-9]/g,''))
+  return raw.split(/[\s,]+/).map(part=>part.replace(/[^a-z0-9]/g,''))
    .filter(Boolean).sort().join('');
  };
  const eventMinute=event=>Number(event.minute)+Number(event.addedMinute??0);
@@ -114,7 +114,8 @@ export function dedupeFotMobTimelineAgainstPrimary(events=[]){
   const left=normalizeName(primary.playerName),right=normalizeName(backup.playerName);
   if(left&&right&&left!==right)return false;
   if(adjacentMinute&&(!left||!right||left!==right))return false;
-  const a=primary.seconds==null?NaN:Number(primary.seconds),b=backup.seconds==null?NaN:Number(backup.seconds);
+  const a=primary.seconds==null?NaN:Number(primary.seconds);
+  const b=backup.seconds==null?NaN:Number(backup.seconds);
   if(Number.isFinite(a)&&Number.isFinite(b))
    return Math.abs(a-b)<=(adjacentMinute?90:60);
   return !adjacentMinute||Boolean(left&&right&&left===right);
