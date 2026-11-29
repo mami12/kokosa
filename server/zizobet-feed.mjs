@@ -45,19 +45,15 @@ export function mergeZizobetTimelineRows(match,previous,incoming){
  const incomingFrame=normalizeLiveFrame({Match:match,TimeLines:incoming});
  const verifiedKinds=new Set(['goal','corner','card','foul']
   .filter(kind=>incomingFrame.coverage?.[kind+'Through']!=null));
+ const previousIds=zizobetEventIdentities(previous);
+ const incomingIds=zizobetEventIdentities(incoming);
  if(!verifiedKinds.size){
-  const ids=zizobetEventIdentities(previous);
-  const merged=new Map(ids.map((identity,index)=>[identity.id,previous[index]]));
-  for(const [index,row] of incoming.entries()){
-   const identity=zizobetEventIdentities(incoming.slice(0,index+1)).at(-1);
-   merged.set(identity.id,row);
-  }
+  const merged=new Map(previousIds.map((identity,index)=>[identity.id,previous[index]]));
+  for(const [index,row] of incoming.entries())merged.set(incomingIds[index].id,row);
   return [...merged.values()].slice(-2000);
  }
  const previousKindById=new Map(previousFrame.events.map(event=>[String(event.id),event.type]));
  const incomingKindById=new Map(incomingFrame.events.map(event=>[String(event.id),event.type]));
- const previousIds=zizobetEventIdentities(previous);
- const incomingIds=zizobetEventIdentities(incoming);
  const merged=new Map();
  for(const [index,row] of previous.entries()){
   const id=String(previousIds[index].id),kind=previousKindById.get(id);
