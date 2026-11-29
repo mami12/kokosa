@@ -361,12 +361,13 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     fotmobTimelineChecked:detailTimelineReady,
     fotmobTimelineAttemptedAt:old?.fotmobTimelineAttemptedAt??null};
    const persistedHistoricalKinds=new Set();
-   const persistTimedKind=async(source,kind,homeCount,awayCount,events,timelineAvailable,homeScore,awayScore)=>{
+   const persistTimedKind=async(source,kind,homeCount,awayCount,events,timelineAvailable,homeScore,awayScore,throughMinute=91)=>{
     if(!finalTimelineNeeds.includes(kind)||typeof persistTimedFacts!=='function'||timelineAvailable!==true||
        !Array.isArray(events)||!validCount(homeCount)||!validCount(awayCount))return null;
     try{
      const saved=await persistTimedFacts(Number(id),{source,kind,final:true,complete:true,timelineAvailable:true,
-      homeCount:Number(homeCount),awayCount:Number(awayCount),homeScore,awayScore,events});
+      homeCount:Number(homeCount),awayCount:Number(awayCount),homeScore,awayScore,
+      throughMinute:Number(throughMinute)||91,events});
      if(saved?.stored===true||saved?.reason==='ALREADY_VERIFIED')persistedHistoricalKinds.add(kind);
      return saved;
     }catch(error){
@@ -501,7 +502,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
        // FotMob may fill missing Zizobet corner or card chronology only when
        // this exact fixture and its FT score match the archived primary result.
        const rawTimeline=details?.content?.matchFacts?.events?.events;
-       if(final&&parsed.finished&&result&&Number(parsed.homeScore)===Number(result.home_score)&&
+       if(final&&parsed.timelineFinished&&result&&Number(parsed.homeScore)===Number(result.home_score)&&
           Number(parsed.awayScore)===Number(result.away_score)&&Array.isArray(rawTimeline)){
        for(const kind of finalTimelineNeeds.filter(kind=>kind==='corner'||kind==='card')){
          const events=kind==='corner'?parsed.cornerEvents:parsed.cardEvents;
@@ -511,7 +512,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
          const homeCount=kind==='corner'?parsed.cornersHome:parsed.cardsHome;
          const awayCount=kind==='corner'?parsed.cornersAway:parsed.cardsAway;
          if(homeCount==null||awayCount==null)continue;
-         await persistTimedKind('fotmob',kind,homeCount,awayCount,events,timelineAvailable,parsed.homeScore,parsed.awayScore);
+         await persistTimedKind('fotmob',kind,homeCount,awayCount,events,timelineAvailable,
+          parsed.homeScore,parsed.awayScore,parsed.timelineThroughMinute??91);
         }
        }
        try{
@@ -620,7 +622,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
        const awayCount=kind==='corner'?backup.cornersAway:backup.cardsAway;
        const timelineAvailable=kind==='corner'?backup.cornerTimelineAvailable:backup.cardTimelineAvailable;
        await persistTimedKind(backup.source,kind,homeCount,awayCount,events,timelineAvailable,
-        backup.homeScore,backup.awayScore);
+        backup.homeScore,backup.awayScore,backup.timelineThroughMinute??backup.evidence?.timelineThroughMinute??91);
       }
      }
     }catch(error){console.warn('[historical event recovery]',id,String(error?.message??error));}
