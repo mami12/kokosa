@@ -874,7 +874,6 @@ export function hasRequiredSettlementEvidence(line, result) {
   if(line?.accepted_contract?.settlementHold)
     return gradeHeldNativeCombo(line,result)!==null;
   line=withFrozenPeriod(line);
-  if(isBookingBetMarket(line))return gradeBookingBet(line,result);
   const aggregateCornerStatus=gradeFinalAggregateCornerTotal(line,result);
   if(aggregateCornerStatus!==undefined)
     return ['WON','LOST','VOID'].includes(aggregateCornerStatus);
@@ -996,6 +995,7 @@ export function gradeLine(line, result) {
   if(line?.accepted_contract?.settlementHold)
     return gradeHeldNativeCombo(line,result);
   line=withFrozenPeriod(line);
+  if(isBookingBetMarket(line))return gradeBookingBet(line,result);
   const aggregateCornerStatus=gradeFinalAggregateCornerTotal(line,result);
   if(aggregateCornerStatus!==undefined)return aggregateCornerStatus;
   if(needsSecondaryStatisticReview(line,result))return null;
