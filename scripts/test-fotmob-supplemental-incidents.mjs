@@ -96,6 +96,11 @@ assert.deepEqual(realLtcIncidents.map(row=>[row.team,row.minute]),[
 ]);
 assert.ok(realLtcIncidents.every(row=>row.type==='corner'&&row.id===row.providerEventId),
  'Real LTC commentary events retain stable IDs and the historical corner contract type');
+assert.equal(validateHistoricalTimedEvents({
+ source:'fotmob',kind:'corner',final:true,complete:true,timelineAvailable:true,
+ homeCount:5,awayCount:9,homeScore:1,awayScore:1,throughMinute:91,
+ events:realLtcIncidents
+}),null,'A partial LTC commentary stream must not be certified against larger FotMob corner counters');
 
 const incidents=fotMobIncidents(details);
 assert.equal(incidents.length,4,'FotMob incident archive retains timed goals, corners and cards');
