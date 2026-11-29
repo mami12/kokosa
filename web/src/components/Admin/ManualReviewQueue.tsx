@@ -44,7 +44,33 @@ type EventCoverage = {
   countAway: number;
   cardColorsVerified?: boolean;
 };
+type CurrentMatchEvidence = {
+  status: 'LIVE' | 'FINISHED' | 'PREMATCH' | 'UNKNOWN';
+  scoreHome?: number | null;
+  scoreAway?: number | null;
+  minute?: number | null;
+  phase?: string | null;
+  counters?: {
+    corners?: Pair | null;
+    cards?: Pair | null;
+    yellowCards?: Pair | null;
+    redCards?: Pair | null;
+    fouls?: Pair | null;
+    shots?: Pair | null;
+  };
+  source?: string;
+  observedAt?: string | null;
+  coverageDiscrepancies?: Array<{
+    kind: string;
+    label: string;
+    live: Pair;
+    timeline: Pair;
+    complete: boolean;
+    confirmed: boolean;
+  }>;
+};
 type ReviewItem = {
+  currentMatch?: CurrentMatchEvidence | null;
   finalCounters?: {
     corners?: Pair | null;
     cards?: Pair | null;
@@ -284,6 +310,88 @@ function PlacementEvidence({ item }: { item: ReviewItem }) {
         <p className="rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-200">
           Për këtë biletë historike nuk është ruajtur snapshot-i i plotë në momentin e vendosjes. Vlerat që mungojnë nuk plotësohen me hamendësime.
         </p>
+      )}
+    </section>
+  );
+}
+
+function CurrentMatchEvidenceCard({ item }: { item: ReviewItem }) {
+  const current = item.currentMatch;
+  if (!current) return null;
+  const score = asNumber(current.scoreHome) !== null && asNumber(current.scoreAway) !== null
+    ? `${asNumber(current.scoreHome)} – ${asNumber(current.scoreAway)}` : null;
+  const minute = asNumber(current.minute);
+  const counters = current.counters ?? {};
+  const rows = [
+    { label: 'Kornera', value: pairText(counters.corners) },
+    { label: 'Kartona gjithsej', value: pairText(counters.cards) },
+    { label: 'Kartona të verdhë', value: pairText(counters.yellowCards) },
+    { label: 'Kartona të kuq', value: pairText(counters.redCards) },
+    { label: 'Faulle', value: pairText(counters.fouls) },
+    { label: 'Gjuajtje', value: pairText(counters.shots) },
+  ].filter(row => row.value !== null);
+  const statusLabel = current.status === 'LIVE' ? 'LIVE'
+    : current.status === 'FINISHED' ? 'FT nga feed-i'
+    : current.status === 'PREMATCH' ? 'Para fillimit' : 'Gjendja e fundit e njohur';
+  return (
+    <section className="rounded-xl border border-sky-500/30 bg-sky-500/5 p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm font-bold text-white">
+          <Gauge size={16} className="text-sky-300" />
+          Gjendja aktuale e ndeshjes
+        </div>
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-sky-200">{statusLabel}</span>
+      </div>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="rounded-lg border border-tertiary bg-secondary/70 p-3">
+          <div className="text-[10px] uppercase tracking-wider text-text-secondary">Rezultati aktual</div>
+          <div className="mt-1 text-2xl font-black tabular-nums text-white">{score ?? 'Pa të dhëna'}</div>
+        </div>
+        <div className="rounded-lg border border-tertiary bg-secondary/70 p-3">
+          <div className="text-[10px] uppercase tracking-wider text-text-secondary">Minuta aktuale</div>
+          <div className="mt-1 text-lg font-bold tabular-nums text-white">
+            {minute === null ? 'Pa të dhëna' : `${Math.floor(minute)}′`}
+          </div>
+          <div className="text-[11px] text-text-secondary">{current.phase ?? 'Faza nuk raportohet'}</div>
+        </div>
+        <div className="rounded-lg border border-tertiary bg-secondary/70 p-3">
+          <div className="text-[10px] uppercase tracking-wider text-text-secondary">Përditësimi i fundit</div>
+          <div className="mt-1 text-xs font-semibold text-white">{formatDateTime(current.observedAt)}</div>
+          <div className="text-[10px] text-text-secondary">
+            {current.source === 'ZIZOBET_LIVE_FEED' ? 'Feed aktual i ndeshjes'
+              : current.source === 'ZIZOBET_HISTORY_ARCHIVE' ? 'Arkivi Zizobet' : 'Burimi sportiv'}
+          </div>
+        </div>
+      </div>
+      {rows.length > 0 && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {rows.map(row => (
+            <div key={row.label} className="flex items-center justify-between gap-2 rounded-lg border border-tertiary/80 bg-secondary/50 px-3 py-2">
+              <span className="text-[11px] text-text-secondary">{row.label}</span>
+              <span className="text-xs font-bold tabular-nums text-white">{row.value}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {(current.coverageDiscrepancies?.length ?? 0) > 0 && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-2">
+          <div className="flex items-center gap-2 text-xs font-bold text-amber-200">
+            <AlertTriangle size={14} />
+            Mospërputhje mes statistikave live dhe kronologjisë Zizobet
+          </div>
+          {current.coverageDiscrepancies!.map(entry => (
+            <div key={entry.kind} className="text-[11px] text-amber-100">
+              **{entry.label}:** Statistika live {pairText(entry.live)} · Kronologjia {pairText(entry.timeline)}
+              <span className="text-amber-200/80">
+                {' '}· {entry.confirmed ? 'Kronologji e konfirmuar' : 'Kronologji ende e pakonfirmuar'}
+                {entry.complete ? '' : ' dhe pjesore'}
+              </span>
+            </div>
+          ))}
+          <p className="text-[10px] text-text-secondary">
+            Statistika live nuk shton automatikisht incidente në kronologji. Ngjarjet që mungojnë duhen verifikuar nga burimi para se të përdoren për shlyerje.
+          </p>
+        </div>
       )}
     </section>
   );
@@ -869,6 +977,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                 </div>
                 {evidenceExpanded && (
                   <div className="space-y-3">
+                    <CurrentMatchEvidenceCard item={item} />
                     <PlacementEvidence item={item} />
                     <MatchTimeline item={item} />
                   </div>
