@@ -62,7 +62,7 @@ assert.match(tracker,/verifiedSupplementalIncidents/,
  'The match timeline must reconcile secondary events before display');
 assert.doesNotMatch(tracker,/Supplemental verified incidents|Ngjarje të verifikuara nga API shtesë/,
  'Secondary providers must not be presented as a separate verified timeline');
-assert.match(tracker,/{team}{event.source\?' · '\+event.source:''}/,
+assert.ok(tracker.includes("{team}{event.source?' · '+event.source:''}"),
  'Secondary event rows must retain a visible provider label');
 
 console.log('PASS supplemental display: duplicate FotMob corners removed; only counter-reconciled events are merged');
