@@ -73,6 +73,10 @@ export function fotMobTimedIncidents(rawEvents,details=null){
  if(!Array.isArray(rawEvents))return {cornerEvents:[],cardEvents:[],cornerTimelineAvailable:false,cardTimelineAvailable:false};
  const home=details?.general?.homeTeam??details?.header?.teams?.[0]??{};
  const away=details?.general?.awayTeam??details?.header?.teams?.[1]??{};
+ const statusLabels=[details?.header?.status?.reason?.short,
+  details?.header?.status?.reason?.long,details?.header?.status?.reason?.text,
+  details?.general?.status?.reason?.short].filter(Boolean).join(' ');
+ const extraTimeFinished=/\b(?:aet|after\s*extra\s*time|after\s*et|extra[- ]?time)\b/i.test(statusLabels);
  const sideOf=e=>{
   if(e?.isHome===true||e?.isHomeTeam===true||e?.is_home===true||e?.team?.isHome===true)return 'home';
   if(e?.isHome===false||e?.isHomeTeam===false||e?.is_home===false||e?.team?.isHome===false)return 'away';
@@ -104,7 +108,9 @@ export function fotMobTimedIncidents(rawEvents,details=null){
    :e?.time??e?.timeStr??e?.minute??e?.clock;
   const minute=minuteOf(time),injury=addedOf(time);
   const color=compact==='yellowcard'?'yellow':compact==='redcard'?'red':colorOf(detail||rawLabel);
-  return make(e,index,type,sideOf(e),minute,injury,color,detail||rawLabel);
+  const suppliedPhase=e?.phase??e?.scoreInfoTime??e?.period??null;
+  const phase=suppliedPhase??(extraTimeFinished&&minute>90?'AET':null);
+  return make(phase==null?e:{...e,phase},index,type,sideOf(e),minute,injury,color,detail||rawLabel);
  },{emptyListsAreComplete:true});
 }
 
