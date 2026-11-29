@@ -350,8 +350,10 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const detailTimelineRequested=(viewed.get(id)??0)>now();
    const detailTimelineReady=old?.fotmobTimelineChecked===true;
    const detailTimelineAttemptedAt=Number(old?.fotmobTimelineAttemptedAt??0);
-   const detailTimelineRetryMs=Math.max(30000,Number(env.STATS_DETAIL_TIMELINE_RETRY_MS)||300000);
-   const detailTimelineRefresh=detailTimelineRequested&&!detailTimelineReady&&
+   // An opened LIVE fixture keeps its supplemental timeline fresh while the
+   // match is running. This is bounded to the viewer's 12-minute watch window.
+   const detailTimelineRetryMs=Math.max(30000,Number(env.STATS_DETAIL_TIMELINE_RETRY_MS)||45000);
+   const detailTimelineRefresh=detailTimelineRequested&&fixtureLive(row)&&
     (!Number.isFinite(detailTimelineAttemptedAt)||detailTimelineAttemptedAt<=0||
      now()-detailTimelineAttemptedAt>=detailTimelineRetryMs);
    const requiredKey=[...requiredForMatch].sort().join('|');
@@ -489,7 +491,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
       if(finalReviewNeeded)unavailable.fotmob=issue;
       health.providers.fotmob={...health.providers.fotmob,lastError:issue};
      }else{
-      const details=await fetchFotMobDetails(fm.match.id,{force:urgent.has(id)});
+      const details=await fetchFotMobDetails(fm.match.id,{force:urgent.has(id)||detailTimelineRefresh});
       health.providers.fotmob={...health.providers.fotmob,
        lastFixtureId:String(fm.match.id),
        lastError:details?null:(fotMobTransportStatus().lastError??'FOTMOB_DETAILS_UNAVAILABLE'),
@@ -521,7 +523,10 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
         }
        }
        try{
-        const incidents=fotMobIncidents(details);
+        // Keep FotMob's goals, corners and cards as a separate, source-labelled
+        // display chronology. They never become Zizobet settlement facts.
+        const incidents=fotMobIncidents(details).filter(item=>['goal','corner','card'].includes(item.kind));
+        const cardIncidents=incidents.filter(item=>item.kind==='card');
         const eventList=details?.content?.matchFacts?.events?.events;
         const shotList=details?.content?.shotmap?.shots;
         const completeKinds=[];
@@ -532,18 +537,20 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
             rows.filter(item=>item.team==='away').length===Number(away))
           completeKinds.push(kind);
         };
-        // A kind is marked complete only when its timed events reconcile with
-        // independent team totals. This keeps corrections safe without erasing
-        // valid corners/cards merely because another category was returned.
-        reconcileKind('goal',parsed.homeScore,parsed.awayScore,Array.isArray(eventList));
-        reconcileKind('corner',parsed.cornersHome,parsed.cornersAway,Array.isArray(eventList));
+        const sameFinalScore=final&&parsed.finished&&result&&
+         Number(parsed.homeScore)===Number(result.home_score)&&
+         Number(parsed.awayScore)===Number(result.away_score);
+        // Goals are only certified for the display archive after an exact FT
+        // score/fixture match. Cards may be certified against their own totals.
+        if(sameFinalScore)reconcileKind('goal',parsed.homeScore,parsed.awayScore,Array.isArray(eventList));
         reconcileKind('card',parsed.cardsHome,parsed.cardsAway,Array.isArray(eventList));
         reconcileKind('foul',parsed.statistics?.fouls?.home,parsed.statistics?.fouls?.away,Array.isArray(eventList));
         reconcileKind('shot',parsed.statistics?.shots?.home,parsed.statistics?.shots?.away,Array.isArray(shotList));
         await storeSupplementalIncidents(Number(id),'fotmob',fm.match.id,incidents,
          {execute:runQuery,payload:details,completeKinds});
         entry.fotmobTimelineChecked=true;
-        await enrichPrimaryActors(Number(id),'fotmob',primaryActors,incidents,{execute:runQuery});
+        // Never attach FotMob's goal/corner list to canonical Zizobet financial facts.
+        await enrichPrimaryActors(Number(id),'fotmob',primaryActors,cardIncidents,{execute:runQuery});
         await refreshActors();
        }catch(error){
         console.warn('[supplemental incident archive]',String(error?.message??error));
