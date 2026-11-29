@@ -36,7 +36,7 @@ const aetFixture={
  home:{score:1},away:{score:1}
 };
 const aetDetails={
- header:{status:{finished:true,reason:{short:'AET'},scoreStr:'1 - 1'}},
+ header:{status:{finished:true,scoreStr:'1 - 1'}},
  content:{matchFacts:{events:{events:[
   {type:'Corner',eventId:'aet-corner-105',isHome:true,time:'105'},
   {eventType:'Yellow Card',eventId:'aet-card-120',isHome:false,time:'120',period:'Second Half',player:{id:45,name:'AET Booked'}}
