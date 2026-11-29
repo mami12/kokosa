@@ -29,11 +29,10 @@ export function gradeBookingBet(line,result){
  // Require the archived aggregate card columns to reconcile to the colour facts.
  if(number(result.cards_home)!==yellow.home||number(result.cards_away)!==yellow.away)return null;
  const homeName=clean(result.home_team),awayName=clean(result.away_team);
- const picks=[line.outcome_key,line.outcome_name].map(value=>clean(value));
- const selected=picks.find(value=>value!=='')??'';
- const side=['1','home','home team'].includes(selected)||!!homeName&&selected===homeName
-  ?'home':['2','away','away team'].includes(selected)||!!awayName&&selected===awayName
-   ?'away':['x','draw','tie'].includes(selected)?'draw':null;
+ const picks=[line.outcome_key,line.outcome_name].map(value=>clean(value)).filter(Boolean);
+ const side=picks.some(value=>['1','home','home team'].includes(value)||!!homeName&&value===homeName)
+  ?'home':picks.some(value=>['2','away','away team'].includes(value)||!!awayName&&value===awayName)
+   ?'away':picks.some(value=>['x','draw','tie'].includes(value))?'draw':null;
  if(!side)return null;
  const winner=yellow.home>yellow.away?'home':yellow.away>yellow.home?'away':'draw';
  return side===winner?'WON':'LOST';
