@@ -111,7 +111,7 @@ const FOTMOB_LIVETICKER_TTL_MS=30*1000;
  */
 export async function fetchFotMobLiveticker(matchId,details,{force=false}={}){
  const id=String(matchId??'').trim();
- if(!/^\\d+$/.test(id)||!details||typeof details!=='object')return null;
+ if(!/^\d+$/.test(id)||!details||typeof details!=='object')return null;
  const cached=fotmobLivetickerCache.get(id);
  if(blocked())return cached?.data??null;
  if(!force&&cached&&Date.now()-cached.at<FOTMOB_LIVETICKER_TTL_MS)return cached.data;
