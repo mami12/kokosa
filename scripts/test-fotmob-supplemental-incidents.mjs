@@ -39,6 +39,9 @@ assert.equal(ltcIncidents.length,3,'FotMob LTC contributes timed corner commenta
 assert.deepEqual(ltcIncidents.map(row=>[row.team,row.minute,row.addedMinute]),[
  ['home',27,null],['away',35,null],['home',45,2]
 ]);
+assert.ok(ltcIncidents.every(row=>row.type==='corner'&&row.id===row.providerEventId),
+ 'LTC corners expose the validated event type and stable event ID expected by settlement');
+assert.equal(ltcIncidents[2].injury,2,'Added-time offset is retained in the historical validation contract');
 assert.equal(ltcIncidents[0].seconds,null,
  'Rounded commentary minute labels do not receive fabricated second precision');
 assert.equal(ltcIncidents[2].seconds,2820,
