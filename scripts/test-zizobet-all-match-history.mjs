@@ -372,6 +372,8 @@ try{
   assert.equal(saved[0].detail.minuteLabel,'90+4');
   assert.equal(saved[0].detail.playerName,'Niccolo Pisilli');
   assert.equal(saved[0].detail.cardColor,'yellow');
+  const repeated=await archive(matchId,[pisilli]);
+  assert.equal(repeated.reason,'UNCHANGED','Unchanged socket timelines do not cause repeated database transactions');
   const goal={id:'late-goal-95',matchId:String(matchId),type:'goal',
    minute:95,minuteLabel:'90+5',sequence:13,team:'away',text:'Goal',player:'Away Scorer'};
   observedAt+=1000;
