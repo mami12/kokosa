@@ -637,24 +637,27 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      if(backup&&Number(backup.homeScore)===Number(result.home_score)&&
         Number(backup.awayScore)===Number(result.away_score)){
       for(const kind of stillMissingTimelineKinds){
-       if(kind==='goal'&&String(backup.source??'').toLowerCase()==='fotmob')continue;
+       // A provider may have a complete corner chronology but no usable card
+       // timeline (or vice versa). Keep each event kind on its own independently
+       // verified source instead of forcing all missing kinds through one API.
+       const kindBackup=backup.byKind?.[kind]??backup;
+       if(kind==='goal'&&String(kindBackup.source??'').toLowerCase()==='fotmob')continue;
        if(kind==='goal'){
         if(typeof persistGoalFacts!=='function')continue;
         try{
-         const saved=await persistGoalFacts(Number(id),{source:backup.source,final:true,complete:true,
-          goalsAvailable:backup.evidence?.goalsAvailable===true,homeScore:backup.homeScore,
-          awayScore:backup.awayScore,events:backup.evidence?.events??[]});
+         const saved=await persistGoalFacts(Number(id),{source:kindBackup.source,final:true,complete:true,
+          goalsAvailable:kindBackup.evidence?.goalsAvailable===true,homeScore:kindBackup.homeScore,
+          awayScore:kindBackup.awayScore,events:kindBackup.evidence?.events??[]});
          if(saved?.stored===true||saved?.reason==='ALREADY_VERIFIED')persistedHistoricalKinds.add('goal');
-        }catch(error){console.warn('[historical goal recovery]',id,backup.source,String(error?.message??error));}
+        }catch(error){console.warn('[historical goal recovery]',id,kindBackup.source,String(error?.message??error));}
         continue;
        }
-       const prefix=kind==='corner'?'corner':'card';
-       const events=kind==='corner'?backup.cornerEvents:backup.cardEvents;
-       const homeCount=kind==='corner'?backup.cornersHome:backup.cardsHome;
-       const awayCount=kind==='corner'?backup.cornersAway:backup.cardsAway;
-       const timelineAvailable=kind==='corner'?backup.cornerTimelineAvailable:backup.cardTimelineAvailable;
-       await persistTimedKind(backup.source,kind,homeCount,awayCount,events,timelineAvailable,
-        backup.homeScore,backup.awayScore,backup.timelineThroughMinute??backup.evidence?.timelineThroughMinute??91);
+       const events=kind==='corner'?kindBackup.cornerEvents:kindBackup.cardEvents;
+       const homeCount=kind==='corner'?kindBackup.cornersHome:kindBackup.cardsHome;
+       const awayCount=kind==='corner'?kindBackup.cornersAway:kindBackup.cardsAway;
+       const timelineAvailable=kind==='corner'?kindBackup.cornerTimelineAvailable:kindBackup.cardTimelineAvailable;
+       await persistTimedKind(kindBackup.source,kind,homeCount,awayCount,events,timelineAvailable,
+        kindBackup.homeScore,kindBackup.awayScore,kindBackup.timelineThroughMinute??kindBackup.evidence?.timelineThroughMinute??91);
       }
      }
     }catch(error){console.warn('[historical event recovery]',id,String(error?.message??error));}
