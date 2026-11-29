@@ -30,14 +30,31 @@ export function fotMobCornerTimelineMatches(events,expected={}){
   events.filter(event=>event.team==='away').length===away;
 }
 const mergeUnique=(first,second)=>{
- const output=[],ids=new Set(),times=new Set();
- for(const event of [...first,...second]){
-  if(!event||!validSide(event)||!Number.isSafeInteger(absoluteMinute(event))||
-     absoluteMinute(event)<0||absoluteMinute(event)>130)continue;
+ const valid=events=>(Array.isArray(events)?events:[]).filter(event=>
+  event&&validSide(event)&&Number.isSafeInteger(absoluteMinute(event))&&
+  absoluteMinute(event)>=0&&absoluteMinute(event)<=130);
+ const primary=valid(first),secondary=valid(second);
+ const output=[],ids=new Set(),primaryMultiplicity=new Map(),secondaryMultiplicity=new Map();
+ // Preserve multiple legitimate corners in the same minute inside either
+ // endpoint. Only remove cross-endpoint duplicates, using the maximum
+ // multiplicity of each team/minute slot rather than a Set.
+ for(const event of primary){
   const id=idKey(event),time=timeKey(event);
-  if(id&&ids.has(id)||times.has(time))continue;
+  if(id&&ids.has(id))continue;
   if(id)ids.add(id);
-  times.add(time);
+  primaryMultiplicity.set(time,(primaryMultiplicity.get(time)??0)+1);
+  output.push({...event,injury:addedOf(event)});
+ }
+ for(const event of secondary){
+  const id=idKey(event),time=timeKey(event);
+  if(id&&ids.has(id))continue;
+  const occurrence=(secondaryMultiplicity.get(time)??0)+1;
+  secondaryMultiplicity.set(time,occurrence);
+  if(occurrence<=(primaryMultiplicity.get(time)??0)){
+   if(id)ids.add(id);
+   continue;
+  }
+  if(id)ids.add(id);
   output.push({...event,injury:addedOf(event)});
  }
  return output.sort((a,b)=>absoluteMinute(a)-absoluteMinute(b)||
