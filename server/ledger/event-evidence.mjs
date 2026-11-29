@@ -6,6 +6,7 @@ import {classifyZizobetCardEvents} from '../zizobet/card-events.mjs';
 import {isRegularTimeEvent} from './event-contract.mjs';
 import {zizobetEventIdentities} from '../zizobet/event-identity.mjs';
 import {zizobetEventTime} from '../zizobet/event-time.mjs';
+import {zizobetStatisticsEventRows} from '../zizobet/statistics-events-source.mjs';
 export const needsEvents=m=>!!eventMarketRequirement(m)||/header|headed|own goal|scoring method|method of.*goal/i.test(m.market_name??m.name??'');
 /** One bounded snapshot per fixture, only while a matching ticket needs it.
  * Only Zizobet event evidence is eligible for financial settlement. */
@@ -90,7 +91,7 @@ export function normalizeEvents(data,source){
   if(/(?:\(\s*og\s*\)|\bown goal\b|\bautogol\b)/i.test(String(e.pl??'')))return true;
   return null;
  };
- const zizoRows=source==='zizobet'?(data.TimeLines??[]):[];
+ const zizoRows=source==='zizobet'?(zizobetStatisticsEventRows(data)??[]):[];
  const zizoIdentities=zizobetEventIdentities(zizoRows);
  const zizoCardEvents=source==='zizobet'?classifyZizobetCardEvents(zizoRows,data.Match??{}):null;
  if(source==='zizobet')events=zizoRows.map((e,index)=>{
@@ -126,7 +127,7 @@ export function normalizeEvents(data,source){
  // by this same provider at its own clock. Missing counters, invalid teams
  // or inconsistent totals mean NO coverage and must leave the bet pending.
  let coverage;
- if(source==='zizobet'&&Array.isArray(data.TimeLines)){
+ if(source==='zizobet'&&Array.isArray(zizobetStatisticsEventRows(data))){
   const game=data.Match??{},rawClock=String(game.MatchTimeExtended??'').trim();
   const full=rawClock.match(/^(\d{1,3}):(\d{2})$/);
   const minute=full?Number(full[1])+Number(full[2])/60:
