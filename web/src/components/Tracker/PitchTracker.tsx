@@ -4,6 +4,7 @@ import {useLiveFeed,useLivePatch} from '../../api/liveFeed';
 import {useLanguage} from '../../context/LanguageContext';
 import type {Match,MatchEvent} from '../../types';
 import {retainEventPlayerNames} from '../../utils/eventPlayers';
+import {verifiedSupplementalIncidents} from '../../utils/supplementalIncidentDisplay.mjs';
 
 interface Props{matchId:string;homeTeam:string;awayTeam:string;eventsOnly?:boolean;snapshot?:Match}
 type Pair={home:number;away:number};
@@ -46,9 +47,32 @@ export default function PitchTracker({matchId,homeTeam,awayTeam,eventsOnly=false
     }).sort((a,b)=>b.minute-a.minute||String(b.minuteLabel??'').localeCompare(String(a.minuteLabel??'')));
   };
   const mainEvents=unique(official);
-  const supplementary=unique((snapshot?.supplementalEvents??[])
-    .filter(event=>event.matchId===String(matchId)&&Number.isFinite(event.minute)));
-  if((eventsOnly||!rows.length)&&!mainEvents.length&&!supplementary.length)return null;
+  const scorePair=()=>{
+    const home=patch?.homeScore??snapshot?.homeScore;
+    const away=patch?.awayScore??snapshot?.awayScore;
+    if(home==null||away==null)return null;
+    return pair({home:Number(home),away:Number(away)})?{home:Number(home),away:Number(away)}:null;
+  };
+  const yellow=getStat('yellowCards'),red=getStat('redCards');
+  const coloredCards=pair(yellow)&&pair(red)
+    ?{home:yellow.home+red.home,away:yellow.away+red.away}:null;
+  const totalCards=getStat('cards')??coloredCards;
+  const checkedSupplemental=unique(verifiedSupplementalIncidents(
+    mainEvents,
+    (snapshot?.supplementalEvents??[]).filter(event=>
+      event.matchId===String(matchId)&&Number.isFinite(event.minute)),
+    {goal:scorePair(),corner:getStat('corners'),card:totalCards}
+  ));
+  // One chronological list: source-backed additions are marked with their
+  // provider, but never repeated beside the same primary incident.
+  const displayEvents=unique([...mainEvents,...checkedSupplemental]);
+  const eventClock=(event:MatchEvent)=>{
+    const label=String(event.minuteLabel??event.minute).replace(/[’'′]/g,'').trim();
+    const match=label.match(/^(\d{1,3})(?:\s*\+\s*(\d{1,2}))?$/);
+    return match?Number(match[1])+Number(match[2]??0):Number(event.minute);
+  };
+  displayEvents.sort((a,b)=>eventClock(a)-eventClock(b));
+  if((eventsOnly||!rows.length)&&!displayEvents.length)return null;
 
   const eventLabel=(event:MatchEvent)=>{
     const type=String(event.type??'').toLowerCase();
@@ -77,9 +101,9 @@ export default function PitchTracker({matchId,homeTeam,awayTeam,eventsOnly=false
     if(type==='shot')return <Target size={15} className="text-slate-300"/>;
     return <Activity size={15} className="text-slate-400"/>;
   };
-  const eventRows=(items:MatchEvent[],supplemental:boolean)=>items.map(event=>{
+  const eventRows=(items:MatchEvent[])=>items.map(event=>{
     const team=event.team==='home'?homeTeam:awayTeam;
-    return <article key={(supplemental?'extra:':'main:')+eventIdentity(event)}
+    return <article key={(event.source??'primary')+':'+eventIdentity(event)}
       className="grid grid-cols-[2.8rem_1.25rem_minmax(0,1fr)] items-start gap-2 border-b border-slate-700/50 px-3 py-2.5 last:border-b-0 sm:px-4">
       <time className="pt-0.5 text-right font-mono text-xs font-semibold tabular-nums text-slate-300">
         {event.minuteLabel??event.minute}′
@@ -91,7 +115,7 @@ export default function PitchTracker({matchId,homeTeam,awayTeam,eventsOnly=false
           {event.player?.trim()&&<span className="break-words text-xs font-medium text-white">{event.player.trim()}</span>}
         </div>
         <p className="mt-0.5 break-words text-[11px] text-slate-400">
-          {team}{supplemental&&event.source?' · '+event.source:''}
+          {team}{event.source?' · '+event.source:''}
         </p>
       </div>
     </article>;
@@ -119,20 +143,12 @@ export default function PitchTracker({matchId,homeTeam,awayTeam,eventsOnly=false
           </div>)}
         </div>
       </div>}
-      {mainEvents.length>0&&<div className="border-t border-slate-700/70">
+      {displayEvents.length>0&&<div className="border-t border-slate-700/70">
         <div className="bg-[#192332] px-3 py-2 text-xs font-semibold text-slate-300 sm:px-4">
           {english?'Match events':'Ngjarjet e ndeshjes'}
         </div>
-        <div className="zshop-tracker-events" role="region" tabIndex={0} aria-label={english?'Main match event history':'Historiku i ngjarjeve'}>
-          {eventRows(mainEvents,false)}
-        </div>
-      </div>}
-      {supplementary.length>0&&<div className="border-t border-slate-700/70">
-        <div className="bg-[#192332] px-3 py-2 text-xs font-semibold text-slate-300 sm:px-4">
-          {english?'Supplemental verified incidents':'Ngjarje të verifikuara nga API shtesë'}
-        </div>
-        <div className="zshop-tracker-events" role="region" tabIndex={0} aria-label={english?'Supplemental provider event history':'Historiku nga API-të shtesë'}>
-          {eventRows(supplementary,true)}
+        <div className="zshop-tracker-events" role="region" tabIndex={0} aria-label={english?'Match event history':'Historiku i ngjarjeve'}>
+          {eventRows(displayEvents)}
         </div>
       </div>}
     </>}

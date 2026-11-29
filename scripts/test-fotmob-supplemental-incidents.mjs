@@ -30,7 +30,7 @@ const ltc={
    text:'Corner, Home FC. Conceded by Away Defender.'},
   {id:'ltc-away-corner-2',type:'corner',time:{secs:2048,label:'35'},
    text:'Corner, Away FC. Conceded by Home Defender.'},
-  {id:'ltc-home-corner-added',type:'corner',time:{secs:2820,label:'45+2'},
+  {id:'ltc-home-corner-added',type:'corner',time:{secs:2820,label:'45+2'},elapsed:47,elapsedPlus:2,
    text:'Corner, Home FC. Conceded by Away Defender.'},
   {id:'ltc-free-kick',type:'free kick',time:{secs:2100,label:'36'},
    text:'Free kick, Away FC.'}
@@ -39,8 +39,10 @@ const ltc={
 const ltcIncidents=fotMobLivetickerIncidents(ltc,details);
 assert.equal(ltcIncidents.length,3,'FotMob LTC contributes timed corner commentary rows');
 assert.deepEqual(ltcIncidents.map(row=>[row.team,row.minute,row.addedMinute]),[
- ['home',27,null],['away',35,null],['home',45,2]
+ ['home',27,0],['away',35,0],['home',45,2]
 ]);
+assert.equal(ltcIncidents[2].minute,45,
+ 'The elapsed clock 47 must remain 45+2 instead of being displayed as 47+2');
 assert.ok(ltcIncidents.every(row=>row.type==='corner'&&row.id===row.providerEventId),
  'LTC corners expose the validated event type and stable event ID expected by settlement');
 assert.equal(ltcIncidents[2].injury,2,'Added-time offset is retained in the historical validation contract');
@@ -89,10 +91,10 @@ const realLtcIncidents=fotMobLivetickerIncidents(realLtcShape,{
  general:{homeTeam:{name:'Everton',shortName:'EVE'},awayTeam:{name:'Liverpool',shortName:'LIV'}},
  header:{teams:[{name:'Everton',shortName:'EVE'},{name:'Liverpool',shortName:'LIV'}]}
 });
-assert.equal(realLtcIncidents.length,7,
- 'Real FotMob comment/highlight rows are parsed, including two corners described in one commentary row');
+assert.equal(realLtcIncidents.length,6,
+ 'Each FotMob commentary row contributes at most one corner, regardless of repeated word mentions');
 assert.deepEqual(realLtcIncidents.map(row=>[row.team,row.minute]),[
- ['home',72],['home',3],['away',48],['away',40],['home',52],['away',38],['away',38]
+ ['home',72],['home',3],['away',48],['away',40],['home',52],['away',38]
 ]);
 assert.ok(realLtcIncidents.every(row=>row.type==='corner'&&row.id===row.providerEventId),
  'Real LTC commentary events retain stable IDs and the historical corner contract type');

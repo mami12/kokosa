@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {verifiedSupplementalIncidents} from '../web/src/utils/supplementalIncidentDisplay.mjs';
+
+const event=(id,type,team,minute,source)=>({
+ id,matchId:'123',type,team,minute,minuteLabel:String(minute),source,text:type
+});
+
+// Fulham-Bournemouth example: primary feed and TV scoreboard show two away
+// corners. FotMob repeats both and invents two more from commentary wording.
+const primaryCorners=[
+ event('z-9','corner','away',9),
+ event('z-59','corner','away',59),
+];
+const fotmobCorners=[
+ event('fm-9','corner','away',9,'fotmob'),
+ event('fm-35','corner','away',35,'fotmob'),
+ event('fm-55','corner','away',55,'fotmob'),
+ event('fm-59','corner','away',59,'fotmob'),
+];
+assert.deepEqual(verifiedSupplementalIncidents(primaryCorners,fotmobCorners,{
+ corner:{home:0,away:2}
+}),[],'FotMob corners are hidden when duplicates/extras cannot reconcile with primary counters');
+
+// FotMob may fill events missing from the primary timeline, but only when
+// the exact per-team count agrees with Zizobet score/stat counters.
+const primaryCards=[event('z-card','yellow_card','away',52)];
+const fotmobMissing=[
+ {...event('fm-goal','goal','home',28,'fotmob'),player:'Home scorer'},
+ event('fm-corner','corner','away',9,'fotmob'),
+ event('fm-card','yellow_card','home',38,'fotmob'),
+];
+const admitted=verifiedSupplementalIncidents(primaryCards,fotmobMissing,{
+ goal:{home:1,away:0},
+ corner:{home:0,away:1},
+ card:{home:1,away:1},
+});
+assert.deepEqual(admitted.map(item=>item.id),['fm-goal','fm-corner','fm-card']);
+
+// A duplicated source row cannot show a second copy of the same official goal.
+assert.deepEqual(verifiedSupplementalIncidents(
+ [event('z-goal','goal','home',28)],
+ [event('fm-goal-copy','goal','home',28,'fotmob')],
+ {goal:{home:1,away:0}}
+),[]);
+
+// No independent count means the partial FotMob stream is not displayed.
+assert.deepEqual(verifiedSupplementalIncidents([],[
+ event('fm-corner','corner','away',35,'fotmob')
+],{}),[]);
+
+// Stoppage time is part of the identity slot, so a separate 45+2 incident is
+// not accidentally collapsed into an event at 45'.
+const addedPrimary={...event('z-added','corner','home',45),'minuteLabel':'45+1'};
+const addedSupplement={...event('fm-added','corner','home',45,'fotmob'),minuteLabel:'45+2'};
+assert.deepEqual(verifiedSupplementalIncidents([addedPrimary],[addedSupplement],{
+ corner:{home:2,away:0}
+}),[addedSupplement]);
+
+const tracker=readFileSync(new URL('../web/src/components/Tracker/PitchTracker.tsx',import.meta.url),'utf8');
+assert.match(tracker,/verifiedSupplementalIncidents/,
+ 'The match timeline must reconcile secondary events before display');
+assert.doesNotMatch(tracker,/Supplemental verified incidents|Ngjarje të verifikuara nga API shtesë/,
+ 'Secondary providers must not be presented as a separate verified timeline');
+assert.ok(tracker.includes("{team}{event.source?' · '+event.source:''}"),
+ 'Secondary event rows must retain a visible provider label');
+
+console.log('PASS supplemental display: duplicate FotMob corners removed; only counter-reconciled events are merged');
