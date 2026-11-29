@@ -138,46 +138,40 @@ export function fotMobLivetickerIncidents(payload,details){
  const awayTeam=details?.general?.awayTeam??knownTeams?.[1]??{};
  const normalize=value=>String(value??'').normalize('NFD')
   .replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
- const matchesTeam=(name,team)=>[team?.name,team?.shortName].some(label=>
-  label&&((normalize(name)&&normalize(name)===normalize(label))||teamsMatch(name,label)));
- const escapeRegex=value=>String(value).replace(/[.*+?^$|(){}[\]\\]/g,'\\__KEEP_ESCAPE_REGEX__');
- const teamSideInText=(text,team)=>{
-  for(const label of [team?.name,team?.shortName]){
-   const value=String(label??'').trim();
-   if(value.length<3)continue;
-   const pattern=new RegExp('(?:^|[^a-z0-9])'+escapeRegex(value)+'(?:$|[^a-z0-9])','i');
-   if(pattern.test(text))return true;
-  }
-  return false;
- };
+ const labelsFor=team=>[team?.name,team?.shortName]
+  .map(normalize).filter(label=>label.length>=3);
+ const homeLabels=labelsFor(homeTeam),awayLabels=labelsFor(awayTeam);
  const sideOfText=text=>{
-  const homeMentioned=teamSideInText(text,homeTeam);
-  const awayMentioned=teamSideInText(text,awayTeam);
-  for(const [team,side] of [[homeTeam,'home'],[awayTeam,'away']]){
-   const labels=[team?.name,team?.shortName].filter(value=>String(value??'').trim().length>=3);
+  const compact=normalize(text);
+  for(const [labels,side] of [[homeLabels,'home'],[awayLabels,'away']]){
    for(const label of labels){
-    const escaped=escapeRegex(label);
-    if(new RegExp('(?:^|[^a-z0-9])'+escaped+'(?:\\s+\\w+){0,3}\\s+(?:win|wins|won|earn|earns|earned|get|gets|have|has|are awarded|were awarded|force|forces|draw|draws)[^.?!]{0,55}\\bcorner\\b','i').test(text))
+    const at=compact.indexOf(label);
+    if(at<0)continue;
+    const tail=compact.slice(at+label.length,at+label.length+80);
+    if(/^(?:win|wins|won|earn|earns|earned|get|gets|have|has|areawarded|wereawarded|force|forces|draw|draws)/.test(tail)&&tail.includes('corner'))
      return side;
-    if(new RegExp('\\bcorner\\b[^.?!]{0,32}\\b(?:for|to)\\s+'+escaped+'\\b','i').test(text))
+    if(/^(?:another|a|the)?corner/.test(tail)||tail.startsWith('anothercorner'))
      return side;
-    if(new RegExp('\\b'+escaped+'\\b[^.?!]{0,28}\\b(?:another|a|the)\\s+corner\\b','i').test(text))
-     return side;
-    if(new RegExp('\\b'+escaped+'\\b[^.?!]{0,28}\\b(?:touch|deflection|deflects|turns|puts|heads|clears|blocks)\\b[^.?!]{0,50}\\b(?:behind|out)\\b[^.?!]{0,25}\\bcorner\\b','i').test(text))
+    if(/^(?:touch|deflection|deflects|turns|puts|heads|clears|blocks)/.test(tail)&&
+       tail.includes('behind')&&tail.includes('corner'))
+     return side==='home'?'away':'home';
+    if(tail.startsWith('concededby')&&tail.includes('corner'))
      return side==='home'?'away':'home';
    }
   }
-  if(/\b(?:the\s+)?hosts?\b[^.?!]{0,38}\b(?:have|has|win|wins|earn|earned|get|another)\b[^.?!]{0,28}\bcorner\b/i.test(text))
+  if(/hosts?(?:have|has|win|wins|earn|earned|get|another)[a-z0-9]*corner/.test(compact))
    return 'home';
-  if(/\b(?:the\s+)?visitors?\b[^.?!]{0,38}\b(?:have|has|win|wins|earn|earned|get|another)\b[^.?!]{0,28}\bcorner\b/i.test(text))
+  if(/visitors?(?:have|has|win|wins|earn|earned|get|another)[a-z0-9]*corner/.test(compact))
    return 'away';
-  if(/\b(?:the\s+)?visitors?\b[^.?!]{0,45}\b(?:deal with|defend|clear|head clear|punch out)\b[^.?!]{0,35}\bcorner\b/i.test(text))
+  if(/visitors?(?:dealwith|defend|clear|headclear|punchout)[a-z0-9]*corner/.test(compact))
    return 'home';
-  if(/\b(?:the\s+)?hosts?\b[^.?!]{0,45}\b(?:deal with|defend|clear|head clear|punch out)\b[^.?!]{0,35}\bcorner\b/i.test(text))
+  if(/hosts?(?:dealwith|defend|clear|headclear|punchout)[a-z0-9]*corner/.test(compact))
    return 'away';
-  const behind=/\b(?:touch|deflection|deflects|takes it|turns it|puts it|heads it|clears it|blocks it)\b[^.?!]{0,45}\b(?:behind|out)\b[^.?!]{0,25}\bcorner\b/i.test(text);
-  if(behind&&homeMentioned&&!awayMentioned)return 'away';
-  if(behind&&awayMentioned&&!homeMentioned)return 'home';
+  if(/corners?(?:for|to)([a-z0-9]+)/.test(compact)){
+   const match=compact.match(/corners?(?:for|to)([a-z0-9]+)/);
+   if(match&&homeLabels.includes(match[1]))return 'home';
+   if(match&&awayLabels.includes(match[1]))return 'away';
+  }
   return null;
  };
  const occurrences=new Map(),result=[];
