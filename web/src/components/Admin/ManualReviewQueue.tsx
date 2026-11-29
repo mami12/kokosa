@@ -432,7 +432,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState(0);
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
-  const [allTickets, setAllPendingTickets] = useState<any[]>([]);
+  const [allTickets, setAllTickets] = useState<any[]>([]);
   const [allTicketsError, setAllTicketsError] = useState('');
   const [expandedMatchId, setExpandedMatchId] = useState<string | null>(null);
 
@@ -449,7 +449,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
         if (rows.length < pageSize) break;
         offset += rows.length;
       }
-      setAllPendingTickets(allRows);
+      setAllTickets(allRows);
       setAllTicketsError('');
     } catch (e: any) {
       setAllTicketsError(e.response?.data?.message ?? 'Biletat nuk u ngarkuan.');
