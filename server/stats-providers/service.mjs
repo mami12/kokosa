@@ -11,6 +11,7 @@ import {canonical,uniqueFixture,teamsMatch,goalCapabilities,normalizeBsd,normali
 import {findFotMobFixture,fetchFotMobDetails,fetchFotMobLiveticker,parseFotMobPayload,candidateDateStrings,fotMobTransportStatus} from './match-recovery.mjs';
 import {apiFootballTimedIncidents,bsdTimedIncidents,sportApiTimedIncidents,goalApiTimedIncidents} from './historical-incidents.mjs';
 import {supplementalRefreshMs,fixtureLive,prematchSoon,sportingFingerprint} from './realtime-policy.mjs';
+import {historicalCardCounters} from './historical-card-counters.mjs';
 const query=async(...a)=>(await import('../db.mjs')).query(...a);
 const specs={bsd:{base:'https://sports.bzzoiro.com/api/v2',env:'BSD_API_KEY',header:'Authorization',prefix:'Token ',day:1000,month:14000},worldcup26:{base:'https://worldcup26.ir',day:500,month:10000},sportapi:{base:'https://sportapi.ai/api',env:'SPORTAPI_API_KEY',header:'X-Api-Key',day:2000,month:14000},goalapi:{base:'https://api.goal-api.com/v1',env:'GOALAPI_API_KEY',header:'Authorization',prefix:'Bearer ',day:1000,month:31000},apifootball:{base:'https://v3.football.api-sports.io',env:'APIFOOTBALL_API_KEY',header:'x-apisports-key',day:100,month:3100}};
 const refreshMs=10*60*1000;
@@ -523,10 +524,16 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
        for(const kind of finalTimelineNeeds.filter(kind=>kind==='corner'||kind==='card')){
          const events=kind==='corner'?fotmobCornerEvents:parsed.cardEvents;
          const timelineAvailable=kind==='corner'?fotmobCornerTimelineAvailable:parsed.cardTimelineAvailable;
-         // Never infer a provider's final total from the same event list we are
-         // trying to validate. FotMob must supply explicit FT team counters too.
-         const homeCount=kind==='corner'?parsed.cornersHome:parsed.cardsHome;
-         const awayCount=kind==='corner'?parsed.cornersAway:parsed.cardsAway;
+         // Never infer a provider's final total from the event list being
+         // validated. For cards, use FotMob's own complete pair when present;
+         // otherwise the archived Zizobet FT pair independently validates it.
+         // persistHistoricalTimedEvents rejects any disagreement with Zizobet.
+         const cardCounts=kind==='card'?historicalCardCounters({
+          providerHome:parsed.cardsHome,providerAway:parsed.cardsAway,
+          primaryHome:primaryArchive.cards.home,primaryAway:primaryArchive.cards.away
+         }):null;
+         const homeCount=kind==='corner'?parsed.cornersHome:(cardCounts?.home??parsed.cardsHome);
+         const awayCount=kind==='corner'?parsed.cornersAway:(cardCounts?.away??parsed.cardsAway);
          if(homeCount==null||awayCount==null)continue;
          await persistTimedKind('fotmob',kind,homeCount,awayCount,events,timelineAvailable,
           parsed.homeScore,parsed.awayScore,kind==='corner'?fotmobThroughMinute:(parsed.timelineThroughMinute??91));
