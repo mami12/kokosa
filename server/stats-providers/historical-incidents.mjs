@@ -1,3 +1,4 @@
+import {teamsMatch} from './adapters.mjs';
 /** Provider-specific event projection. Never infer a corner/card minute from
  * a final team total or an unrelated soccer scoreboard.
  *
@@ -68,22 +69,42 @@ const make=(event,index,type,team,minute,injury,color=null,detail='')=>({
  phase:event?.phase??event?.scoreInfoTime??event?.period??null
 });
 
-export function fotMobTimedIncidents(rawEvents){
+export function fotMobTimedIncidents(rawEvents,details=null){
  if(!Array.isArray(rawEvents))return {cornerEvents:[],cardEvents:[],cornerTimelineAvailable:false,cardTimelineAvailable:false};
- // The current FotMob feed used by this application exposes cards, but does
- // not provide a dependable corner-event list. Never certify an empty list
- // as "zero corners"; Zizobet/other configured sources own corner chronology.
- const cards=map(rawEvents,(e,index)=>{
-  const label=String(e?.type??'').toLowerCase().replace(/[\s_-]+/g,'');
-  const detail=e.card??e.cardType??e.detail??'';
-  const type=['card','yellowcard','redcard','booking'].includes(label)?'card':null;
-  if(!type)return null;
-  const team=e.isHome===true?'home':e.isHome===false?'away':null;
-  const minute=minuteOf(e.time),injury=addedOf(e.time);
-  const color=label==='yellowcard'?'yellow':label==='redcard'?'red':colorOf(detail);
-  return make(e,index,type,team,minute,injury,color,detail||label);
+ const home=details?.general?.homeTeam??details?.header?.teams?.[0]??{};
+ const away=details?.general?.awayTeam??details?.header?.teams?.[1]??{};
+ const sideOf=e=>{
+  if(e?.isHome===true||e?.isHomeTeam===true||e?.is_home===true||e?.team?.isHome===true)return 'home';
+  if(e?.isHome===false||e?.isHomeTeam===false||e?.is_home===false||e?.team?.isHome===false)return 'away';
+  const side=String(e?.side??e?.teamSide??e?.team_side??'').toLowerCase();
+  if(['home','home team','h','1'].includes(side))return 'home';
+  if(['away','away team','a','2'].includes(side))return 'away';
+  const id=e?.teamId??e?.team_id??e?.team?.id;
+  if(id!=null&&home?.id!=null&&String(id)===String(home.id))return 'home';
+  if(id!=null&&away?.id!=null&&String(id)===String(away.id))return 'away';
+  const name=e?.teamName??e?.team_name??e?.team?.name??(typeof e?.team==='string'?e.team:null);
+  if(name&&[home?.name,home?.shortName].some(label=>label&&teamsMatch(name,label)))return 'home';
+  if(name&&[away?.name,away?.shortName].some(label=>label&&teamsMatch(name,label)))return 'away';
+  return null;
+ };
+ return map(rawEvents,(e,index)=>{
+  const rawLabel=String(e?.type??e?.eventType??e?.event_type??'')
+   .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().replace(/[\\s_-]+/g,' ').trim();
+  const compact=rawLabel.replace(/\\s+/g,'');
+  const detail=e?.card??e?.cardType??e?.card_type??e?.detail??e?.description??'';
+  const type=/^(?:corner|corner kick|corner awarded)$/.test(rawLabel)?'corner':
+   /^(?:card|yellow card|red card|booking|caution|sending off|dismissal|yellowcard|redcard)$/.test(compact)?'card':null;
+  if(!type||e?.cancelled===true||e?.canceled===true||e?.disabled===true||
+     e?.isDisallowed===true||e?.isPenaltyShootoutEvent===true)return null;
+  const time=e?.time&&typeof e.time==='object'
+   ?e.time.display??e.time.label??e.time.elapsed!=null
+     ?String(e.time.elapsed)+(Number(e.time.extra??0)>0?'+'+Number(e.time.extra):'')
+     :e.time.minute??e.time.min??e.minute
+   :e?.time??e?.timeStr??e?.minute??e?.clock;
+  const minute=minuteOf(time),injury=addedOf(time);
+  const color=compact==='yellowcard'?'yellow':compact==='redcard'?'red':colorOf(detail||rawLabel);
+  return make(e,index,type,sideOf(e),minute,injury,color,detail||rawLabel);
  },{emptyListsAreComplete:true});
- return {...cards,cornerEvents:[],cornerTimelineAvailable:false};
 }
 
 /** API-Football fixture event rows; corners are not assumed to be supplied. */
