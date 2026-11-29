@@ -51,8 +51,8 @@ const minutes=value=>{
    (value.elapsed!=null?String(value.elapsed)+(value.extra!=null&&Number(value.extra)>0?'+'+value.extra:''):
     value.minute??value.min)
   :value;
- const match=String(raw??'').replace(/[\\u200e\\u200f\\u202a-\\u202e]/g,'').trim()
-  .match(/^(\\d{1,3})(?:\\s*\\+\\s*(\\d{1,2}))?(?:['’])?$/);
+ const match=String(raw??'').replace(/[\u200e\u200f\u202a-\u202e]/g,'').trim()
+  .match(/^(\d{1,3})(?:\s*\\+\s*(\d{1,2}))?(?:['’])?$/);
  if(!match)return {minute:null,addedMinute:null};
  const minute=Number(match[1]),addedMinute=Number(match[2]??0);
  return minute<=130&&addedMinute<=30?{minute,addedMinute}:{minute:null,addedMinute:null};
@@ -184,11 +184,11 @@ export function fotMobLivetickerIncidents(payload,details){
      event.disabled===true||event.isDisallowed===true||event.isPenaltyShootoutEvent===true)continue;
   const label=String(event.type??event.eventType??event.event_type??'').trim()
    .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()
-   .replace(/[_-]+/g,' ').replace(/\\s+/g,' ');
+   .replace(/[_-]+/g,' ').replace(/\s+/g,' ');
   const description=String(event.text??event.comment??event.description??event.message??'')
-   .replace(/[\\u200e\\u200f\\u202a-\\u202e]/g,'').replace(/\\s+/g,' ').trim();
+   .replace(/[\u200e\u200f\u202a-\u202e]/g,'').replace(/\s+/g,' ').trim();
   const explicitCorner=/^(?:corner|corner kick|corner awarded)$/.test(label);
-  const commentaryCorner=['comment','highlight'].includes(label)&&/\\bcorner(?:s)?\\b/i.test(description);
+  const commentaryCorner=['comment','highlight'].includes(label)&&/\bcorner(?:s)?\b/i.test(description);
   if(!explicitCorner&&!commentaryCorner)continue;
   const team=sideOfText(description)??(
    ['home','away'].includes(String(event.teamEvent??'').toLowerCase())
@@ -198,7 +198,7 @@ export function fotMobLivetickerIncidents(payload,details){
   const parsedMain=minutes(rawMain);
   const elapsed=count(event.elapsed);
   const rawAdded=event.time?.added??event.addedTime??event.added_time;
-  const timeAdded=count(String(rawAdded??'').replace(/^\\s*\\+/,'')); 
+  const timeAdded=count(String(rawAdded??'').replace(/^\s*\\+/,'')); 
   const elapsedPlus=count(event.elapsedPlus);
   const declaredAdded=timeAdded!==null&&timeAdded>0?timeAdded:
    (parsedMain.addedMinute>0?parsedMain.addedMinute:
