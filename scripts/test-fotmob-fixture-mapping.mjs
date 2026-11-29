@@ -146,7 +146,11 @@ if(process.env.FOTMOB_LIVE_VERIFY==='true'){
   kickoff:kickoffIso,score:real.homeScore+'-'+real.awayScore,
   goalEvents:displayGoalEvents.length,matchDetailsCornerEvents:real.cornerEvents.length,
   ltcTimelineAvailable:ltcAvailable,ltcEventRows:liveticker?.events?.length??0,
-  ltcCornerEvents:ltcCornerEvents.length,ltcCornerCountsMatch,cardEvents:real.cardEvents.length,
+  ltcCornerEvents:ltcCornerEvents.length,ltcCornerCountsMatch,
+  fotmobCornerCounters:{home:real.cornersHome,away:real.cornersAway},
+  ltcCornerCounts:{home:ltcCornerEvents.filter(event=>event.team==='home').length,
+   away:ltcCornerEvents.filter(event=>event.team==='away').length},
+  cardEvents:real.cardEvents.length,
   statistics:statisticCoverage,detailRequests
  }));
  const transport=fotMobTransportStatus();
