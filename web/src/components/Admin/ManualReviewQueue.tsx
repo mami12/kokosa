@@ -381,7 +381,7 @@ function CurrentMatchEvidenceCard({ item }: { item: ReviewItem }) {
           </div>
           {current.coverageDiscrepancies!.map(entry => (
             <div key={entry.kind} className="text-[11px] text-amber-100">
-              **{entry.label}:** Statistika live {pairText(entry.live)} · Kronologjia {pairText(entry.timeline)}
+              <strong>{entry.label}:</strong> Statistika live {pairText(entry.live)} · Kronologjia {pairText(entry.timeline)}
               <span className="text-amber-200/80">
                 {' '}· {entry.confirmed ? 'Kronologji e konfirmuar' : 'Kronologji ende e pakonfirmuar'}
                 {entry.complete ? '' : ' dhe pjesore'}
