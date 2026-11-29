@@ -140,7 +140,7 @@ if(sql.includes('from app_zizobet_match_incident z')){
  if(sql.includes('from app_match_event_coverage c')){
   return {rows:[
    {match_id:123,coverage_kind:'goal',through_minute:90,complete:true,
-    confirmed_at:new Date(now).toISOString(),count_home:2,count_away:1,
+    confirmed_at:new Date(now).toISOString(),count_home:3,count_away:0,
     card_colors_verified:false,provider_event_id:'goal-24',event_kind:'goal',
     team:'home',minute:24,seconds:1450,player_name:'Test Scorer',card_color:null,
     own_goal:false,phase:'2'},
@@ -225,7 +225,7 @@ assert.equal(queue.items[0].eventTimeline[6].minuteLabel,'90+4');
 assert.equal(queue.items[0].eventTimeline[6].verified,false,
  'The 90+4 native incident is visible but remains explicitly unconfirmed');
 assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='card').cardColorsVerified,true);
-assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='goal').countHome,2);
+assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='goal').countHome,3);
 assert.equal(queue.items[0].eventTimelineSource,'MULTI_PROVIDER');
 assert.ok(queue.items[0].eventTimeline.some(event=>event.provider==='fotmob'&&event.kind==='goal'&&event.verified===false),
  'FotMob goals are visible as advisory rows, not financial facts');
