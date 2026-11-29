@@ -240,7 +240,7 @@ assert.ok(adminQueueUi.includes("REVERTED: 'Rikthyer'"), 'reverted status has a 
 
 const logicalTicketsSource=readFileSync(new URL('../server/ledger/bets.mjs',import.meta.url),'utf8');
 assert.ok(logicalTicketsSource.includes('offset = 0'), 'logical-ticket pagination is backwards-compatible by default');
-assert.ok(logicalTicketsSource.includes('limit ${limitIndex} offset ${offsetIndex}'),
+assert.ok(logicalTicketsSource.includes('limit $${limitIndex} offset $${offsetIndex}'),
  'the logical-ticket query applies both page size and page offset');
 const adminRoutesSource=readFileSync(new URL('../server/ledger/admin.mjs',import.meta.url),'utf8');
 assert.ok(adminRoutesSource.includes('const offset = Math.max(0,Math.trunc(Number(req.query.offset)||0));'),
