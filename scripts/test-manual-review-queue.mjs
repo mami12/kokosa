@@ -204,7 +204,7 @@ assert.deepEqual(writes,[{id:lineId,status:'VOID'}]);
 assert.match(SETTLEMENT_REVIEW_SQL,/PENDING','WON','LOST','VOID/);
 await assert.rejects(()=>manualSettlement({lineId:otherId,status:'NOT_VALID',reason:'x',source:'x'},admin,{database}),e=>e.status===400);
 
-// Reuse adminQueueUi from the all-status ticket assertions above.
+const adminQueueUi=readFileSync(new URL('../web/src/components/Admin/ManualReviewQueue.tsx',import.meta.url),'utf8');
 assert.ok(adminQueueUi.includes('setAllTickets(allRows)'), 'the admin match groups load every ticket status');
 assert.ok(adminQueueUi.includes('limit: pageSize, offset'), 'the admin ticket list requests every page');
 assert.ok(!adminQueueUi.includes("rows.filter((ticket: any) => ticket.status === 'PENDING')"),
@@ -219,12 +219,10 @@ const logicalTicketsSource=readFileSync(new URL('../server/ledger/bets.mjs',impo
 assert.ok(logicalTicketsSource.includes('offset = 0'), 'logical-ticket pagination is backwards-compatible by default');
 assert.ok(logicalTicketsSource.includes('limit ${limitIndex} offset ${offsetIndex}'),
  'the logical-ticket query applies both page size and page offset');
-// Reuse adminRoutesSource from the pagination assertions above.
+const adminRoutesSource=readFileSync(new URL('../server/ledger/admin.mjs',import.meta.url),'utf8');
 assert.ok(adminRoutesSource.includes('const offset = Math.max(0,Math.trunc(Number(req.query.offset)||0));'),
  'the admin tickets endpoint accepts a non-negative page offset');
 
-
-const adminQueueUi=readFileSync(new URL('../web/src/components/Admin/ManualReviewQueue.tsx',import.meta.url),'utf8');
 assert.ok(adminQueueUi.includes('Konfirmimi i ngjarjeve për këtë ndeshje'),
  'all-status ticket groups keep the match event verification audit visible');
 assert.ok(adminQueueUi.includes("provider === 'fotmob' ? 'FotMob'"),
@@ -234,7 +232,6 @@ assert.ok(adminQueueUi.includes("'Konfirmuar nga ' + providerNames.join(' + ')")
 assert.ok(adminQueueUi.includes("{ kind: 'corner', label: 'Kornera' }") &&
  adminQueueUi.includes("{ kind: 'card', label: 'Kartona' }"),
  'the grouped audit verifies corners and cards as separate categories');
-const adminRoutesSource=readFileSync(new URL('../server/ledger/admin.mjs',import.meta.url),'utf8');
 assert.ok(adminRoutesSource.includes('line.eventCoverage=byMatch.get(String(line.matchId))??[]'),
  'the all-ticket endpoint attaches event coverage to settled as well as pending tickets');
 
