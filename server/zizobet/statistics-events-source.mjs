@@ -16,17 +16,20 @@ export function zizobetStatisticsEventRows(data){
   data
  ];
  const keys=['Events','events','Incidents','incidents','TimeLines','Timelines','timeline'];
- for(const root of roots){
+ for(const root of roots.slice(0,-1)){
   if(Array.isArray(root))return root;
   if(!root||typeof root!=='object')continue;
   for(const key of keys)if(Array.isArray(root[key]))return root[key];
   for(const nested of [root.Data,root.data,root.Match,root.match,root.EventList,root.eventList]){
    if(Array.isArray(nested))return nested;
    if(nested&&typeof nested==='object')
-    for(const key of keys)if(Array.isArray(nested[key]))return nested[key];
+    for(const key of [...keys,'MatchEvents','matchEvents'])if(Array.isArray(nested[key]))return nested[key];
   }
  }
- // Legacy detail snapshots remain supported, but only after the dedicated
- // statistics-and-events payload has been checked.
+ // If the dedicated section exists but has an unrecognized shape, do not
+ // silently fall back to the separate event view or an older cached timeline.
+ if(roots.slice(0,-1).some(root=>root!=null))return undefined;
+ // Legacy detail snapshots remain supported only when no dedicated section
+ // was returned by the provider.
  return Array.isArray(data?.TimeLines)?data.TimeLines:undefined;
 }
