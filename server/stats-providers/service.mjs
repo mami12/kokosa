@@ -15,8 +15,9 @@ const query=async(...a)=>(await import('../db.mjs')).query(...a);
 const specs={bsd:{base:'https://sports.bzzoiro.com/api/v2',env:'BSD_API_KEY',header:'Authorization',prefix:'Token ',day:1000,month:14000},worldcup26:{base:'https://worldcup26.ir',day:500,month:10000},sportapi:{base:'https://sportapi.ai/api',env:'SPORTAPI_API_KEY',header:'X-Api-Key',day:2000,month:14000},goalapi:{base:'https://api.goal-api.com/v1',env:'GOALAPI_API_KEY',header:'Authorization',prefix:'Bearer ',day:1000,month:31000},apifootball:{base:'https://v3.football.api-sports.io',env:'APIFOOTBALL_API_KEY',header:'x-apisports-key',day:100,month:3100}};
 const refreshMs=10*60*1000;
 // Zizobet owns the bookmaker offers, prices, live status, score and goal chronology.
-// FotMob supplies statistics and card chronology only. Zizobet remains the
-// corner authority; other configured providers may recover missing goal/corner chronology.
+// FotMob supplies independently fixture-matched corner and card chronology
+// when Zizobet's event history is incomplete. Its timeline must reconcile with
+// FotMob's explicit team totals and every available Zizobet final counter.
 const supplementalStats=['shotsOnTarget','fouls','shots','possession','corners','goalKicks','yellow','red','cards'];
 const requiredStats=['shotsOnTarget','fouls','shots'];
 const supplementalSnapshot=values=>Object.fromEntries(supplementalStats
@@ -502,14 +503,15 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
        const rawTimeline=details?.content?.matchFacts?.events?.events;
        if(final&&parsed.finished&&result&&Number(parsed.homeScore)===Number(result.home_score)&&
           Number(parsed.awayScore)===Number(result.away_score)&&Array.isArray(rawTimeline)){
-       for(const kind of finalTimelineNeeds.filter(kind=>kind==='card')){
+       for(const kind of finalTimelineNeeds.filter(kind=>kind==='corner'||kind==='card')){
          const events=kind==='corner'?parsed.cornerEvents:parsed.cardEvents;
+         const timelineAvailable=kind==='corner'?parsed.cornerTimelineAvailable:parsed.cardTimelineAvailable;
          // Never infer a provider's final total from the same event list we are
          // trying to validate. FotMob must supply explicit FT team counters too.
          const homeCount=kind==='corner'?parsed.cornersHome:parsed.cardsHome;
          const awayCount=kind==='corner'?parsed.cornersAway:parsed.cardsAway;
          if(homeCount==null||awayCount==null)continue;
-         await persistTimedKind('fotmob',kind,homeCount,awayCount,events,true,parsed.homeScore,parsed.awayScore);
+         await persistTimedKind('fotmob',kind,homeCount,awayCount,events,timelineAvailable,parsed.homeScore,parsed.awayScore);
         }
        }
        try{
@@ -532,14 +534,16 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
          Number(parsed.homeScore)===Number(result.home_score)&&
          Number(parsed.awayScore)===Number(result.away_score);
         if(sameFinalScore)reconcileKind('goal',parsed.homeScore,parsed.awayScore,Array.isArray(eventList));
-        reconcileKind('card',parsed.cardsHome,parsed.cardsAway,Array.isArray(eventList));
+        reconcileKind('corner',parsed.cornersHome,parsed.cornersAway,parsed.cornerTimelineAvailable);
+        reconcileKind('card',parsed.cardsHome,parsed.cardsAway,parsed.cardTimelineAvailable);
         reconcileKind('foul',parsed.statistics?.fouls?.home,parsed.statistics?.fouls?.away,Array.isArray(eventList));
         reconcileKind('shot',parsed.statistics?.shots?.home,parsed.statistics?.shots?.away,Array.isArray(shotList));
         await storeSupplementalIncidents(Number(id),'fotmob',fm.match.id,incidents,
          {execute:runQuery,payload:details,completeKinds});
         entry.fotmobTimelineChecked=true;
-        // Keep FotMob goal actors in the source-labelled display archive only.
-        // Never write them into the canonical Zizobet goal facts for settlement.
+        // FotMob's timed corner/card timelines are eligible only through the
+        // separate historical validator; goal rows remain display-only and
+        // never become canonical goal/score evidence.
         await enrichPrimaryActors(Number(id),'fotmob',primaryActors,cardIncidents,{execute:runQuery});
         await refreshActors();
        }catch(error){
