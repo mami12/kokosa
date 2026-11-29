@@ -766,7 +766,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
       cardsHome:cards?.home??null,cardsAway:cards?.away??null,statistics,evidence,
       cornerEvents:evidence.cornerEvents??[],cardEvents:evidence.cardEvents??[],
       cornerTimelineAvailable:evidence.cornerTimelineAvailable===true,
-      cardTimelineAvailable:evidence.cardTimelineAvailable===true};
+      cardTimelineAvailable:evidence.cardTimelineAvailable===true,
+      timelineThroughMinute:evidence.timelineThroughMinute??91};
     const covers=kind=>{
       if(kind==='goal')return evidence.goalsAvailable===true&&
         evidence.events.filter(e=>e.type==='goal'&&!e.shootout).length===
