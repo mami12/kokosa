@@ -52,7 +52,7 @@ const minutes=value=>{
     value.minute??value.min)
   :value;
  const match=String(raw??'').replace(/[\u200e\u200f\u202a-\u202e]/g,'').trim()
-  .match(/^(\d{1,3})(?:\s*\\+\s*(\d{1,2}))?(?:['’])?$/);
+  .match(/^(\d{1,3})(?:\s*\+\s*(\d{1,2}))?(?:['’])?$/);
  if(!match)return {minute:null,addedMinute:null};
  const minute=Number(match[1]),addedMinute=Number(match[2]??0);
  return minute<=130&&addedMinute<=30?{minute,addedMinute}:{minute:null,addedMinute:null};
