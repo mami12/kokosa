@@ -537,7 +537,8 @@ adminRouter.post('/admin/settlement-check/place', ...admin, guard(async (req, re
 const listTickets = (scoped) =>
   guard(async (req, res) => {
     const limit = Math.min(Number(req.query.limit) || 200, 10000);
-    res.json(await bets.listLogicalTickets({managerId:scoped?req.user.id:null,limit}));
+    const offset = Math.max(0,Math.trunc(Number(req.query.offset)||0));
+    res.json(await bets.listLogicalTickets({managerId:scoped?req.user.id:null,limit,offset}));
   });
 
 adminRouter.get('/admin/tickets', ...admin, listTickets(false));
