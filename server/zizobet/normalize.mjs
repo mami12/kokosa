@@ -226,7 +226,9 @@ export function infoOf(row,game,meta){
  const htCorners=providerResultPair(game,'RESULT_CORNERHT');
  const ftCorners=providerResultPair(game,'RESULT_CORNERFT');
  const isFinished=Number(game.EventStatus??game.MatchStatusID)===40;
- const currentCorners=isFinished?(ftCorners??runningCorners):runningCorners;
+ // Prefer complete cumulative counters when a finished match has stale RESULT_CORNERFT fields.
+  const hasRunningCornerPair=runningCorners?.home!=null&&runningCorners?.away!=null;
+  const currentCorners=isFinished?(hasRunningCornerPair?runningCorners:(ftCorners??runningCorners)):runningCorners;
  for(const [name,field]of[['YellowCards','yellow'],['RedCards','red'],['Fouls','fouls'],['Offsides','offsides'],['Offside','offsides'],['Shots','shots'],['ShotsOnTarget','shotsOnTarget']])for(const [i,side]of[[1,'home'],[2,'away']]){const v=game[name+'Team'+i];if(v!=null&&Number.isInteger(Number(v))&&Number(v)>=0)stats[side][field]=Number(v);}
  for(const [side,key]of[['home','Team1'],['away','Team2']]){
   if(currentCorners?.[side]!=null)stats[side].corners=currentCorners[side];
