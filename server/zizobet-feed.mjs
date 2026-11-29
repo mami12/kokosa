@@ -49,15 +49,25 @@ export function newlyConfirmedHistoryKinds(previous=[],current=[]){
  * request another snapshot; they never authorize fabricating an incident.
  */
 export function timelineCounterMismatches(data){
- if(!Array.isArray(data?.TimeLines))return [];
+ if(!data?.Match||typeof data.Match!=='object')return [];
  const frame=normalizeLiveFrame(data);
- if(!frame.eventListAvailable||frame.rawTimelineTruncated)return [];
- return ['goal','corner','card','foul'].filter(kind=>{
+ const kinds=['goal','corner','card','foul'];
+ // A score/stat snapshot without TimeLines is still a missing chronology
+ // whenever its explicit counters show incidents. Never fabricate minutes.
+ if(!frame.eventListAvailable){
+  return kinds.filter(kind=>{
+   const pair=frame.teams?.[kind];
+   return Number.isSafeInteger(pair?.home)&&Number.isSafeInteger(pair?.away)&&
+    pair.home+pair.away>0;
+  });
+ }
+ return kinds.filter(kind=>{
   const pair=frame.teams?.[kind];
   if(!Number.isSafeInteger(pair?.home)||!Number.isSafeInteger(pair?.away))return false;
   const events=frame.events.filter(event=>event.type===kind);
-  return events.filter(event=>event.team==='home').length!==pair.home||
+  const mismatch=events.filter(event=>event.team==='home').length!==pair.home||
    events.filter(event=>event.team==='away').length!==pair.away;
+  return mismatch||frame.rawTimelineTruncated&&(pair.home+pair.away)>0;
  });
 }
 export {isZizoId};
