@@ -223,4 +223,19 @@ const adminRoutesSource=readFileSync(new URL('../server/ledger/admin.mjs',import
 assert.ok(adminRoutesSource.includes('const offset = Math.max(0,Math.trunc(Number(req.query.offset)||0));'),
  'the admin tickets endpoint accepts a non-negative page offset');
 
+
+const adminQueueUi=readFileSync(new URL('../web/src/components/Admin/ManualReviewQueue.tsx',import.meta.url),'utf8');
+assert.ok(adminQueueUi.includes('Konfirmimi i ngjarjeve për këtë ndeshje'),
+ 'all-status ticket groups keep the match event verification audit visible');
+assert.ok(adminQueueUi.includes("provider === 'fotmob' ? 'FotMob'"),
+ 'the audit names FotMob separately from Zizobet');
+assert.ok(adminQueueUi.includes("'Konfirmuar nga ' + providerNames.join(' + ')"),
+ 'the audit can show Zizobet + FotMob confirmation together');
+assert.ok(adminQueueUi.includes("{ kind: 'corner', label: 'Kornera' }") &&
+ adminQueueUi.includes("{ kind: 'card', label: 'Kartona' }"),
+ 'the grouped audit verifies corners and cards as separate categories');
+const adminRoutesSource=readFileSync(new URL('../server/ledger/admin.mjs',import.meta.url),'utf8');
+assert.ok(adminRoutesSource.includes('line.eventCoverage=byMatch.get(String(line.matchId))??[]'),
+ 'the all-ticket endpoint attaches event coverage to settled as well as pending tickets');
+
 console.log('PASS manual review queue and selection-specific audited decisions; no real wallet writes');
