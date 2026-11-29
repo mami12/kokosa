@@ -159,3 +159,79 @@ export function createZizobetHistoryArchive({database=pool,now=()=>new Date()}={
  };
 }
 export const archiveZizobetMatchHistory=createZizobetHistoryArchive();
+
+
+/**
+ * Persist the exact primary timeline sent through match:info to the frontend.
+ *
+ * These rows are an append-only observational archive. A live socket update can
+ * contain a retained/partial timeline, so it must never deactivate incidents
+ * that are absent from that update. This function deliberately does NOT write
+ * app_match_event_fact or app_match_event_coverage: only a separately
+ * reconciled Zizobet TimeLines sample may become financial settlement evidence.
+ */
+export function createObservedZizobetTimelineArchive({database=pool,now=()=>new Date()}={}){
+ return async function archiveObservedTimeline(matchId,events,{observedAt=null}={}){
+  const id=Number(matchId);
+  if(!Number.isSafeInteger(id)||id<1||!Array.isArray(events)||!events.length)
+   return {stored:0,eventCount:0,reason:'NO_VALID_EVENTS'};
+
+  const byIdentity=new Map();
+  for(const event of events){
+   const type=String(event?.type??'').toLowerCase();
+   const kind=type==='goal'?'goal':type==='corner'?'corner':
+    type==='foul'?'foul':
+    ['yellow_card','red_card','card'].includes(type)?'card':null;
+   const team=event?.team==='home'||event?.team==='away'?event.team:null;
+   const eventId=event?.id==null?'':String(event.id).trim();
+   const minute=Number(event?.minute);
+   if(!kind||!team||!eventId||!Number.isSafeInteger(minute)||minute<0||minute>130)continue;
+
+   const explicitColor=String(event?.cardColor??'').toLowerCase();
+   const cardColor=type==='yellow_card'?'yellow':type==='red_card'?'red':
+    ['yellow','red'].includes(explicitColor)?explicitColor:null;
+   const detail=Object.fromEntries(Object.entries({
+    type,minuteLabel:event?.minuteLabel??null,addedMinute:Number.isFinite(Number(event?.addedMinute))?Number(event.addedMinute):null,
+    seconds:Number.isFinite(Number(event?.seconds))?Number(event.seconds):null,
+    phase:event?.phase??null,text:event?.text??null,
+    playerName:typeof event?.player==='string'?event.player.trim()||null:
+     typeof event?.playerName==='string'?event.playerName.trim()||null:null,
+    playerId:event?.playerId==null?null:String(event.playerId),
+    cardColor,ownGoal:typeof event?.ownGoal==='boolean'?event.ownGoal:null,
+    counterOrdinal:Number.isSafeInteger(Number(event?.counterOrdinal))&&Number(event.counterOrdinal)>0?Number(event.counterOrdinal):null,
+    timestampQuality:event?.timestampQuality??null
+   }).filter(([,value])=>value!==null&&value!==undefined));
+   const sequence=Number.isSafeInteger(Number(event?.sequence))&&Number(event.sequence)>0?Number(event.sequence):null;
+   byIdentity.set(kind+'|'+eventId,{kind,id:eventId,team,minute,sequence,detail});
+  }
+  const rows=[...byIdentity.values()];
+  if(!rows.length)return {stored:0,eventCount:0,reason:'NO_VALID_EVENTS'};
+
+  const observed=new Date(observedAt??now());
+  if(!Number.isFinite(observed.getTime()))throw new Error('Invalid observed Zizobet timeline timestamp');
+  const client=await database.connect();
+  try{
+   await client.query('begin');
+   const result=await client.query(
+    "insert into app_zizobet_match_incident(match_id,kind,provider_event_id,team,minute,sequence,detail,active,observed_at) "+
+    "select $1,e.kind,e.id,e.team,e.minute,e.sequence,e.detail,true,$3::timestamptz "+
+    "from jsonb_to_recordset($2::jsonb) as e(kind text,id text,team text,minute integer,sequence integer,detail jsonb) "+
+    "on conflict(match_id,kind,provider_event_id) do update set "+
+    "team=excluded.team,minute=excluded.minute,sequence=coalesce(excluded.sequence,app_zizobet_match_incident.sequence),"+
+    "detail=app_zizobet_match_incident.detail || excluded.detail,active=true,observed_at=excluded.observed_at "+
+    "where app_zizobet_match_incident.team is distinct from excluded.team "+
+    "or app_zizobet_match_incident.minute is distinct from excluded.minute "+
+    "or app_zizobet_match_incident.sequence is distinct from coalesce(excluded.sequence,app_zizobet_match_incident.sequence) "+
+    "or app_zizobet_match_incident.detail is distinct from (app_zizobet_match_incident.detail || excluded.detail) "+
+    "or app_zizobet_match_incident.active=false",
+    [id,JSON.stringify(rows),observed]);
+   await client.query('commit');
+   return {stored:result.rowCount??0,eventCount:rows.length};
+  }catch(error){
+   await client.query('rollback').catch(()=>{});
+   throw error;
+  }finally{client.release();}
+ };
+}
+
+export const archiveObservedZizobetTimeline=createObservedZizobetTimelineArchive();
