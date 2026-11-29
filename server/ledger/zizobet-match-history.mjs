@@ -171,12 +171,14 @@ export const archiveZizobetMatchHistory=createZizobetHistoryArchive();
  * reconciled Zizobet TimeLines sample may become financial settlement evidence.
  */
 export function createObservedZizobetTimelineArchive({database=pool,now=()=>new Date()}={}){
+ const seen=new Map();
  return async function archiveObservedTimeline(matchId,events,{observedAt=null}={}){
   const id=Number(matchId);
   if(!Number.isSafeInteger(id)||id<1||!Array.isArray(events)||!events.length)
    return {stored:0,eventCount:0,reason:'NO_VALID_EVENTS'};
 
   const byIdentity=new Map();
+  const optionalNumber=value=>value==null||value===''?null:Number.isFinite(Number(value))?Number(value):null;
   for(const event of events){
    const type=String(event?.type??'').toLowerCase();
    const kind=type==='goal'?'goal':type==='corner'?'corner':
@@ -191,8 +193,8 @@ export function createObservedZizobetTimelineArchive({database=pool,now=()=>new 
    const cardColor=type==='yellow_card'?'yellow':type==='red_card'?'red':
     ['yellow','red'].includes(explicitColor)?explicitColor:null;
    const detail=Object.fromEntries(Object.entries({
-    type,minuteLabel:event?.minuteLabel??null,addedMinute:Number.isFinite(Number(event?.addedMinute))?Number(event.addedMinute):null,
-    seconds:Number.isFinite(Number(event?.seconds))?Number(event.seconds):null,
+    type,minuteLabel:event?.minuteLabel??null,addedMinute:optionalNumber(event?.addedMinute),
+    seconds:optionalNumber(event?.seconds),
     phase:event?.phase??null,text:event?.text??null,
     playerName:typeof event?.player==='string'?event.player.trim()||null:
      typeof event?.playerName==='string'?event.playerName.trim()||null:null,
@@ -207,6 +209,8 @@ export function createObservedZizobetTimelineArchive({database=pool,now=()=>new 
   const rows=[...byIdentity.values()];
   if(!rows.length)return {stored:0,eventCount:0,reason:'NO_VALID_EVENTS'};
 
+  const signature=hash(rows.map(row=>[row.kind,row.id,row.team,row.minute,row.sequence,row.detail]));
+  if(seen.get(id)===signature)return {stored:0,eventCount:rows.length,reason:'UNCHANGED'};
   const observed=new Date(observedAt??now());
   if(!Number.isFinite(observed.getTime()))throw new Error('Invalid observed Zizobet timeline timestamp');
   const client=await database.connect();
@@ -226,6 +230,8 @@ export function createObservedZizobetTimelineArchive({database=pool,now=()=>new 
     "or app_zizobet_match_incident.active=false",
     [id,JSON.stringify(rows),observed]);
    await client.query('commit');
+   seen.set(id,signature);
+   if(seen.size>10000)seen.delete(seen.keys().next().value);
    return {stored:result.rowCount??0,eventCount:rows.length};
   }catch(error){
    await client.query('rollback').catch(()=>{});
