@@ -50,14 +50,13 @@ export default function PitchTracker({matchId,homeTeam,awayTeam,eventsOnly=false
   const scorePair=()=>{
     const home=patch?.homeScore??snapshot?.homeScore;
     const away=patch?.awayScore??snapshot?.awayScore;
-    return pair({home:Number(home),away:Number(away)});
+    if(home==null||away==null)return null;
+    return pair({home:Number(home),away:Number(away)})?{home:Number(home),away:Number(away)}:null;
   };
-  const totalCards=getStat('cards')??(
-    pair(getStat('yellowCards'))&&pair(getStat('redCards'))
-      ?{home:getStat('yellowCards')!.home+getStat('redCards')!.home,
-        away:getStat('yellowCards')!.away+getStat('redCards')!.away}
-      :null
-  );
+  const yellow=getStat('yellowCards'),red=getStat('redCards');
+  const coloredCards=pair(yellow)&&pair(red)
+    ?{home:yellow.home+red.home,away:yellow.away+red.away}:null;
+  const totalCards=getStat('cards')??coloredCards;
   const checkedSupplemental=unique(verifiedSupplementalIncidents(
     mainEvents,
     (snapshot?.supplementalEvents??[]).filter(event=>
@@ -104,7 +103,7 @@ export default function PitchTracker({matchId,homeTeam,awayTeam,eventsOnly=false
   };
   const eventRows=(items:MatchEvent[])=>items.map(event=>{
     const team=event.team==='home'?homeTeam:awayTeam;
-    return <article key={(supplemental?'extra:':'main:')+eventIdentity(event)}
+    return <article key={(event.source??'primary')+':'+eventIdentity(event)}
       className="grid grid-cols-[2.8rem_1.25rem_minmax(0,1fr)] items-start gap-2 border-b border-slate-700/50 px-3 py-2.5 last:border-b-0 sm:px-4">
       <time className="pt-0.5 text-right font-mono text-xs font-semibold tabular-nums text-slate-300">
         {event.minuteLabel??event.minute}′
