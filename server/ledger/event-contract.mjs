@@ -1,7 +1,7 @@
 // Parse the original provider contract, never a translated presentation label.
 export function eventContract(line={}){
  let original=String(line.market_name??line.name??''),player=original.split(' · ')[1]?.trim();
- let name=original.split(' · ')[0].toLowerCase().replace(/\s+/g,' ').trim();
+ let name=original.split(' · ')[0].toLowerCase().replace(/^\s*\*+\s*/,'').replace(/\s+/g,' ').trim();
  // Explicit five-minute corner YES/NO contracts are event totals over a
  // frozen clock window. A generic "next five minutes" has no trustworthy
  // starting minute and must remain unsupported, not be guessed from FT stats.
@@ -51,7 +51,7 @@ export function eventContract(line={}){
    name = 'who scores goal '+frozenSequence;
   else return {valid:false};
  }
- const valid=playerMethod||/^(?:total (?:goals|corners|cards)(?: (?:home|away) team)?|(?:home|away) team total (?:goals|corners|cards)|total (?:home|away) team|who scores most goals|who takes most corners|who receives most cards|who scores goal \d+|first goal|last goal|next goal|next team to score|goli i radh[eë]s|own goals?|(?:headed|header|penalty) goals?|player(?: to assist| to score(?: a goal)?)|(?:first|last|anytime) (?:goalscorer|goal scorer))$/.test(name);
+ const valid=playerMethod||/^(?:total (?:goals|corners|cards)(?: (?:home|away) team)?|(?:home|away) team total (?:goals|corners|cards)|total (?:home|away) team|who scores most goals|who takes most corners|who receives most cards|who scores goal \d+|first goal|last goal|next goal|next team to score|goli i radh[eë]s|own goals?|(?:headed|header|penalty) goals?|player(?: to assist| to score(?: a goal)?)|(?:first|last|anytime) (?:goalscorer|goal scorer)|booking\s*bet)$/.test(name);
  return {valid:valid&&(amount==null||(Number.isInteger(amount)&&amount>=0&&amount<=100&&(mode!=='atLeast'||amount>0))),name,player,half,window,mode,amount,method};
 }
 const firstHalfPhases=new Set(['1','h1','1h','1sthalf','firsthalf','half1','firstperiod','1stperiod','period1']);

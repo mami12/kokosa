@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import {eventMarketRequirement} from '../server/ledger/event-market-policy.mjs';
+import {eventContract} from '../server/ledger/event-contract.mjs';
 import {gradeLine,hasRequiredSettlementEvidence} from '../server/ledger/settler.mjs';
 import {resolveSelection} from '../server/ledger/bets.mjs';
 import {toClientMatch} from '../server/ledger/view.mjs';
@@ -65,5 +66,24 @@ try{
  assert.equal(eventMarketRequirement({name:'Arsenal Total Goals'},teamFinal),null);
  assert.equal(eventMarketRequirement({name:'Salah Total Goals'},teamFinal),'GOAL_CONTRACT_DATA_REQUIRED');
  assert.equal(isMarketOfferSupported({name:'Arsenal Total Goals'}, {homeTeam:'Arsenal',awayTeam:'Chelsea'}),true);
+
+ const bookingResult={source:'ZIZOBET',home_team:'Sassuolo',away_team:'Napoli',
+  home_score:0,away_score:0,cards_home:2,cards_away:1,
+  statistics:{yellow:{home:2,away:1},red:{home:0,away:0},cards:{home:2,away:1}}};
+ const bookingHome={market_name:'* Bookingbet',outcome_key:'1',outcome_name:'1'};
+ assert.equal(eventMarketRequirement(bookingHome),null,
+  'Bookingbet is a final team-card comparison, not an unsupported event-order prop');
+ assert.equal(eventContract(bookingHome).valid,true,
+  'Zizobet Bookingbet is recognized at offer/placement time');
+ assert.equal(hasRequiredSettlementEvidence(bookingHome,bookingResult),true);
+ assert.equal(gradeLine(bookingHome,bookingResult),'WON',
+  'Sassuolo has two verified yellow cards to Napoli one, with no red-card scoring ambiguity');
+ assert.equal(gradeLine({...bookingHome,outcome_key:'X',outcome_name:'X'},bookingResult),'LOST');
+ assert.equal(gradeLine({...bookingHome,outcome_key:'2',outcome_name:'2'},bookingResult),'LOST');
+ const redCardAmbiguous={...bookingResult,cards_home:3,
+  statistics:{yellow:{home:2,away:1},red:{home:1,away:0}}};
+ assert.equal(gradeLine(bookingHome,redCardAmbiguous),null,
+  'Bookingbet remains pending when red cards make the provider scoring convention material');
+ assert.equal(hasRequiredSettlementEvidence(bookingHome,redCardAmbiguous),false);
  console.log('PASS event contracts: publication + frontend + authoritative placement + settlement agree; no player/minute/event-order guesses, no wallet calls, stat counters never replaced by goals');
 }finally{odds.clearMatch(887111);matches.clear();await pool.end();}

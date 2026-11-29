@@ -11,6 +11,8 @@ import {canonical,uniqueFixture,teamsMatch,goalCapabilities,normalizeBsd,normali
 import {findFotMobFixture,fetchFotMobDetails,fetchFotMobLiveticker,parseFotMobPayload,candidateDateStrings,fotMobTransportStatus} from './match-recovery.mjs';
 import {apiFootballTimedIncidents,bsdTimedIncidents,sportApiTimedIncidents,goalApiTimedIncidents} from './historical-incidents.mjs';
 import {supplementalRefreshMs,fixtureLive,prematchSoon,sportingFingerprint} from './realtime-policy.mjs';
+import {historicalTimedEventCounters} from './historical-timed-event-counters.mjs';
+import {mergeFotMobCornerTimelines} from './fotmob-corner-timeline-merge.mjs';
 const query=async(...a)=>(await import('../db.mjs')).query(...a);
 const specs={bsd:{base:'https://sports.bzzoiro.com/api/v2',env:'BSD_API_KEY',header:'Authorization',prefix:'Token ',day:1000,month:14000},worldcup26:{base:'https://worldcup26.ir',day:500,month:10000},sportapi:{base:'https://sportapi.ai/api',env:'SPORTAPI_API_KEY',header:'X-Api-Key',day:2000,month:14000},goalapi:{base:'https://api.goal-api.com/v1',env:'GOALAPI_API_KEY',header:'Authorization',prefix:'Bearer ',day:1000,month:31000},apifootball:{base:'https://v3.football.api-sports.io',env:'APIFOOTBALL_API_KEY',header:'x-apisports-key',day:100,month:3100}};
 const refreshMs=10*60*1000;
@@ -509,10 +511,19 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
        const ltcTimelineAvailable=Array.isArray(liveticker?.events)&&liveticker?.hasUrl!==false;
        const ltcCorners=fotMobLivetickerIncidents(liveticker,details);
        const parsed=parseFotMobPayload(fm.match,details);
-       const fotmobCornerEvents=ltcCorners.length?ltcCorners:parsed.cornerEvents;
+       const cornerCounts=historicalTimedEventCounters({
+        providerHome:parsed.cornersHome,providerAway:parsed.cornersAway,
+        primaryHome:primaryArchive.corners.home,primaryAway:primaryArchive.corners.away
+       });
+       const cardCounts=historicalTimedEventCounters({
+        providerHome:parsed.cardsHome,providerAway:parsed.cardsAway,
+        primaryHome:primaryArchive.cards.home,primaryAway:primaryArchive.cards.away
+       });
+       const expectedFotMobCorners=cornerCounts?{home:cornerCounts.home,away:cornerCounts.away}:null;
+       const fotmobCornerEvents=mergeFotMobCornerTimelines(ltcCorners,parsed.cornerEvents,expectedFotMobCorners);
        const fotmobCornerTimelineAvailable=ltcTimelineAvailable||parsed.cornerTimelineAvailable===true;
        const fotmobThroughMinute=Math.max(Number(parsed.timelineThroughMinute)||91,
-        ...fotmobCornerEvents.map(event=>Number(event.minute)+Number(event.addedMinute??0))
+        ...fotmobCornerEvents.map(event=>Number(event.minute)+Number(event.injury??event.addedMinute??0))
          .filter(minute=>Number.isSafeInteger(minute)&&minute>=0&&minute<=130));
        // FotMob may fill missing Zizobet corner or card chronology only when
        // this exact fixture and its FT score match the archived primary result.
@@ -525,17 +536,20 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
          const timelineAvailable=kind==='corner'?fotmobCornerTimelineAvailable:parsed.cardTimelineAvailable;
          // Never infer a provider's final total from the same event list we are
          // trying to validate. FotMob must supply explicit FT team counters too.
-         const homeCount=kind==='corner'?parsed.cornersHome:parsed.cardsHome;
-         const awayCount=kind==='corner'?parsed.cornersAway:parsed.cardsAway;
-         if(homeCount==null||awayCount==null)continue;
-         await persistTimedKind('fotmob',kind,homeCount,awayCount,events,timelineAvailable,
+         const counters=kind==='corner'?cornerCounts:cardCounts;
+         if(!counters)continue;
+         await persistTimedKind('fotmob',kind,counters.home,counters.away,events,timelineAvailable,
           parsed.homeScore,parsed.awayScore,kind==='corner'?fotmobThroughMinute:(parsed.timelineThroughMinute??91));
         }
        }
        try{
         const detailsIncidents=fotMobIncidents(details).filter(item=>
-         ['goal','card'].includes(item.kind)||(!ltcCorners.length&&item.kind==='corner'));
-        const incidents=[...detailsIncidents,...ltcCorners]
+         ['goal','card'].includes(item.kind));
+        const mergedCornerIncidents=fotmobCornerEvents.map(event=>({
+         ...event,kind:'corner',providerEventId:event.providerEventId??event.id,
+         addedMinute:Number(event.addedMinute??event.injury??0)
+        }));
+        const incidents=[...detailsIncidents,...mergedCornerIncidents]
          .filter(item=>['goal','corner','card'].includes(item.kind));
         const cardIncidents=incidents.filter(item=>item.kind==='card');
         const eventList=details?.content?.matchFacts?.events?.events;
@@ -555,8 +569,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
          Number(parsed.homeScore)===Number(result.home_score)&&
          Number(parsed.awayScore)===Number(result.away_score);
         if(sameFinalScore)reconcileKind('goal',parsed.homeScore,parsed.awayScore,Array.isArray(eventList));
-        reconcileKind('corner',parsed.cornersHome,parsed.cornersAway,fotmobCornerTimelineAvailable);
-        reconcileKind('card',parsed.cardsHome,parsed.cardsAway,parsed.cardTimelineAvailable);
+        reconcileKind('corner',cornerCounts?.home,cornerCounts?.away,fotmobCornerTimelineAvailable);
+        reconcileKind('card',cardCounts?.home,cardCounts?.away,parsed.cardTimelineAvailable);
         reconcileKind('foul',parsed.statistics?.fouls?.home,parsed.statistics?.fouls?.away,Array.isArray(eventList));
         reconcileKind('shot',parsed.statistics?.shots?.home,parsed.statistics?.shots?.away,Array.isArray(shotList));
         await storeSupplementalIncidents(Number(id),'fotmob',fm.match.id,incidents,

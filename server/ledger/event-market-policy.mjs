@@ -7,7 +7,7 @@ import {marketDiagnosticAll} from '../market-diagnostic.mjs';
 import {goalTotalContract} from './goal-total-contract.mjs';
 export function eventMarketRequirement(market = {},teams={}) {
   const name = String(market.market_name ?? market.marketName ?? market.name ?? '')
-    .normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/^\s*\*+\s*/,'').replace(/\s+/g,' ').trim();
   if (/\b(?:players?|goalscorers?|goal scorers?|scorers?|assists?|hat[ -]?trick|golashenues(?:it)?|lojtari|lojtare(?:t)?)\b/.test(name) ||
       /\bto score\s+(?:a goal|[2-9]\+? goals?|two|three|four)\b/.test(name)) return 'PLAYER_EVENT_DATA_REQUIRED';
   if(/\b(?:scoring type|headed goals?|header goals?|penalty goals?|left[ -]foot|right[ -]foot|scoring method|method of (?:the )?goal)\b/.test(name))return 'GOAL_CONTRACT_DATA_REQUIRED';
@@ -15,6 +15,7 @@ export function eventMarketRequirement(market = {},teams={}) {
   if(/\bto score\b/.test(name)&&!(/\bboth (?:teams?|sides?)\b/.test(name)||
       /^which team to score$/.test(name)||
       /^(?:home(?: team)?|away(?: team)?|team [12]) to score$/.test(name)))return 'PLAYER_EVENT_DATA_REQUIRED';
+  if (/^booking\s*bet$/.test(name)) return null;
   if (/^when will (?:the )?(?:goal \d+|next goal) be scored\b/.test(name))return 'TIMED_EVENT_DATA_REQUIRED';
   if (/\b(?:minutes?|mins?|time of|scoring time|timed? goal|goal time|koha e|minuten?|minuta)\b/.test(name) ||
       /\b(?:goals?|scores?|scoring|to score)\s+(?:before|after|within|between|until|during|by|in)\b/.test(name) ||

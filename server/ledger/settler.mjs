@@ -51,6 +51,7 @@ import {backfillPendingTeamGoalContracts,backfillPendingTeamCornerContracts} fro
 import {settleVerifiedLiveProposals} from './verified-live-settlement.mjs';
 import {nativeZizobetContractRow} from './native-zizobet-contract.mjs';
 import {isWinningMethodMarket,gradeWinningMethod} from './winning-method.mjs';
+import {isBookingBetMarket,gradeBookingBet} from './bookingbet.mjs';
 
 const legacyHandicapResult=(line,result)=>{
  const saved=line?.live_contract?.kind==='score-handicap'?line.live_contract:null;
@@ -526,6 +527,8 @@ export function gradeHeldNativeCombo(line,result){
  const frozenFinalLine={...line,market_name:m,outcome_name:saved.providerOutcomeName,
   outcome_key:saved.providerOutcomeKey,line:String(saved.line??''),period:rawPeriod,
   accepted_contract:saved};
+ const bookingBetStatus=gradeBookingBet(frozenFinalLine,result);
+ if(bookingBetStatus!==undefined)return bookingBetStatus;
  // Multiscores "Other home/away win" depends on the immutable native outcome
  // grid stored at acceptance. Do not discard that grid after identity checks.
  if(isMultiscoresMarket(m))return gradeMultiscores(frozenFinalLine,result);
@@ -877,6 +880,7 @@ export function hasRequiredSettlementEvidence(line, result) {
   if(/^full[\s.-]*time[\s:.-]*(?:1up|2up|3up)$/i.test(String(line.market_name??'').trim()))
     return hasRequiredSettlementEvidence({...line,market_name:'Full Time Result',live_contract:null},result);
   if (!result||scoreValue(result.home_score)===null||scoreValue(result.away_score)===null)return false;
+  if(isBookingBetMarket(line))return ['WON','LOST'].includes(gradeBookingBet(line,result));
   // Conflicts block only selections whose settlement depends on that statistic.
   if(needsSecondaryStatisticReview(line,result))return false;
   // Aggregate team-stat contracts use their own final statistic evidence;
@@ -991,6 +995,7 @@ export function gradeLine(line, result) {
   if(line?.accepted_contract?.settlementHold)
     return gradeHeldNativeCombo(line,result);
   line=withFrozenPeriod(line);
+  if(isBookingBetMarket(line))return gradeBookingBet(line,result);
   const aggregateCornerStatus=gradeFinalAggregateCornerTotal(line,result);
   if(aggregateCornerStatus!==undefined)return aggregateCornerStatus;
   if(needsSecondaryStatisticReview(line,result))return null;
