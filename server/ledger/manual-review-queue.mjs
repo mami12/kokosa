@@ -152,7 +152,6 @@ export function dedupeFotMobTimelineAgainstPrimary(events=[]){
    }
   }
   if(!match){kept.push(event);continue;}
-  if(!match){kept.push(event);continue;}
   match.used=true;
   const overlap=Array.isArray(match.event.alsoReportedBy)?match.event.alsoReportedBy:[];
   match.event.alsoReportedBy=[...new Set([...overlap,'fotmob'])];
