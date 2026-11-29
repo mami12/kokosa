@@ -121,6 +121,89 @@ export function fotMobIncidents(details){
  }
  return result;
 }
+
+/**
+ * Parse FotMob's separate LTC commentary stream. Corner events are commonly
+ * represented as commentary rows such as:
+ * { id, type: "corner", time: { secs, label }, text: "Corner, Arsenal. Conceded by ..." }
+ * The event team is taken from explicit side/team fields or the team named
+ * immediately after "Corner,". The conceded-by player is never mistaken for
+ * the team that won the corner.
+ */
+export function fotMobLivetickerIncidents(payload,details){
+ const eventRows=payload?.events;
+ if(!Array.isArray(eventRows)||payload?.hasUrl===false)return [];
+ const knownTeams=details?.header?.teams??[];
+ const homeTeam=details?.general?.homeTeam??knownTeams?.[0]??{};
+ const awayTeam=details?.general?.awayTeam??knownTeams?.[1]??{};
+ const normalize=value=>String(value??'').normalize('NFD')
+  .replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ const matchesTeam=(name,team)=>[team?.name,team?.shortName].some(label=>
+  label&&((normalize(name)&&normalize(name)===normalize(label))||teamsMatch(name,label)));
+ const sideForName=name=>{
+  if(!name)return null;
+  if(matchesTeam(name,homeTeam))return 'home';
+  if(matchesTeam(name,awayTeam))return 'away';
+  return null;
+ };
+ const sideOf=(event,text)=>{
+  if(event?.isHome===true||event?.isHomeTeam===true||event?.is_home===true||event?.team?.isHome===true)return 'home';
+  if(event?.isHome===false||event?.isHomeTeam===false||event?.is_home===false||event?.team?.isHome===false)return 'away';
+  const side=String(event?.side??event?.teamSide??event?.team_side??(typeof event?.team==='string'?event.team:'')).toLowerCase();
+  if(['home','home team','h','1'].includes(side))return 'home';
+  if(['away','away team','a','2'].includes(side))return 'away';
+  const id=event?.teamId??event?.team_id??event?.team?.id;
+  if(id!=null&&homeTeam?.id!=null&&String(id)===String(homeTeam.id))return 'home';
+  if(id!=null&&awayTeam?.id!=null&&String(id)===String(awayTeam.id))return 'away';
+  const direct=event?.teamName??event?.team_name??event?.team?.name??event?.team;
+  const directSide=sideForName(direct);
+  if(directSide)return directSide;
+  const named=text.match(/^\s*corner(?:\s+kick)?\s*[,.:\-]\s*([^,.]+?)\s*\./i);
+  return named?sideForName(named[1].trim()):null;
+ };
+ const occurrences=new Map(),result=[];
+ for(const [index,event] of eventRows.entries()){
+  if(!event||typeof event!=='object'||event.cancelled===true||event.canceled===true||
+     event.disabled===true||event.isDisallowed===true||event.isPenaltyShootoutEvent===true)continue;
+  const label=String(event.type??event.eventType??event.event_type??'').trim()
+   .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()
+   .replace(/[_-]+/g,' ').replace(/\s+/g,' ');
+  const description=String(event.text??event.comment??event.description??event.message??'')
+   .replace(/\s+/g,' ').trim();
+  const isCorner=/\bcorner(?:\s+kick)?\b/.test(label)||
+   /^corner(?:\s+kick)?\s*[,.:\-]/i.test(description)||
+   /^corner\s+awarded\s+to\b/i.test(description);
+  if(!isCorner)continue;
+  const team=sideOf(event,description);
+  if(!team)continue;
+  const timeValue=event.time??event.timeStr??event.minute??event.clock??event.minuteLabel;
+  const clock=minutes(timeValue);
+  const rawSeconds=event.time?.secs??event.seconds??event.timeSeconds??event.elapsedSeconds;
+  const seconds=rawSeconds==null?null:Number(rawSeconds);
+  if(clock.minute==null&&Number.isFinite(seconds)&&seconds>=0)
+   clock.minute=Math.floor(seconds/60)+1;
+  if(clock.minute==null||clock.minute<0||clock.minute>130)continue;
+  const explicitAdded=count(event.addedTime??event.added_time??event.minuteAdded??
+   event.minAdded??event.minutesAddedInput??event.time?.added??event.time?.extra);
+  const addedMinute=explicitAdded!==null&&explicitAdded>0?explicitAdded:
+   (Number(clock.addedMinute)>0?Number(clock.addedMinute):null);
+  const id=event.eventId??event.event_id??event.id??event.reactKey;
+  const baseId=id!=null&&String(id).trim()?
+   'ltc:'+String(id).trim().slice(0,160):
+   'ltc:'+eventId('fotmob-ltc','corner',index,event);
+  const occurrence=(occurrences.get(baseId)??0)+1;
+  occurrences.set(baseId,occurrence);
+  const secondsValue=Number.isFinite(seconds)&&seconds>=0?seconds:null;
+  result.push({
+   kind:'corner',team,minute:clock.minute,addedMinute,
+   seconds:secondsValue,
+   playerId:null,playerName:null,
+   providerEventId:occurrence===1?baseId:baseId+'#'+occurrence,
+   cardColor:null,onTarget:null,sourceOrder:index,raw:event
+  });
+ }
+ return result;
+}
 /** Normalize an independently fixture-matched backup. No invented minutes,
  * actor IDs, foul incidents, or shot-on-target indicators from totals.
  */
