@@ -148,6 +148,9 @@ export function fotMobLivetickerIncidents(payload,details){
     const at=compact.indexOf(label);
     if(at<0)continue;
     const tail=compact.slice(at+label.length,at+label.length+80);
+    if(compact.startsWith('corner'+label)||compact.startsWith('cornerto'+label)||
+       compact.startsWith('cornerawardedto'+label))
+     return side;
     if(/^(?:win|wins|won|earn|earns|earned|get|gets|have|has|areawarded|wereawarded|force|forces|draw|draws)/.test(tail)&&tail.includes('corner'))
      return side;
     if(/^(?:another|a|the)?corner/.test(tail)||tail.startsWith('anothercorner'))
