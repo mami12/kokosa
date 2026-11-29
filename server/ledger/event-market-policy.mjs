@@ -16,6 +16,7 @@ export function eventMarketRequirement(market = {},teams={}) {
       /^which team to score$/.test(name)||
       /^(?:home(?: team)?|away(?: team)?|team [12]) to score$/.test(name)))return 'PLAYER_EVENT_DATA_REQUIRED';
   if (/^when will (?:the )?(?:goal \d+|next goal) be scored\b/.test(name))return 'TIMED_EVENT_DATA_REQUIRED';
+  if (/^booking\\s*bet$/.test(name)) return 'EVENT_SEQUENCE_DATA_REQUIRED';
   if (/\b(?:minutes?|mins?|time of|scoring time|timed? goal|goal time|koha e|minuten?|minuta)\b/.test(name) ||
       /\b(?:goals?|scores?|scoring|to score)\s+(?:before|after|within|between|until|during|by|in)\b/.test(name) ||
       /\b(?:score|goals?)\b.*\b(?:either|each|both)\s+hal(?:f|ves)\b/.test(name) ||
