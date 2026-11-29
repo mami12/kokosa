@@ -6,6 +6,7 @@ import {classifyZizobetCardEvents} from '../zizobet/card-events.mjs';
 import {isRegularTimeEvent} from './event-contract.mjs';
 import {zizobetEventIdentities} from '../zizobet/event-identity.mjs';
 import {zizobetEventTime} from '../zizobet/event-time.mjs';
+import {isZizobetCornerEventType} from '../zizobet/event-kind.mjs';
 export const needsEvents=m=>!!eventMarketRequirement(m)||/header|headed|own goal|scoring method|method of.*goal/i.test(m.market_name??m.name??'');
 /** One bounded snapshot per fixture, only while a matching ticket needs it.
  * Only Zizobet event evidence is eligible for financial settlement. */
@@ -98,7 +99,7 @@ export function normalizeEvents(data,source){
   const eventTime=zizobetEventTime(e.gt??e.minute??e.time,e.clk,e.injury),minute=eventTime.minute;
   const card=zizoCardEvents?.cardIndices.has(index)===true;
   return {disabled:!active(e)||cornerNotTaken(e),id:zizoIdentities[index].id,sequence:zizoIdentities[index].sequence,
-   type:type==='score_change'?'goal':(type==='corner_kick'||type==='corner')?'corner':card?'card':/foul/.test(type)?'foul':/offside/.test(type)?'offside':e.type,
+   type:type==='score_change'?'goal':isZizobetCornerEventType(type)?'corner':card?'card':/foul/.test(type)?'foul':/offside/.test(type)?'offside':e.type,
    cardColor:card?zizoCardEvents.colors.get(index)??null:null,
    ownGoal:type==='score_change'?explicitOwnGoal(e):null,
    team:/^(?:1|home|h)$/i.test(String(e.team))?'home':/^(?:2|away|a)$/i.test(String(e.team))?'away':null,
