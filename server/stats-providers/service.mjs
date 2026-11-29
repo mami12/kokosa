@@ -346,8 +346,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const detailTimelineRequested=(viewed.get(id)??0)>now();
    const detailTimelineReady=old?.fotmobTimelineChecked===true;
    const detailTimelineAttemptedAt=Number(old?.fotmobTimelineAttemptedAt??0);
-   // Only actively opened LIVE fixtures receive this supplementary refresh.
-   // Recheck even after the first successful archive: live incident lists grow.
+   // Only actively opened LIVE or finished fixtures receive this supplementary refresh.
+   // Recheck even after the first successful archive: incident archives can grow or be corrected.
    // The bounded 45s cadence avoids polling every live fixture or hammering FotMob.
    const detailTimelineRetryMs=Math.max(30000,Number(env.STATS_DETAIL_TIMELINE_RETRY_MS)||45000);
    const detailTimelineRefresh=detailTimelineRequested&&(fixtureLive(row)||final)&&
