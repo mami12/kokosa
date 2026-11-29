@@ -6,6 +6,64 @@ import {isProvenTwoWayTotalPush} from './settler.mjs';
 const NOTICE_LIFETIME_MS=48*60*60*1000;
 const text=value=>String(value??'').trim();
 const nowDate=value=>{const n=new Date(value).getTime();return Number.isFinite(n)?n:0;};
+
+/**
+ * FotMob is a second view of the same incident stream, not an instruction to
+ * double every Zizobet event in the admin timeline. Match provider copies by
+ * event kind, side and absolute minute. Use multiset buckets so two real
+ * corners/cards in the same minute are retained as two separate incidents.
+ */
+export function dedupeFotMobTimelineAgainstPrimary(events=[]){
+ if(!Array.isArray(events)||!events.length)return [];
+ const keyOf=event=>{
+  if(!['goal','corner','card'].includes(String(event?.kind??''))||
+     !['home','away'].includes(String(event?.team??'')))return null;
+  const minute=Number(event.minute)+Number(event.addedMinute??0);
+  return Number.isSafeInteger(minute)&&minute>=0&&minute<=130
+   ?String(event.kind)+'|'+String(event.team)+'|'+minute:null;
+ };
+ const normalizeName=value=>String(value??'').normalize('NFD')
+  .replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ const compatible=(primary,backup)=>{
+  if(primary.kind==='card'&&primary.cardColor&&backup.cardColor&&
+     String(primary.cardColor).toLowerCase()!==String(backup.cardColor).toLowerCase())return false;
+  const left=normalizeName(primary.playerName),right=normalizeName(backup.playerName);
+  return !left||!right||left===right;
+ };
+ const buckets=new Map();
+ for(const event of events){
+  if(String(event?.provider??'').toLowerCase()==='fotmob')continue;
+  const key=keyOf(event);if(!key)continue;
+  if(!buckets.has(key))buckets.set(key,[]);
+  buckets.get(key).push({event,used:false});
+ }
+ const kept=[];
+ for(const event of events){
+  if(String(event?.provider??'').toLowerCase()!=='fotmob'){
+   kept.push(event);continue;
+  }
+  const key=keyOf(event),bucket=key?buckets.get(key):null;
+  if(!bucket){kept.push(event);continue;}
+  let match=null,matchScore=Infinity;
+  for(const candidate of bucket){
+   if(candidate.used||!compatible(candidate.event,event))continue;
+   const a=Number(candidate.event.seconds),b=Number(event.seconds);
+   const score=Number.isFinite(a)&&Number.isFinite(b)?Math.abs(a-b):0;
+   if(score<matchScore){match=candidate;matchScore=score;}
+  }
+  if(!match){kept.push(event);continue;}
+  match.used=true;
+  const overlap=Array.isArray(match.event.alsoReportedBy)?match.event.alsoReportedBy:[];
+  match.event.alsoReportedBy=[...new Set([...overlap,'fotmob'])];
+  if(event.id!=null){
+   const ids=Array.isArray(match.event.fotmobEventIds)?match.event.fotmobEventIds:[];
+   match.event.fotmobEventIds=[...new Set([...ids,String(event.id)])];
+  }
+ }
+ return kept.sort((a,b)=>Number(a.minute)-Number(b.minute)||
+  (a.seconds==null?Infinity:Number(a.seconds))-(b.seconds==null?Infinity:Number(b.seconds))||
+  String(a.id??'').localeCompare(String(b.id??'')));
+}
 /** Why this specific selection should be reviewed, never an automatic decision. */
 export function reviewReason(row,now=Date.now()){
  if(row.result_id==null&&row.start_at!=null&&nowDate(row.start_at)>now)return null;
@@ -223,16 +281,17 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     seconds:row.seconds==null?null:Number(row.seconds),playerName:row.player_name??null,
     cardColor:row.card_color??null,ownGoal:raw?.ownGoal===true||raw?.isOwnGoal===true,verified:false,displayOnly:true});
   }
-  for(const events of eventsByMatch.values())
-   events.sort((a,b)=>a.minute-b.minute||
-    (a.seconds??Infinity)-(b.seconds??Infinity)||a.id.localeCompare(b.id));
+  for(const [id,events] of eventsByMatch)
+   eventsByMatch.set(id,dedupeFotMobTimelineAgainstPrimary(events));
  }
  for(const item of items){
   const id=String(item.matchId);
   item.eventTimeline=eventsByMatch.get(id)??[];
   item.eventCoverage=[...(coverageByMatch.get(id)?.values()??[])];
   item.eventTimelineSource=!item.eventTimeline.length?'UNAVAILABLE':
-   item.eventTimeline.some(event=>event.provider==='fotmob')?'MULTI_PROVIDER':
+   item.eventTimeline.some(event=>event.provider==='fotmob'||
+    event.alsoReportedBy?.includes('fotmob'))||
+    item.eventCoverage.some(event=>event.provider==='fotmob')?'MULTI_PROVIDER':
    item.eventTimeline.every(event=>event.verified)?'ZIZOBET_CONFIRMED':'ZIZOBET_ARCHIVED';
  }
  return {items,count:items.length,notificationCount:items.filter(item=>item.notificationActive).length,
