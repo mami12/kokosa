@@ -648,6 +648,36 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
               const expanded = expandedMatchId === group.key;
               const lineCount = group.tickets.reduce((total, entry) => total + entry.lines.length, 0);
               const userCount = new Set(group.tickets.map(entry => entry.ticket.user?.username || 'guest')).size;
+              const coverageRows = group.tickets.flatMap(({ lines }) =>
+                lines.flatMap((line: any) => line.eventCoverage ?? []));
+              const uniqueCoverage = [...new Map(coverageRows.map((entry: any) =>
+                [String(entry.kind) + '|' + String(entry.provider), entry])).values()] as any[];
+              const matchEvidence = [
+                { kind: 'goal', label: 'Gola' },
+                { kind: 'corner', label: 'Kornera' },
+                { kind: 'card', label: 'Kartona' },
+              ].map(({ kind, label }) => {
+                const rows = uniqueCoverage.filter((entry: any) => entry.kind === kind);
+                const confirmed = rows.filter((entry: any) =>
+                  entry.complete === true && entry.confirmed === true);
+                const providers = [...new Set(confirmed.map((entry: any) =>
+                  String(entry.provider).toLowerCase()))];
+                const providerNames = providers.map(provider =>
+                  provider === 'zizobet' ? 'Zizobet'
+                    : provider === 'fotmob' ? 'FotMob' : provider);
+                const preferred = confirmed.find((entry: any) => entry.provider === 'zizobet')
+                  ?? confirmed[0] ?? rows[0];
+                const counts = preferred && preferred.countHome != null && preferred.countAway != null
+                  ? String(preferred.countHome) + '–' + String(preferred.countAway) : null;
+                return {
+                  kind, label, counts,
+                  throughMinute: preferred?.throughMinute ?? null,
+                  confirmed: providerNames.length > 0,
+                  status: providerNames.length > 0
+                    ? 'Konfirmuar nga ' + providerNames.join(' + ')
+                    : rows.length > 0 ? 'Pakonfirmuar' : 'Pa të dhëna',
+                };
+              });
               return (
                 <section key={group.key}>
                   <button type="button" aria-expanded={expanded}
@@ -665,6 +695,29 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                   </button>
                   {expanded && (
                     <div className="space-y-2 border-t border-tertiary/60 bg-primary/20 p-2 sm:p-3">
+                      <section className="rounded-lg border border-tertiary bg-secondary/70 p-3">
+                        <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-text-secondary">
+                          Konfirmimi i ngjarjeve për këtë ndeshje
+                        </div>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                          {matchEvidence.map(entry => (
+                            <div key={entry.kind} className="rounded-md border border-tertiary bg-primary/60 p-2">
+                              <div className="text-[10px] text-text-secondary">{entry.label}</div>
+                              <div className={entry.confirmed
+                                ? 'mt-1 text-[11px] font-semibold text-emerald-300'
+                                : 'mt-1 text-[11px] font-semibold text-amber-300'}>
+                                {entry.status}
+                              </div>
+                              {entry.counts && (
+                                <div className="mt-1 text-[10px] text-text-secondary">
+                                  {entry.counts}
+                                  {entry.throughMinute != null ? ' · Deri në ' + entry.throughMinute + '′' : ''}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </section>
                       {group.tickets.map(({ ticket, lines }) => (
                         <article key={ticket.id} className="space-y-2 rounded-lg border border-tertiary bg-secondary p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
