@@ -85,15 +85,23 @@ export function dedupeFotMobTimelineAgainstPrimary(events=[]){
   return Number.isSafeInteger(minute)&&minute>=0&&minute<=130
    ?String(event.kind)+'|'+String(event.team)+'|'+minute:null;
  };
- const normalizeName=value=>String(value??'').normalize('NFD')
-  .replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
- const compatible=(primary,backup)=>{
+ const normalizeName=value=>{
+  const raw=String(value??'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+  // Providers often reverse "Surname, Given" versus "Given Surname".
+  return raw.split(/[\\s,]+/).map(part=>part.replace(/[^a-z0-9]/g,''))
+   .filter(Boolean).sort().join('');
+ };
+ const eventMinute=event=>Number(event.minute)+Number(event.addedMinute??0);
+ const compatible=(primary,backup,adjacentMinute=false)=>{
   if(primary.kind==='card'&&primary.cardColor&&backup.cardColor&&
      String(primary.cardColor).toLowerCase()!==String(backup.cardColor).toLowerCase())return false;
   const left=normalizeName(primary.playerName),right=normalizeName(backup.playerName);
   if(left&&right&&left!==right)return false;
+  if(adjacentMinute&&(!left||!right||left!==right))return false;
   const a=Number(primary.seconds),b=Number(backup.seconds);
-  return !Number.isFinite(a)||!Number.isFinite(b)||Math.abs(a-b)<=60;
+  if(Number.isFinite(a)&&Number.isFinite(b))
+   return Math.abs(a-b)<=(adjacentMinute?90:60);
+  return !adjacentMinute||Boolean(left&&right&&left===right);
  };
  const buckets=new Map();
  for(const event of events){
@@ -107,15 +115,26 @@ export function dedupeFotMobTimelineAgainstPrimary(events=[]){
   if(String(event?.provider??'').toLowerCase()!=='fotmob'){
    kept.push(event);continue;
   }
-  const key=keyOf(event),bucket=key?buckets.get(key):null;
-  if(!bucket){kept.push(event);continue;}
+  const key=keyOf(event);
+  if(!key){kept.push(event);continue;}
+  const minute=eventMinute(event);
+  const bucketsToCheck=[0,-1,1].map(offset=>{
+   const value=minute+offset;
+   return Number.isSafeInteger(value)?buckets.get(keyOf({...event,minute:value,addedMinute:0})):null;
+  }).filter(Boolean);
   let match=null,matchScore=Infinity;
-  for(const candidate of bucket){
-   if(candidate.used||!compatible(candidate.event,event))continue;
-   const a=Number(candidate.event.seconds),b=Number(event.seconds);
-   const score=Number.isFinite(a)&&Number.isFinite(b)?Math.abs(a-b):0;
-   if(score<matchScore){match=candidate;matchScore=score;}
+  for(const bucket of bucketsToCheck){
+   for(const candidate of bucket){
+    const candidateMinute=eventMinute(candidate.event);
+    const adjacentMinute=candidateMinute!==minute;
+    if(candidate.used||!compatible(candidate.event,event,adjacentMinute))continue;
+    const a=Number(candidate.event.seconds),b=Number(event.seconds);
+    const secondDistance=Number.isFinite(a)&&Number.isFinite(b)?Math.abs(a-b):0;
+    const score=(adjacentMinute?1000:0)+secondDistance;
+    if(score<matchScore){match=candidate;matchScore=score;}
+   }
   }
+  if(!match){kept.push(event);continue;}
   if(!match){kept.push(event);continue;}
   match.used=true;
   const overlap=Array.isArray(match.event.alsoReportedBy)?match.event.alsoReportedBy:[];
@@ -124,6 +143,8 @@ export function dedupeFotMobTimelineAgainstPrimary(events=[]){
    const ids=Array.isArray(match.event.fotmobEventIds)?match.event.fotmobEventIds:[];
    match.event.fotmobEventIds=[...new Set([...ids,String(event.id)])];
   }
+  const overlapMinutes=eventMinute(match.event);
+  if(overlapMinutes!==minute)match.event.providerMinuteDifference={fotmob:minute,zizobet:overlapMinutes};
  }
  return kept.sort((a,b)=>Number(a.minute)-Number(b.minute)||
   (a.seconds==null?Infinity:Number(a.seconds))-(b.seconds==null?Infinity:Number(b.seconds))||
@@ -370,6 +391,23 @@ export async function manualReviewQueue({runQuery=query,getMatch=getMatchById,li
   const id=String(item.matchId);
   item.eventTimeline=eventsByMatch.get(id)??[];
   item.eventCoverage=[...(coverageByMatch.get(id)?.values()??[])];
+  if(item.currentMatch){
+   const comparisons=[
+    {kind:'goal',label:'Golat',live:item.currentMatch.scoreHome==null||item.currentMatch.scoreAway==null?null:
+      {home:Number(item.currentMatch.scoreHome),away:Number(item.currentMatch.scoreAway)}},
+    {kind:'corner',label:'Kornerat',live:item.currentMatch.counters?.corners??null},
+    {kind:'card',label:'Kartona',live:item.currentMatch.counters?.cards??null}
+   ];
+   item.currentMatch.coverageDiscrepancies=comparisons.flatMap(metric=>{
+    const proof=item.eventCoverage.find(entry=>entry.provider==='zizobet'&&entry.kind===metric.kind);
+    if(!proof||!metric.live)return [];
+    if(metric.live.home===proof.countHome&&metric.live.away===proof.countAway)return [];
+    return [{kind:metric.kind,label:metric.label,
+     live:{home:metric.live.home,away:metric.live.away},
+     timeline:{home:proof.countHome,away:proof.countAway},
+     complete:proof.complete,confirmed:proof.confirmed}];
+   });
+  }
   item.eventTimelineSource=!item.eventTimeline.length?'UNAVAILABLE':
    item.eventTimeline.some(event=>event.provider==='fotmob'||
     event.alsoReportedBy?.includes('fotmob'))||
