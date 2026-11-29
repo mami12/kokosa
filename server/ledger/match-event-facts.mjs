@@ -18,7 +18,7 @@ create table if not exists app_match_event_fact (
  match_id bigint not null,
  provider text not null,
  provider_event_id text not null,
- kind text not null check (kind in ('goal','corner','card','foul','offside')),
+ kind text not null check (kind in ('goal','corner','card','foul')),
  team text not null check (team in ('home','away')),
  minute integer not null check (minute between 0 and 130),
  seconds numeric(12,3),
@@ -40,11 +40,6 @@ create table if not exists app_match_event_fact (
  observed_at timestamptz not null default now(),
  primary key(match_id,provider,provider_event_id,kind)
 );
--- CREATE TABLE IF NOT EXISTS does not update constraints on existing databases.
--- Rebuild the named constraint so older installations can persist offside facts.
-alter table app_match_event_fact drop constraint if exists app_match_event_fact_kind_check;
-alter table app_match_event_fact add constraint app_match_event_fact_kind_check
- check (kind in ('goal','corner','card','foul','offside'));
 alter table app_match_event_fact add column if not exists sequence integer;
 alter table app_match_event_fact add column if not exists card_color text;
 alter table app_match_event_fact add column if not exists own_goal boolean;
@@ -75,6 +70,8 @@ alter table app_match_event_coverage add column if not exists sample_first_seen_
 alter table app_match_event_coverage add column if not exists confirmed_at timestamptz;
 `;
 const validKind = new Set(['goal','corner','card','foul','offside']);
+// Offside rows are display/coverage facts only; this table intentionally stores no offside financial facts.
+const persistedFactKinds = new Set(['goal','corner','card','foul']);
 const validSide = new Set(['home','away']);
 // A complete, fixture-matched historical timeline may fill a missing Zizobet event chronology.
 const HISTORICAL_TIMED_EVENT_PROVIDERS = new Set(['fotmob','apifootball','sportapi','goalapi','bsd','worldcup26']);
@@ -113,7 +110,7 @@ export async function persistVerifiedEventFacts(matchId, frame, execute, observe
  if(!Number.isFinite(observed.getTime()))throw new Error('Invalid event observation timestamp');
  if(frame?.source!=='zizobet'||!Array.isArray(frame.events))return 0;
  let stored=0;
- for(const kind of validKind){
+ for(const kind of persistedFactKinds){
   const through=Number(frame.coverage?.[kind+'Through']);
   if(frame.coverage?.[kind+'Through']==null||!Number.isFinite(through)||through<0||through>130)continue;
   const counts=frame.teams?.[kind];
