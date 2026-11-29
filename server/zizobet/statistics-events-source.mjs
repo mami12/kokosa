@@ -15,7 +15,7 @@ export function zizobetStatisticsEventRows(data){
   data?.statisticsAndEvents,
   data
  ];
- const keys=['Events','events','Incidents','incidents','TimeLines','Timelines','timeline'];
+ const keys=['Events','events','Incidents','incidents','TimeLines','Timelines','timeline','MatchEvents','matchEvents'];
  for(const root of roots.slice(0,-1)){
   if(Array.isArray(root))return root;
   if(!root||typeof root!=='object')continue;
