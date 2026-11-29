@@ -83,8 +83,8 @@ try{
  assert.ok(checks.every(row=>row.verification_count===AUTO_SETTLEMENT_REQUIRED_CHECKS));
  assert.ok(checks.every(row=>row.ready_at!==null));
  assert.ok(checks.every(row=>new Date(row.ready_at)-new Date(row.first_seen_at)>=AUTO_SETTLEMENT_HOLD_MS));
- assert.equal(AUTO_SETTLEMENT_RECHECK_MS,45_000);
- assert.equal(AUTO_SETTLEMENT_REQUIRED_CHECKS,8);
+ assert.equal(AUTO_SETTLEMENT_RECHECK_MS,50_000);
+ assert.equal(AUTO_SETTLEMENT_REQUIRED_CHECKS,7);
 
  // A changed result or provider event chronology restarts the full 5-minute hold.
  const correctionAt=start+AUTO_SETTLEMENT_REQUIRED_CHECKS*AUTO_SETTLEMENT_RECHECK_MS;

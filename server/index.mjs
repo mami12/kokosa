@@ -81,7 +81,7 @@ import { installGracefulShutdown } from './lifecycle.mjs';
 configureAutomaticSettlementDelay({
   enabled: process.env.AUTO_SETTLEMENT_DELAY_ENABLED !== 'false',
   holdMs: Number(process.env.AUTO_SETTLEMENT_HOLD_MS) || 300000,
-  recheckMs: Number(process.env.AUTO_SETTLEMENT_RECHECK_MS) || 45000,
+  recheckMs: Number(process.env.AUTO_SETTLEMENT_RECHECK_MS) || 50000,
   maxGapMs: Number(process.env.AUTO_SETTLEMENT_MAX_GAP_MS) || 90000,
 });
 
