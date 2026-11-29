@@ -130,6 +130,12 @@ if(process.env.FOTMOB_LIVE_VERIFY==='true'){
  const liveticker=await fetchFotMobLiveticker(match.id,details,{force:true});
  const ltcAvailable=Array.isArray(liveticker?.events)&&liveticker?.hasUrl!==false;
  const ltcCornerEvents=fotMobLivetickerIncidents(liveticker,details);
+ const ltcDiagnostics={
+  firstEvents:(liveticker?.events??[]).slice(0,8),
+  cornerTextMatches:(liveticker?.events??[])
+   .filter(event=>/corner/i.test(JSON.stringify(event))).slice(0,15)
+ };
+ console.log('FOTMOB LTC REAL SHAPE '+JSON.stringify(ltcDiagnostics));
  const displayGoalEvents=fotMobIncidents(details).filter(event=>event.kind==='goal');
  const ltcCornerCountsMatch=real.cornersHome!=null&&real.cornersAway!=null&&
   ltcCornerEvents.filter(event=>event.team==='home').length===Number(real.cornersHome)&&
