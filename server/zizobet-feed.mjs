@@ -392,7 +392,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
       }
       const interval=Math.max(30000,Number(process.env.ZIZO_HISTORY_REFRESH_MS)||60000);
       const mismatchKinds=timelineCounterMismatches({Match:data.Match,
-       ...(Array.isArray(data.TimeLines)?{TimeLines:data.TimeLines}:{})});
+       ...(Array.isArray(eventRows)?{TimeLines:eventRows}:{})});
       let nextDelay=interval;
       if(mismatchKinds.length){
        const attempts=(historyMismatchAttempts.get(Number(id))??0)+1;
