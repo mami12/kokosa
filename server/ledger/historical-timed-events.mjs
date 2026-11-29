@@ -127,25 +127,43 @@ export async function persistHistoricalTimedEvents(matchId,payload,{database=poo
   const previous=(await client.query(
    'select sample_signature from app_match_event_coverage where match_id=$1 and provider=$2 and kind=$3 for update',
    [id,data.source,data.kind])).rows[0];
-  if(previous){
+  if(previous?.sample_signature===data.signature){
    await client.query('rollback');
-   return {stored:false,reason:previous.sample_signature===data.signature?'ALREADY_VERIFIED':'TIMELINE_CHANGED'};
+   return {stored:false,reason:'ALREADY_VERIFIED'};
   }
+  const now=new Date();
+  // A valid later provider snapshot may correct an earlier incident minute,
+  // actor, colour or event identity while preserving the same final totals.
+  // Retire the old active set first, then atomically activate the replacement.
+  // The enclosing match-result row lock serializes writers for this fixture.
+  if(previous)await client.query(`update app_match_event_fact
+    set active=false,observed_at=$4::timestamptz
+    where match_id=$1 and provider=$2 and kind=$3 and active=true`,
+    [id,data.source,data.kind,now]);
   for(const f of data.facts)await client.query(`insert into app_match_event_fact
      (match_id,provider,provider_event_id,kind,team,minute,seconds,card_color,phase,
-      player_id,player_name,active)
-     values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true)
-     on conflict(match_id,provider,provider_event_id,kind) do nothing`,
+      player_id,player_name,active,observed_at)
+     values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,$12::timestamptz)
+     on conflict(match_id,provider,provider_event_id,kind) do update set
+      team=excluded.team,minute=excluded.minute,seconds=excluded.seconds,
+      card_color=excluded.card_color,phase=excluded.phase,
+      player_id=excluded.player_id,player_name=excluded.player_name,
+      active=true,observed_at=excluded.observed_at`,
      [id,data.source,f.id,data.kind,f.team,f.minute,f.seconds,f.cardColor,f.phase,
-      f.playerId,f.playerName]);
-  const now=new Date();
-  const inserted=await client.query(`insert into app_match_event_coverage
+      f.playerId,f.playerName,now]);
+  const saved=await client.query(`insert into app_match_event_coverage
      (match_id,provider,kind,through_minute,count_home,count_away,
       complete,observed_at,confirmed_at,card_colors_verified,sample_signature,sample_first_seen_at)
      values($1,$2,$3,$4,$5,$6,true,$7,$7,$8,$9,$7)
-     on conflict(match_id,provider,kind) do nothing`,
+     on conflict(match_id,provider,kind) do update set
+      through_minute=excluded.through_minute,count_home=excluded.count_home,
+      count_away=excluded.count_away,complete=true,observed_at=excluded.observed_at,
+      confirmed_at=excluded.confirmed_at,card_colors_verified=excluded.card_colors_verified,
+      sample_signature=excluded.sample_signature,sample_first_seen_at=excluded.sample_first_seen_at
+     where app_match_event_coverage.sample_signature is distinct from excluded.sample_signature
+     returning sample_signature`,
      [id,data.source,data.kind,data.throughMinute,data.home,data.away,now,data.kind==='card',data.signature]);
-  if(inserted.rowCount!==1){
+  if(saved.rowCount!==1){
    await client.query('rollback');return {stored:false,reason:'CONCURRENT_UPDATE'};
   }
   // Clear only gaps consisting ENTIRELY of this verified event type.
