@@ -69,13 +69,13 @@ const make=(event,index,type,team,minute,injury,color=null,detail='')=>({
  phase:event?.phase??event?.scoreInfoTime??event?.period??null
 });
 
-export function fotMobTimedIncidents(rawEvents,details=null){
+export function fotMobTimedIncidents(rawEvents,details=null,statusHint=null){
  if(!Array.isArray(rawEvents))return {cornerEvents:[],cardEvents:[],cornerTimelineAvailable:false,cardTimelineAvailable:false};
  const home=details?.general?.homeTeam??details?.header?.teams?.[0]??{};
  const away=details?.general?.awayTeam??details?.header?.teams?.[1]??{};
  const statusLabels=[details?.header?.status?.reason?.short,
   details?.header?.status?.reason?.long,details?.header?.status?.reason?.text,
-  details?.general?.status?.reason?.short].filter(Boolean).join(' ');
+  details?.general?.status?.reason?.short,statusHint].filter(Boolean).join(' ');
  const extraTimeFinished=/\b(?:aet|after\s*extra\s*time|after\s*et|extra[- ]?time)\b/i.test(statusLabels);
  const sideOf=e=>{
   if(e?.isHome===true||e?.isHomeTeam===true||e?.is_home===true||e?.team?.isHome===true)return 'home';
