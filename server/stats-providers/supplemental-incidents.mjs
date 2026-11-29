@@ -193,7 +193,7 @@ export function fotMobLivetickerIncidents(payload,details){
   const commentaryCorner=['comment','highlight'].includes(label)&&/\\bcorner(?:s)?\\b/i.test(description);
   if(!explicitCorner&&!commentaryCorner)continue;
   const team=sideOfText(description)??(
-   explicitCorner&&['home','away'].includes(String(event.teamEvent??'').toLowerCase())
+   ['home','away'].includes(String(event.teamEvent??'').toLowerCase())
     ?String(event.teamEvent).toLowerCase():null);
   if(!team)continue;
   const rawMain=event.time?.main??event.time?.display??event.time?.label??event.time;
