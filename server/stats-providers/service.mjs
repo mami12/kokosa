@@ -1,14 +1,14 @@
 import {displayTeamStatistics,displayGoalIntervals} from './display-stats.mjs';
 import {primaryGoalDisplay} from './primary-goal-display.mjs';
 import {enrichPrimaryActors} from './primary-actor-enrichment.mjs';
-import {SUPPLEMENTAL_INCIDENT_SQL,fotMobIncidents,backupIncidents,rawProviderIncidents,storeSupplementalIncidents} from './supplemental-incidents.mjs';
+import {SUPPLEMENTAL_INCIDENT_SQL,fotMobIncidents,fotMobLivetickerIncidents,backupIncidents,rawProviderIncidents,storeSupplementalIncidents} from './supplemental-incidents.mjs';
 import {teamStatisticsFromRow,verifiedFinalStatistics} from '../match-statistics.mjs';
 import {compareFinalStatistics,settlementStatisticFields} from '../ledger/settlement-review.mjs';
 import {eventContract,eventSelectionSupported} from '../ledger/event-contract.mjs';
 import {isPlayerOfferMarket} from '../market-policy.mjs';
 import {supportedContract} from '../ledger/event-evidence.mjs';
 import {canonical,uniqueFixture,teamsMatch,goalCapabilities,normalizeBsd,normalizeApiFootball,normalizeSportApi,normalizeWorld,normalizeGoalApi} from './adapters.mjs';
-import {findFotMobFixture,fetchFotMobDetails,parseFotMobPayload,candidateDateStrings,fotMobTransportStatus} from './match-recovery.mjs';
+import {findFotMobFixture,fetchFotMobDetails,fetchFotMobLiveticker,parseFotMobPayload,candidateDateStrings,fotMobTransportStatus} from './match-recovery.mjs';
 import {apiFootballTimedIncidents,bsdTimedIncidents,sportApiTimedIncidents,goalApiTimedIncidents} from './historical-incidents.mjs';
 import {supplementalRefreshMs,fixtureLive,prematchSoon,sportingFingerprint} from './realtime-policy.mjs';
 const query=async(...a)=>(await import('../db.mjs')).query(...a);
@@ -350,7 +350,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    // Recheck even after the first successful archive: live incident lists grow.
    // The bounded 45s cadence avoids polling every live fixture or hammering FotMob.
    const detailTimelineRetryMs=Math.max(30000,Number(env.STATS_DETAIL_TIMELINE_RETRY_MS)||45000);
-   const detailTimelineRefresh=detailTimelineRequested&&fixtureLive(row)&&
+   const detailTimelineRefresh=detailTimelineRequested&&(fixtureLive(row)||final)&&
     (!Number.isFinite(detailTimelineAttemptedAt)||detailTimelineAttemptedAt<=0||
      now()-detailTimelineAttemptedAt>=detailTimelineRetryMs);
    const requiredKey=[...requiredForMatch].sort().join('|');
@@ -498,26 +498,45 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
       if(!details){
        if(fotmobReviewNeeded)unavailable.fotmob=fotMobTransportStatus().lastError??'FOTMOB_DETAILS_UNAVAILABLE';
       }else{
+       // FotMob's matchDetails event list reliably supplies goals/cards, but
+       // corner commentary is carried by its separate /api/data/ltc stream.
+       // Fetch LTC only for an actively opened fixture or a pending corner
+       // contract, never fan it out across every live match.
+       const needsFotMobCorners=detailTimelineRefresh||finalTimelineNeeds.includes('corner');
+       const liveticker=needsFotMobCorners
+        ?await fetchFotMobLiveticker(fm.match.id,details,{force:urgent.has(id)||detailTimelineRefresh})
+        :null;
+       const ltcTimelineAvailable=Array.isArray(liveticker?.events)&&liveticker?.hasUrl!==false;
+       const ltcCorners=fotMobLivetickerIncidents(liveticker,details);
        const parsed=parseFotMobPayload(fm.match,details);
+       const fotmobCornerEvents=ltcCorners.length?ltcCorners:parsed.cornerEvents;
+       const fotmobCornerTimelineAvailable=ltcTimelineAvailable||parsed.cornerTimelineAvailable===true;
+       const fotmobThroughMinute=Math.max(Number(parsed.timelineThroughMinute)||91,
+        ...fotmobCornerEvents.map(event=>Number(event.minute)+Number(event.addedMinute??0))
+         .filter(minute=>Number.isSafeInteger(minute)&&minute>=0&&minute<=130));
        // FotMob may fill missing Zizobet corner or card chronology only when
        // this exact fixture and its FT score match the archived primary result.
        const rawTimeline=details?.content?.matchFacts?.events?.events;
        if(final&&parsed.timelineFinished&&result&&Number(parsed.homeScore)===Number(result.home_score)&&
-          Number(parsed.awayScore)===Number(result.away_score)&&Array.isArray(rawTimeline)){
+          Number(parsed.awayScore)===Number(result.away_score)&&
+          (Array.isArray(rawTimeline)||ltcTimelineAvailable)){
        for(const kind of finalTimelineNeeds.filter(kind=>kind==='corner'||kind==='card')){
-         const events=kind==='corner'?parsed.cornerEvents:parsed.cardEvents;
-         const timelineAvailable=kind==='corner'?parsed.cornerTimelineAvailable:parsed.cardTimelineAvailable;
+         const events=kind==='corner'?fotmobCornerEvents:parsed.cardEvents;
+         const timelineAvailable=kind==='corner'?fotmobCornerTimelineAvailable:parsed.cardTimelineAvailable;
          // Never infer a provider's final total from the same event list we are
          // trying to validate. FotMob must supply explicit FT team counters too.
          const homeCount=kind==='corner'?parsed.cornersHome:parsed.cardsHome;
          const awayCount=kind==='corner'?parsed.cornersAway:parsed.cardsAway;
          if(homeCount==null||awayCount==null)continue;
          await persistTimedKind('fotmob',kind,homeCount,awayCount,events,timelineAvailable,
-          parsed.homeScore,parsed.awayScore,parsed.timelineThroughMinute??91);
+          parsed.homeScore,parsed.awayScore,kind==='corner'?fotmobThroughMinute:(parsed.timelineThroughMinute??91));
         }
        }
        try{
-        const incidents=fotMobIncidents(details).filter(item=>['goal','corner','card'].includes(item.kind));
+        const detailsIncidents=fotMobIncidents(details).filter(item=>
+         ['goal','card'].includes(item.kind)||(!ltcCorners.length&&item.kind==='corner'));
+        const incidents=[...detailsIncidents,...ltcCorners]
+         .filter(item=>['goal','corner','card'].includes(item.kind));
         const cardIncidents=incidents.filter(item=>item.kind==='card');
         const eventList=details?.content?.matchFacts?.events?.events;
         const shotList=details?.content?.shotmap?.shots;
@@ -536,22 +555,21 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
          Number(parsed.homeScore)===Number(result.home_score)&&
          Number(parsed.awayScore)===Number(result.away_score);
         if(sameFinalScore)reconcileKind('goal',parsed.homeScore,parsed.awayScore,Array.isArray(eventList));
-        reconcileKind('corner',parsed.cornersHome,parsed.cornersAway,parsed.cornerTimelineAvailable);
+        reconcileKind('corner',parsed.cornersHome,parsed.cornersAway,fotmobCornerTimelineAvailable);
         reconcileKind('card',parsed.cardsHome,parsed.cardsAway,parsed.cardTimelineAvailable);
         reconcileKind('foul',parsed.statistics?.fouls?.home,parsed.statistics?.fouls?.away,Array.isArray(eventList));
         reconcileKind('shot',parsed.statistics?.shots?.home,parsed.statistics?.shots?.away,Array.isArray(shotList));
         await storeSupplementalIncidents(Number(id),'fotmob',fm.match.id,incidents,
-         {execute:runQuery,payload:details,completeKinds});
-        entry.fotmobTimelineChecked=true;
-        // FotMob's timed corner/card timelines are eligible only through the
-        // separate historical validator; goal rows remain display-only and
-        // never become canonical goal/score evidence.
+         {execute:runQuery,payload:{matchDetails:details,liveticker:liveticker??null},completeKinds});
+        entry.fotmobTimelineChecked=ltcTimelineAvailable;
+        // FotMob goal rows remain display-only. Timed corner/card facts enter
+        // the settlement ledger only after independent score and counter checks.
         await enrichPrimaryActors(Number(id),'fotmob',primaryActors,cardIncidents,{execute:runQuery});
         await refreshActors();
        }catch(error){
         console.warn('[supplemental incident archive]',String(error?.message??error));
        }
-       const fmValues={
+              const fmValues={
         possession:parsed.statistics.possession,
         shots:parsed.statistics.shots,
         shotsOnTarget:parsed.statistics.shotsOnTarget,
