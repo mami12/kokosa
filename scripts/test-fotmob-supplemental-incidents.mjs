@@ -61,6 +61,42 @@ assert.deepEqual(settlementTimeline.facts.map(row=>row.minute),[27,35,47]);
 assert.deepEqual(settlementTimeline.facts.map(row=>row.team),['home','away','home']);
 
 
+
+const realLtcShape={
+ hasUrl:true,
+ events:[
+  {messageId:'en:corner-home-72',optaEventId:26453087200056,teamEvent:'away',
+   type:'highlight',text:'Everton win a corner on the left, and Alisson punches out.',
+   time:{main:'72‎’‎',added:null},elapsed:72,elapsedPlus:-1},
+  {messageId:'en:corner-home-3',optaEventId:26453080300013,teamEvent:'away',
+   type:'highlight',text:'Garner bends a fine free-kick over the wall, and Alisson parries behind. The visitors then just about deal with the resulting corner.',
+   time:{main:'3‎’‎',added:null},elapsed:3,elapsedPlus:-1},
+  {messageId:'en:corner-away-48',optaEventId:26453084800043,teamEvent:'away',
+   type:'comment',text:'Garner gives away a free kick, but an Everton touch takes it behind for a corner.',
+   time:{main:'48‎’‎',added:null},elapsed:48,elapsedPlus:-1},
+  {messageId:'en:corner-away-40',optaEventId:26453084000035,teamEvent:'away',
+   type:'comment',text:'A poor pass gives Liverpool another corner.',
+   time:{main:'40‎’‎',added:null},elapsed:40,elapsedPlus:-1},
+  {messageId:'en:corner-home-52',optaEventId:26453085200045,teamEvent:'away',
+   type:'comment',text:'The cross is diverted behind, and the hosts have a corner.',
+   time:{main:'52‎’‎',added:null},elapsed:52,elapsedPlus:-1},
+  {messageId:'en:corner-away-38',optaEventId:26453083800034,teamEvent:'away',
+   type:'comment',text:'Szoboszlai sends in a right-sided corner, but Mykolenko clears. O’Brien clears another delivery for a corner again.',
+   time:{main:'38‎’‎',added:null},elapsed:38,elapsedPlus:-1}
+ ]
+};
+const realLtcIncidents=fotMobLivetickerIncidents(realLtcShape,{
+ general:{homeTeam:{name:'Everton',shortName:'EVE'},awayTeam:{name:'Liverpool',shortName:'LIV'}},
+ header:{teams:[{name:'Everton',shortName:'EVE'},{name:'Liverpool',shortName:'LIV'}]}
+});
+assert.equal(realLtcIncidents.length,7,
+ 'Real FotMob comment/highlight rows are parsed, including two corners described in one commentary row');
+assert.deepEqual(realLtcIncidents.map(row=>[row.team,row.minute]),[
+ ['home',72],['home',3],['away',48],['away',40],['home',52],['away',38],['away',38]
+]);
+assert.ok(realLtcIncidents.every(row=>row.type==='corner'&&row.id===row.providerEventId),
+ 'Real LTC commentary events retain stable IDs and the historical corner contract type');
+
 const incidents=fotMobIncidents(details);
 assert.equal(incidents.length,4,'FotMob incident archive retains timed goals, corners and cards');
 const find=(kind,id)=>incidents.find(item=>item.kind===kind&&item.providerEventId===id);
