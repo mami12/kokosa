@@ -182,17 +182,38 @@ export function fotMobLivetickerIncidents(payload,details){
  for(const [index,event] of eventRows.entries()){
   if(!event||typeof event!=='object'||event.cancelled===true||event.canceled===true||
      event.disabled===true||event.isDisallowed===true||event.isPenaltyShootoutEvent===true)continue;
-  const label=String(event.type??event.eventType??event.event_type??'').trim()
-   .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()
-   .replace(/[_-]+/g,' ').replace(/\s+/g,' ');
+  const labels=[event.eventType,event.event_type,event.type]
+   .filter(value=>value!=null).map(value=>String(value).trim()
+    .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()
+    .replace(/[_-]+/g,' ').replace(/\s+/g,' '));
+  const label=labels.find(value=>/^(?:corner(?: kick)?(?: awarded| won| taken)?)$/.test(value))||
+   labels.find(value=>['comment','highlight'].includes(value))||labels[0]||'';
   const description=String(event.text??event.comment??event.description??event.message??'')
    .replace(/[\u200e\u200f\u202a-\u202e]/g,'').replace(/\s+/g,' ').trim();
-  const explicitCorner=/^(?:corner|corner kick|corner awarded)$/.test(label);
+  const explicitCorner=/^(?:corner(?: kick)?(?: awarded| won| taken)?)$/.test(label);
   const commentaryCorner=['comment','highlight'].includes(label)&&/\bcorner(?:s)?\b/i.test(description);
   if(!explicitCorner&&!commentaryCorner)continue;
-  const team=sideOfText(description)??(
-   ['home','away'].includes(String(event.teamEvent??'').toLowerCase())
-    ?String(event.teamEvent).toLowerCase():null);
+  const structuredSide=()=>{
+   if(event.isHome===true||event.isHomeTeam===true||event.is_home===true||
+      event.team?.isHome===true)return 'home';
+   if(event.isHome===false||event.isHomeTeam===false||event.is_home===false||
+      event.team?.isHome===false)return 'away';
+   const teamId=event.teamId??event.team_id??event.team?.id;
+   if(teamId!=null&&homeTeam?.id!=null&&String(teamId)===String(homeTeam.id))return 'home';
+   if(teamId!=null&&awayTeam?.id!=null&&String(teamId)===String(awayTeam.id))return 'away';
+   const candidates=[event.side,event.teamSide,event.team_side,event.teamEvent,
+    event.teamName,event.team_name,event.team?.name,
+    typeof event.team==='string'?event.team:null].filter(value=>value!=null);
+   for(const value of candidates){
+    const side=String(value).trim().toLowerCase();
+    if(['home','home team','h','1'].includes(side))return 'home';
+    if(['away','away team','a','2'].includes(side))return 'away';
+    if(labelsFor(homeTeam).includes(normalize(value)))return 'home';
+    if(labelsFor(awayTeam).includes(normalize(value)))return 'away';
+   }
+   return null;
+  };
+  const team=sideOfText(description)??structuredSide();
   if(!team)continue;
   const rawMain=event.time?.main??event.time?.display??event.time?.label??event.time;
   const parsedMain=minutes(rawMain);
