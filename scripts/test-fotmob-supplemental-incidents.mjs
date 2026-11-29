@@ -8,7 +8,7 @@ const details={
  content:{
   matchFacts:{events:{events:[
    {type:'Goal',eventId:'goal-1',isHome:true,time:'12',player:{id:1,name:'Home Scorer'}},
-   {type:'Corner Kick',eventId:'corner-1',teamId:22,time:'45+2'},
+   {event_type:'CornerKick',eventId:'corner-1',teamId:22,time:'45+2'},
    {type:'YellowCard',eventId:'yellow-1',team:{id:11},time:{elapsed:67,extra:3},
     player:{id:2,name:'Booked Home'}},
    {type:'Card',eventId:'red-1',isHome:false,time:'88',card:'Red'},
