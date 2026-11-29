@@ -102,7 +102,7 @@
 .zshop-score-table>div:first-child{border-bottom:1px solid #ffffff25;font-size:11px}
 .zshop-score-table strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .zshop-score-table span{text-align:center}
-.zshop-red-card-icon{display:inline-block;width:9px;height:13px;border-radius:1px;background:#e53935;border:1px solid #ff7777;vertical-align:middle;box-shadow:0 0 0 1px #0005}
+.zshop-card-icon{display:inline-block;width:9px;height:13px;border-radius:1px;border:1px solid;vertical-align:middle;box-shadow:0 0 0 1px #0005}.zshop-yellow-card-icon{background:#fdd835;border-color:#fff176}.zshop-red-card-icon{background:#e53935;border-color:#ff7777}
 .zshop-score-table .zs-score{font-size:16px;color:#ffda45;font-weight:bold}
 .zshop-detail-info{display:flex;align-items:center;justify-content:center;gap:8px;min-height:30px;background:#3f4754;font-size:12px}
 .zshop-detail-info.is-live{background:#426f4b}
