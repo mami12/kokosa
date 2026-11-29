@@ -1,5 +1,6 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {reviewReason,manualReviewQueue} from '../server/ledger/manual-review-queue.mjs';
 import {manualSettlement} from '../server/ledger/financial-monitoring.mjs';
 import {SETTLEMENT_REVIEW_SQL} from '../server/ledger/settlement-review.mjs';
@@ -202,4 +203,24 @@ assert.equal(result.changed.length,1);
 assert.deepEqual(writes,[{id:lineId,status:'VOID'}]);
 assert.match(SETTLEMENT_REVIEW_SQL,/PENDING','WON','LOST','VOID/);
 await assert.rejects(()=>manualSettlement({lineId:otherId,status:'NOT_VALID',reason:'x',source:'x'},admin,{database}),e=>e.status===400);
+
+const adminQueueUi=readFileSync(new URL('../web/src/components/Admin/ManualReviewQueue.tsx',import.meta.url),'utf8');
+assert.ok(adminQueueUi.includes('setAllTickets(allRows)'), 'the admin match groups load every ticket status');
+assert.ok(adminQueueUi.includes('limit: pageSize, offset'), 'the admin ticket list requests every page');
+assert.ok(!adminQueueUi.includes("rows.filter((ticket: any) => ticket.status === 'PENDING')"),
+ 'the match groups must not filter out settled, cancelled, reverted or cashed-out tickets');
+assert.ok(adminQueueUi.includes("statusText(String(ticket.status ?? 'PENDING'))"),
+ 'each grouped ticket displays its actual status');
+assert.ok(adminQueueUi.includes("CASHED_OUT: 'Cash Out'"), 'cash-out status has a distinct admin label');
+assert.ok(adminQueueUi.includes("CANCELLED: 'Anuluar'"), 'cancelled status has a distinct admin label');
+assert.ok(adminQueueUi.includes("REVERTED: 'Rikthyer'"), 'reverted status has a distinct admin label');
+
+const logicalTicketsSource=readFileSync(new URL('../server/ledger/bets.mjs',import.meta.url),'utf8');
+assert.ok(logicalTicketsSource.includes('offset = 0'), 'logical-ticket pagination is backwards-compatible by default');
+assert.ok(logicalTicketsSource.includes('limit ${limitIndex} offset ${offsetIndex}'),
+ 'the logical-ticket query applies both page size and page offset');
+const adminRoutesSource=readFileSync(new URL('../server/ledger/admin.mjs',import.meta.url),'utf8');
+assert.ok(adminRoutesSource.includes('const offset = Math.max(0,Math.trunc(Number(req.query.offset)||0));'),
+ 'the admin tickets endpoint accepts a non-negative page offset');
+
 console.log('PASS manual review queue and selection-specific audited decisions; no real wallet writes');
