@@ -2,6 +2,7 @@
  * Source-labelled event archive for opened/watched fixtures. Never use these
  * partial secondary timelines as automatic settlement evidence.
  * Primary Zizobet goals/corners/cards/fouls remain in app_match_event_fact.
+ * FotMob contributes cards only; its corner list is not available in this feed.
  */
 import {createHash} from 'node:crypto';
 
@@ -96,10 +97,11 @@ export function fotMobIncidents(details){
    const label=String(e?.type??e?.eventType??'').trim()
     .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()
     .replace(/[_-]+/g,' ').replace(/\s+/g,' ');
+   // FotMob goal, corner and card rows are retained as a separate display archive.
+   // They are advisory only. They never become financial evidence merely by being present.
    const kind=/^(?:goal|own goal|score change|scoring)$/.test(label)?'goal':
-    /card|booking|caution|sending off|dismissal/.test(label)?'card':
-    /corner/.test(label)?'corner':
-    /foul/.test(label)?'foul':null;
+    /corner(?: kick)?|corner awarded/.test(label)?'corner':
+    /card|booking|caution|sending off|dismissal/.test(label)?'card':null;
    if(!kind)continue;
    const clock=minutes(e.time??e.timeStr??e.minute??e.clock);
    const added=count(e.addedTime??e.added_time??e.minuteAdded??e.minAdded??e.time?.added??e.time?.extra);
@@ -112,19 +114,6 @@ export function fotMobIncidents(details){
     cardColor:kind==='card'?/red/i.test(cardText)?'red':
      /yellow/i.test(cardText)?'yellow':null:null,
     onTarget:null,sourceOrder:i,raw:e});
-  }
- }
- if(Array.isArray(shots)){
-  for(const [i,s] of shots.entries()){
-   const clock=minutes(s.time??s.min??s.minute);
-   const added=count(s.minAdded??s.addedMinute??0);
-   if(added!==null&&added>0&&clock.minute!==null)clock.addedMinute=added;
-   result.push({kind:'shot',team:teamOf(s),...clock,
-    playerId:s.playerId??s.player?.id??null,
-    playerName:nameOf(s.playerName??s.player?.name??s.fullName),
-    providerEventId:eventId('fotmob','shot',i,s),
-    cardColor:null,onTarget:typeof s.isOnTarget==='boolean'?s.isOnTarget:null,
-    sourceOrder:i,raw:s});
   }
  }
  return result;
@@ -190,7 +179,8 @@ export async function storeSupplementalIncidents(matchId,provider,fixtureId,rows
  if(!Number.isSafeInteger(id)||id<=0||!providers.has(source)||
   fixtureId==null||!String(fixtureId).trim()||typeof execute!=='function'||!Array.isArray(rows))
   return {stored:0,reason:'SOURCE_FIXTURE_UNVERIFIED'};
- const valid=rows.filter(row=>kinds.has(row?.kind)&&
+ const normalized=rows.filter(row=>kinds.has(row?.kind)&&
+  row.providerEventId!=null&&String(row.providerEventId).trim()!==''&&
   (row.team==null||['home','away'].includes(row.team))&&
   (row.minute==null||Number.isSafeInteger(row.minute)&&row.minute>=0&&row.minute<=130)&&
   (row.addedMinute==null||Number.isSafeInteger(row.addedMinute)&&row.addedMinute>=0&&row.addedMinute<=30))
@@ -204,6 +194,29 @@ export async function storeSupplementalIncidents(matchId,provider,fixtureId,rows
    card_color:row.cardColor??null,on_target:row.onTarget??null,
    raw:row.raw??{}
   }));
+ // PostgreSQL cannot update the same ON CONFLICT key twice in one INSERT.
+ // Providers occasionally repeat an incident in a single timeline response;
+ // collapse those copies before sending the batch while keeping the richest
+ // available representation of that provider event.
+ const identityFields=['team','minute','added_minute','seconds','source_order',
+  'player_id','player_name','card_color','on_target'];
+ const completeness=row=>identityFields.filter(field=>row[field]!=null).length;
+ const uniqueByIdentity=new Map();
+ for(const row of normalized){
+  const key=JSON.stringify([row.provider_event_id,row.kind]);
+  const previous=uniqueByIdentity.get(key);
+  if(!previous){uniqueByIdentity.set(key,row);continue;}
+  const preferred=completeness(row)>=completeness(previous)?row:previous;
+  const fallback=preferred===row?previous:row;
+  const merged={...fallback,...preferred};
+  for(const field of identityFields)merged[field]=preferred[field]??fallback[field]??null;
+  merged.raw=preferred.raw??fallback.raw??{};
+  uniqueByIdentity.set(key,merged);
+ }
+ const valid=[...uniqueByIdentity.values()];
+ // Retire old source rows only when the provider's event list independently
+ // reconciles with the explicit team counters. Partial corner lists are kept
+ // as advisory rows and never treated as zero or as settlement proof.
  const certifiedKinds=[...new Set(completeKinds)].filter(kind=>kinds.has(kind));
  if(certifiedKinds.length){
   const ids=valid.filter(row=>certifiedKinds.includes(row.kind)).map(row=>row.provider_event_id);
