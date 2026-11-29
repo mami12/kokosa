@@ -97,10 +97,10 @@ export function fotMobIncidents(details){
    const label=String(e?.type??e?.eventType??'').trim()
     .replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()
     .replace(/[_-]+/g,' ').replace(/\s+/g,' ');
-   // Keep FotMob goal and card rows in its source-labelled display archive.
-   // They are advisory only: financial goal settlement remains Zizobet-only.
-   // FotMob's sparse list does not provide a dependable corner chronology.
+   // FotMob goal, corner and card rows are retained as a separate display archive.
+   // They are advisory only. They never become financial evidence merely by being present.
    const kind=/^(?:goal|own goal|score change|scoring)$/.test(label)?'goal':
+    /corner(?: kick)?|corner awarded/.test(label)?'corner':
     /card|booking|caution|sending off|dismissal/.test(label)?'card':null;
    if(!kind)continue;
    const clock=minutes(e.time??e.timeStr??e.minute??e.clock);
@@ -180,7 +180,6 @@ export async function storeSupplementalIncidents(matchId,provider,fixtureId,rows
   fixtureId==null||!String(fixtureId).trim()||typeof execute!=='function'||!Array.isArray(rows))
   return {stored:0,reason:'SOURCE_FIXTURE_UNVERIFIED'};
  const normalized=rows.filter(row=>kinds.has(row?.kind)&&
-  !(source==='fotmob'&&row?.kind==='corner')&&
   row.providerEventId!=null&&String(row.providerEventId).trim()!==''&&
   (row.team==null||['home','away'].includes(row.team))&&
   (row.minute==null||Number.isSafeInteger(row.minute)&&row.minute>=0&&row.minute<=130)&&
@@ -215,11 +214,10 @@ export async function storeSupplementalIncidents(matchId,provider,fixtureId,rows
   uniqueByIdentity.set(key,merged);
  }
  const valid=[...uniqueByIdentity.values()];
- // Retire legacy FotMob corner rows from older releases. FotMob does not
- // provide a usable corner timeline; only its card rows can be complete.
- const certifiedKinds=[...new Set([
-  ...completeKinds,...(source==='fotmob'?['corner']:[])
- ])].filter(kind=>kinds.has(kind));
+ // Retire old source rows only when the provider's event list independently
+ // reconciles with the explicit team counters. Partial corner lists are kept
+ // as advisory rows and never treated as zero or as settlement proof.
+ const certifiedKinds=[...new Set(completeKinds)].filter(kind=>kinds.has(kind));
  if(certifiedKinds.length){
   const ids=valid.filter(row=>certifiedKinds.includes(row.kind)).map(row=>row.provider_event_id);
   // Preserve corrections for audit, but do not keep withdrawn source events active.
