@@ -5,6 +5,7 @@
  * FotMob contributes cards only; its corner list is not available in this feed.
  */
 import {createHash} from 'node:crypto';
+import {teamsMatch} from './adapters.mjs';
 
 export const SUPPLEMENTAL_INCIDENT_SQL=String.raw`
 create table if not exists app_supplemental_match_incident (
@@ -75,6 +76,8 @@ export function fotMobIncidents(details){
  const homeId=homeTeam?.id??null,awayId=awayTeam?.id??null;
  const normalize=value=>String(value??'').normalize('NFD')
   .replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ const matchesTeam=(name,team)=>[team?.name,team?.shortName].some(label=>
+  label&&((normalize(name)&&normalize(name)===normalize(label))||teamsMatch(name,label)));
  const teamOf=e=>{
   if(e?.isHome===true||e?.isHomeTeam===true||e?.is_home===true||e?.team?.isHome===true)return 'home';
   if(e?.isHome===false||e?.isHomeTeam===false||e?.is_home===false||e?.team?.isHome===false)return 'away';
@@ -86,8 +89,8 @@ export function fotMobIncidents(details){
   if(id!=null&&awayId!=null&&String(id)===String(awayId))return 'away';
   const name=e?.teamName??e?.team_name??e?.team?.name??e?.team;
   const normalized=normalize(name);
-  if(normalized&&normalized===normalize(homeTeam?.name))return 'home';
-  if(normalized&&normalized===normalize(awayTeam?.name))return 'away';
+  if(normalized&&matchesTeam(name,homeTeam))return 'home';
+  if(normalized&&matchesTeam(name,awayTeam))return 'away';
   return null;
  };
  if(Array.isArray(eventRows)){
