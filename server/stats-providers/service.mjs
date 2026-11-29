@@ -525,7 +525,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
          const events=kind==='corner'?fotmobCornerEvents:parsed.cardEvents;
          const timelineAvailable=kind==='corner'?fotmobCornerTimelineAvailable:parsed.cardTimelineAvailable;
          // Never infer a provider's final total from the event list being
-         // validated. For cards, use FotMob's own complete pair when present;
+         // validated. For corners/cards, use FotMob's own complete pair when present;
          // otherwise the archived Zizobet FT pair independently validates it.
          // persistHistoricalTimedEvents rejects any disagreement with Zizobet.
          const providerPair=kind==='corner'
