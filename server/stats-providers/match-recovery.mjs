@@ -187,7 +187,7 @@ export function parseFotMobPayload(summary, details = null) {
   const isFinished=!extended&&statusFinished;
   const timelineFinished=!penaltyShootout&&(statusFinished||afterExtraTime);
   
-  // Number('') is zero: never manufacture a 0-0 when FotMob omits its score.  // Number('') is zero: never manufacture a 0-0 when FotMob omits its score.
+  // Number('') is zero: never manufacture a 0-0 when FotMob omits its score.
   const scoreStr = header?.status?.scoreStr || summary?.status?.scoreStr || null;
   const scoreParts = typeof scoreStr==='string'?scoreStr.match(/^\s*(\d{1,2})\s*[-:]\s*(\d{1,2})\s*$/):null;
   const scoreNumber=value=>value!=null&&value!==''&&Number.isSafeInteger(Number(value))&&
