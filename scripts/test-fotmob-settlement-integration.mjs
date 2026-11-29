@@ -148,7 +148,8 @@ try{
   ['home',50],['away',6],['away',26],['away',37],['away',54],['away',55],
   ['away',68],['away',75],['away',78],['away',85],['away',91]
  ].map(([team,minute],index)=>({
-  id:'seriea-corner-'+index,type:'corner',team,minute,injury:0
+  id:'seriea-corner-'+index,type:'corner',team,
+  minute:minute===91?90:minute,injury:minute===91?1:0
  }));
  const detailCornerEvents=officialCornerEvents.filter(event=>event.minute!==37);
  const ltcCornerEvents=officialCornerEvents.filter(event=>[6,37,85].includes(event.minute));
@@ -176,6 +177,14 @@ try{
  const sameMinuteMerged=mergeFotMobCornerTimelines(sameMinuteLtc,sameMinuteDetail,{home:0,away:2});
  assert.equal(sameMinuteMerged.length,2,
   'same-minute incidents are not collapsed within a single FotMob endpoint');
+
+ const stoppageDuplicate=mergeFotMobCornerTimelines(
+  [{id:'ltc-91',type:'corner',team:'away',minute:90,injury:1}],
+  [{id:'details-91',type:'corner',team:'away',minute:91,injury:0}],
+  {home:0,away:1}
+ );
+ assert.equal(stoppageDuplicate.length,1,
+  '90+1 and 91 are the same incident slot across the two FotMob endpoints');
 
  const napoliMatchId=92820263;
  await run(`insert into app_match_result(match_id,home_team,away_team,home_score,away_score,
