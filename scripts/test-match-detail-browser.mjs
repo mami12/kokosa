@@ -151,7 +151,7 @@ try{
  // The fixture caps Axios timeouts so both automatic retries run quickly.
  await page.waitForSelector('[role="alert"]',{timeout:20000});await absent('107');
  modes.delete('108');await retry();await loaded('108');
- modes.set('108','missing');await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ modes.set('108','missing');await navigate('107');await loaded('107');await navigate('108');
  await page.waitForSelector('[role="alert"]');await absent('108');
  held.delete('108');modes.set('108','hold');await retry();const retryResponse=await waitForHeld('108');
  await absent('108');assert.ok(await page.$('[role="alert"]'),'a retry does not temporarily reopen unavailable quotes');
