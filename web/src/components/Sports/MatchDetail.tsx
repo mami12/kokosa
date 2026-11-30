@@ -154,7 +154,7 @@ export default function MatchDetail() {
     if(!id)return;
     let active=true,sequence=0,busy=false,refreshQueued=false,nextOffset=0,more=false,loadedOnce=false,retryTimer:number|null=null;
     let fullMarketTimer:number|null=null,fullMarketAttempts=0;
-    const controller=new AbortController();
+    let requestController:AbortController|null=null;
     const PAGE=40;
     setMarkets([]);setCategoryLoading(true);setMarketLoadingMore(false);setHasMoreMarkets(false);
     const fetchPage=async(offset:number,first=false,attempt=0)=>{
@@ -163,6 +163,8 @@ export default function MatchDetail() {
       if(offset>0)setMarketLoadingMore(true);
       else if(first)setCategoryLoading(true);
       const requestId=++sequence;
+      const controller=new AbortController();
+      requestController=controller;
       try{
         const res=await apiClient.get(`/matches/${id}`,{
           signal:controller.signal,timeout:12000,
@@ -222,15 +224,28 @@ export default function MatchDetail() {
             timedOut:error?.code==='ECONNABORTED'||error?.code==='ETIMEDOUT'});
         }else console.warn('[match detail] background market page failed',error?.message);
       }finally{
-        busy=false;
-        if(active){
+        // An older request may finish after a manual retry has superseded it.
+        // Only the current request owns the loading/busy state.
+        if(active&&requestId===sequence){
+          busy=false;requestController=null;
           setCategoryLoading(false);setMarketLoadingMore(false);
           if(refreshQueued){refreshQueued=false;void fetchPage(0);}
         }
       }
     };
     const refresh=(force=false)=>{
-      if(force){fullMarketAttempts=0;if(fullMarketTimer!==null){window.clearTimeout(fullMarketTimer);fullMarketTimer=null;}}
+      if(force){
+        fullMarketAttempts=0;
+        if(fullMarketTimer!==null){window.clearTimeout(fullMarketTimer);fullMarketTimer=null;}
+        // A second manual Retry must replace a stalled request, not queue behind it.
+        if(busy){
+          sequence++;
+          refreshQueued=false;
+          busy=false;
+          requestController?.abort();
+          requestController=null;
+        }
+      }
       if(busy){refreshQueued=true;return;}
       void fetchPage(0,false);
     };
@@ -239,8 +254,8 @@ export default function MatchDetail() {
     void fetchPage(0,true);
     const timer=window.setInterval(()=>refresh(),20_000);
     return()=>{
-      active=false;refreshRef.current=null;moreMarketsRef.current=null;
-      controller.abort();
+      active=false;sequence++;refreshRef.current=null;moreMarketsRef.current=null;
+      requestController?.abort();requestController=null;
       if(fullMarketTimer!==null)window.clearTimeout(fullMarketTimer);
       if(retryTimer!==null)window.clearTimeout(retryTimer);
       window.clearInterval(timer);

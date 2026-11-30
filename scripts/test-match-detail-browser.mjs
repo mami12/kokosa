@@ -108,6 +108,16 @@ try{
  page.on('pageerror',error=>errors.push(error.message));await page.setRequestInterception(true);
  page.on('request',request=>request.url().startsWith(origin)||request.url().startsWith('data:')?request.continue():request.abort());
  await page.evaluateOnNewDocument(()=>{
+  // Keep the production 12-second timeout behavior, but shorten it only in
+  // this isolated browser fixture so timeout retries complete quickly.
+  const descriptor=Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype,'timeout');
+  if(descriptor?.get&&descriptor?.set){
+   Object.defineProperty(XMLHttpRequest.prototype,'timeout',{
+    configurable:true,enumerable:descriptor.enumerable,
+    get(){return descriptor.get.call(this);},
+    set(value){descriptor.set.call(this,Math.min(Number(value)||0,1500));}
+   });
+  }
   localStorage.setItem('lang','en');localStorage.setItem('token','isolated-detail-token');
   localStorage.setItem('app_favorite_matches','{"broken":true}');localStorage.setItem('app_alert_matches','null');
  });
@@ -138,8 +148,8 @@ try{
  modes.set('107','mismatch');await navigate('107');await page.waitForSelector('[role="alert"]');await absent('101');await absent('106');
  modes.delete('107');await retry();await loaded('107');
  modes.set('108','hold');await navigate('108');await waitForHeld('108');
- // The page retries two transient 12-second requests before showing the timeout state.
- await page.waitForSelector('[role="alert"]',{timeout:50000});await absent('107');
+ // The fixture caps Axios timeouts so both automatic retries run quickly.
+ await page.waitForSelector('[role="alert"]',{timeout:20000});await absent('107');
  modes.delete('108');await retry();await loaded('108');
  modes.set('108','missing');await page.evaluate(()=>window.dispatchEvent(new Event('online')));
  await page.waitForSelector('[role="alert"]');await absent('108');
