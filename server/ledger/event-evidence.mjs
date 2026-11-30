@@ -7,6 +7,7 @@ import {isRegularTimeEvent} from './event-contract.mjs';
 import {zizobetEventIdentities} from '../zizobet/event-identity.mjs';
 import {zizobetEventTime} from '../zizobet/event-time.mjs';
 import {zizobetStatisticsEventRows} from '../zizobet/statistics-events-source.mjs';
+import {isActiveZizobetEvent,isZizobetCornerNotTaken} from '../zizobet/event-reconciliation.mjs';
 export const needsEvents=m=>!!eventMarketRequirement(m)||/header|headed|own goal|scoring method|method of.*goal/i.test(m.market_name??m.name??'');
 /** One bounded snapshot per fixture, only while a matching ticket needs it.
  * Only Zizobet event evidence is eligible for financial settlement. */
@@ -69,19 +70,18 @@ export const saveEventEvidence=(id,payload)=>store.saveEventEvidence(id,payload)
 export const loadEventEvidence=id=>store.loadEventEvidence(id);
 export function normalizeEvents(data,source){
  let events=[];
- const active=e=>!e.disabled&&!e.cancelled&&!e.canceled&&
+ const genericActive=e=>!e.disabled&&!e.cancelled&&!e.canceled&&
   e.isCancelled!==true&&e.isCanceled!==true&&e.isDisallowed!==true&&e.disallowed!==true&&
   e.isOverturned!==true&&e.overturned!==true&&e.isConfirmed!==false&&
   !/cancelled|canceled|voided|disallowed|overturned|ruled\s*out/i.test(String(e.status??''));
+ const active=e=>source==='zizobet'?isActiveZizobetEvent(e):genericActive(e);
  if(source==='sportradar')events=(data.doc?.[0]?.data?.events??[]).map(e=>({disabled:!active(e),id:e._id,type:e.type==='goal'?'goal':e.type==='corner'?'corner':e.type==='card'?'card':e.type,team:e.team,minute:e.time,seconds:e.seconds,injury:e.injurytime,player:e.scorer?.name??e.player?.name,playerId:e.scorer?._id??e.player?._id,own:e.owngoal,header:e.header,penalty:e.penalty,card:e.card,shootout:e.time===-1,phase:e.period??null,updatedAt:e.updated_uts??e.uts}));
  if(source==='betgenius')events=Object.values(data.data?.details?.playByPlayInfo??{}).flat().map(e=>({disabled:!active(e),id:e.id??`${e.type}|${e.teamId}|${e.timestamp}`,type:e.type==='Goal'?'goal':e.type==='Corner'?'corner':e.type==='Card'?'card':e.type,team:e.teamId,minute:parseInt(e.clock),player:e.actionDetails?.playerName,own:e.actionDetails?.isOwn,header:e.actionDetails?.isHeader,penalty:e.actionDetails?.penalty,phase:e.phase,qualifier:e.phaseQualifier,shootout:/shoot/i.test(e.phase??''),updatedAt:Date.parse(e.updatedTimestamp??e.timestamp??'')}));
  // A corner counts only after it is TAKEN, not merely awarded. Zizobet
  // schemas are not assumed to expose this flag universally: when an explicit
  // unexecuted/awarded marker exists, never turn it into a financial incident.
  // A contradictory official corner counter then prevents timeline coverage.
- const cornerNotTaken=e=>e.type==='corner_kick'&&
-  (e.isTaken===false||e.taken===false||
-   /^(?:awarded|not[_ -]?taken|unexecuted|not[_ -]?executed)$/i.test(String(e.status??'').trim()));
+ const cornerNotTaken=isZizobetCornerNotTaken;
  const explicitOwnGoal=e=>{
   for(const raw of [e.isOwnGoal,e.ownGoal,e.own_goal,e.own]){
    if(typeof raw==='boolean')return raw;

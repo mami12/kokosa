@@ -1,6 +1,6 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
-import {zizobetStatisticsEventRows} from '../server/zizobet/statistics-events-source.mjs';
+import {zizobetStatisticsEventRows,zizobetStatisticsEventSectionPresent} from '../server/zizobet/statistics-events-source.mjs';
 import {normalizeLiveFrame} from '../server/ledger/live-observation-store.mjs';
 import {providerTimeline,mergeProviderTimeline} from '../server/live-event-timeline.mjs';
 
@@ -37,4 +37,20 @@ assert.deepEqual(zizobetStatisticsEventRows({
 assert.equal(zizobetStatisticsEventRows({
  MatchEvents:[{id:'stale'}]
 }),undefined);
+
+const malformedPrimary={
+ Match:{Score:'0:0',EventStatus:40,CornersTeam1:0,CornersTeam2:0},
+ MatchStatisticsAndEvents:{Data:{unrecognizedPayload:[{id:'hidden'}]}},
+ TimeLines:[{id:'stale',type:'score_change',team:1,gt:10}]
+};
+assert.equal(zizobetStatisticsEventRows(malformedPrimary),undefined,
+ 'An unknown dedicated primary section is not replaced with stale legacy events');
+assert.equal(zizobetStatisticsEventSectionPresent(malformedPrimary),true,
+ 'Presence of an unrecognized primary event section is still recorded');
+const malformedFrame=normalizeLiveFrame(malformedPrimary);
+assert.equal(malformedFrame.eventListAvailable,true,
+ 'Unknown primary payload shape is treated as present but unverified');
+assert.equal(malformedFrame.coverage.goalThrough,undefined,
+ 'Unknown primary payload shape cannot prove zero goals');
+
 console.log('PASS Zizobet Match statistics and events: canonical source, empty-list VAR corrections, stale event view ignored');

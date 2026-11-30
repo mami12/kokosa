@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import {pool} from '../db.mjs';
 import {normalizeEvents} from './event-evidence.mjs';
-import {zizobetStatisticsEventRows} from '../zizobet/statistics-events-source.mjs';
+import {zizobetStatisticsEventRows,zizobetStatisticsEventSectionPresent} from '../zizobet/statistics-events-source.mjs';
+import {zizobetTimelinePair,reconcileZizobetPair,pairMatchesTimeline} from '../zizobet/event-reconciliation.mjs';
 import {persistVerifiedEventFacts} from './match-event-facts.mjs';
 import {providerResultPair} from '../match-statistics.mjs';
 const whole=v=>v==null||v===''||!Number.isInteger(Number(v))||Number(v)<0?null:Number(v);
@@ -21,6 +22,7 @@ export function normalizeLiveFrame(data){
  const game=data?.Match??{};
  const finished=Number(game.EventStatus??game.MatchStatusID)===40;
  const timelineRows=zizobetStatisticsEventRows(data);
+ const timelineSectionPresent=zizobetStatisticsEventSectionPresent(data);
  // An authoritative FT status closes the match-wide event feed through stoppage time,
  // even when Zizobet leaves MatchTimeExtended at 90:00 on its final response.
  const clock=finished?130:asClock(game),goals=score(game);
@@ -29,11 +31,19 @@ export function normalizeLiveFrame(data){
  const runningCorners=providerResultPair(game,'Corners')??{
   home:whole(game.CornersTeam1),away:whole(game.CornersTeam2)
  };
- // The official final corner pair is the authoritative cumulative count when
- // the match has ended. The HT pair is stored separately and never replaces
- // the current live count or the full-time coverage counter.
- const corners=finished?(resultFullCorners??runningCorners):runningCorners;
- const cornerPeriods=resultHalfCorners&&resultFullCorners&&
+ // Reconcile the two native pairs against the canonical incident list.
+ // A stale RESULT_CORNERFT must not override a timeline that proves the
+ // cumulative CornersTeam1/2 pair, and vice versa.
+ const timelineCorners=zizobetTimelinePair(timelineRows,'corner');
+ const corners=finished
+  ?reconcileZizobetPair(runningCorners,resultFullCorners,timelineCorners)??runningCorners??resultFullCorners
+  :runningCorners;
+ // Period-result fields are usable only when their FT pair agrees with the
+ // reconciled match total. Otherwise period markets must use verified events.
+ const cornerTimelineConsistent=timelineSectionPresent
+  ?pairMatchesTimeline(resultFullCorners,timelineCorners)&&pairMatchesTimeline(corners,timelineCorners)
+  :pairMatchesTimeline(corners,resultFullCorners);
+ const cornerPeriods=resultHalfCorners&&resultFullCorners&&cornerTimelineConsistent&&
   resultFullCorners.home>=resultHalfCorners.home&&
   resultFullCorners.away>=resultHalfCorners.away
   ?{firstHalf:resultHalfCorners,
@@ -83,7 +93,7 @@ export function normalizeLiveFrame(data){
   },teams:{goal:goals,corner:corners,card:cards,foul:fouls,offside:offsides,
     yellowCard:yellows,redCard:reds},cardColorsVerified,events:events??[],
   coverage,ended:finished,...(cornerPeriods?{cornerPeriods}:{}),
-  eventListAvailable:!!events,rawTimeline,rawTimelineTruncated};
+  eventListAvailable:timelineSectionPresent||Array.isArray(timelineRows),rawTimeline,rawTimelineTruncated};
 }
 export const WATCHED_LIVE_LINES_SQL=
  'select l.id,l.live_contract,t.placed_at,false as is_lab from app_ticket_line l '+
@@ -148,6 +158,16 @@ export async function recordWatchedLiveFrame(matchId,data,{database=pool,now=Dat
   // in the raw archive. A second matching poll confirms the DB incident set.
   if(!skipVerifiedFacts)
    await persistVerifiedEventFacts(matchId,frame,client.query.bind(client),at);
+  const reconciledKinds=['goal','corner','card','foul'].filter(kind=>
+   frame.coverage?.[kind+'Through']!=null);
+  await client.query(
+   "insert into app_match_event_source_state(match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds,observed_at) "+
+   "values($1,'zizobet',$2,$3,$4,$5::text[],$6::timestamptz) "+
+   "on conflict(match_id,provider) do update set timeline_available=app_match_event_source_state.timeline_available OR excluded.timeline_available, "+
+   "timeline_complete=excluded.timeline_complete,timeline_truncated=excluded.timeline_truncated, "+
+   "reconciled_kinds=excluded.reconciled_kinds,observed_at=excluded.observed_at "+
+   "where excluded.observed_at>=app_match_event_source_state.observed_at",
+   [matchId,frame.eventListAvailable===true,frame.ended===true,frame.rawTimelineTruncated===true,reconciledKinds,at]);
   // A complete PRIMARY timeline reconciled with the same feed counters
   // recovers missing polls without using fabricated "zero event" intervals.
   const confirmed=await client.query(`select kind from app_match_event_coverage

@@ -199,6 +199,70 @@ assert.equal(shownLate.length,17,'All 17 corners must remain in the displayed hi
 assert.deepEqual(shownLate.slice(-2).map(e=>[e.minute,e.addedMinute,e.minuteLabel]),[
  [90,1,'90+1'],[90,4,'90+4']
 ],'Display timeline retains base minute, added minute and full stoppage-time label separately');
+// A final-result corner pair can lag behind the canonical chronology.
+// The correct pair is whichever native counter pair matches all taken corners.
+// One event ledger must reconcile goals, corners and both card colours.
+const allMarketRows=[
+ {id:'all-g1',type:'score_change',team:1,gt:12},
+ {id:'all-g2',type:'score_change',team:2,gt:38},
+ {id:'all-c1',type:'corner_kick',team:1,gt:15,isTaken:true},
+ {id:'all-c2',type:'corner_kick',team:2,gt:40,isTaken:true},
+ {id:'all-y1',type:'yellow_card',team:1,gt:50},
+ {id:'all-y2',type:'yellow_card',team:1,gt:62},
+ {id:'all-r1',type:'red_card',team:2,gt:80},
+ {id:'all-f1',type:'foul',team:1,gt:25},
+ {id:'all-f2',type:'foul',team:2,gt:55}
+];
+const allMarketFrame=normalizeLiveFrame({Match:{
+ EventStatus:40,MatchStatusID:40,Score:'1:1',MatchTimeExtended:'90:00',
+ CornersTeam1:1,CornersTeam2:1,
+ YellowCardsTeam1:2,YellowCardsTeam2:0,
+ RedCardsTeam1:0,RedCardsTeam2:1,
+ FoulsTeam1:1,FoulsTeam2:1
+},MatchStatisticsAndEvents:{Events:allMarketRows}});
+assert.deepEqual(
+ ['goal','corner','card','foul'].map(kind=>allMarketFrame.coverage[kind+'Through']),
+ [130,130,130,130],
+ 'Goals, corners, cards and fouls all need the same complete reconciled timeline'
+);
+assert.equal(allMarketFrame.cardColorsVerified,true,
+ 'Yellow and red card counts must both reconcile before colour-specific markets settle');
+
+const dortmundTimeline=[
+ {id:'d-home-1',type:'corner_kick',team:1,gt:10,isTaken:true},
+ {id:'d-home-2',type:'corner_kick',team:1,gt:22,isTaken:true},
+ ...Array.from({length:5},(_,i)=>({id:'d-away-'+i,type:'corner_kick',team:2,gt:30+i*7,isTaken:true}))
+];
+const dortmundMatch={
+ EventStatus:40,MatchStatusID:40,Score:'1:5',
+ CornersTeam1:2,CornersTeam2:5,RESULT_CORNERFT:'1:5',
+ MatchStatisticsAndEvents:{Events:dortmundTimeline}
+};
+const dortmundData={Match:dortmundMatch,MatchStatisticsAndEvents:{Events:dortmundTimeline}};
+const dortmundFrame=normalizeLiveFrame(dortmundData);
+assert.deepEqual(dortmundFrame.teams.corner,{home:2,away:5},
+ 'Chronology proves the cumulative 2-5 pair and rejects stale RESULT_CORNERFT 1-5');
+assert.equal(dortmundFrame.coverage.cornerThrough,130,
+ 'A complete final 2-5 timeline is eligible for corner-market settlement');
+const dortmundInfo=infoOf({match_id:8098,service:'LIVE'},dortmundMatch,{statuses:new Map()});
+assert.deepEqual([dortmundInfo.stats.home.corners,dortmundInfo.stats.away.corners],[2,5],
+ 'The match statistics display uses the same chronology-reconciled pair');
+assert.equal(dortmundInfo.stats.home.cornersFT,undefined,
+ 'A contradictory FT pair is not exposed as trusted period evidence');
+assert.equal(dortmundInfo.stats.home.corners2H,undefined,
+ 'A stale FT pair cannot manufacture second-half corner totals');
+const dortmundHistory=projectZizobetHistory(8098,dortmundData);
+assert.deepEqual(dortmundHistory.details.corners,{home:2,away:5},
+ 'The sporting archive uses the same reconciled final corner pair');
+assert.equal(dortmundHistory.details.cornerPeriods,undefined,
+ 'Contradictory FT pair data cannot be used to grade period-corner markets');
+const conflictingDortmund=normalizeLiveFrame({
+ Match:{...dortmundMatch,CornersTeam1:1,CornersTeam2:5,RESULT_CORNERFT:'1:5'},
+ MatchStatisticsAndEvents:{Events:dortmundTimeline}
+});
+assert.equal(conflictingDortmund.coverage.cornerThrough,undefined,
+ 'If neither native pair matches the chronology, corner settlement stays pending');
+
 const lateMatch={MatchStatusID:40,Score:'1:0',CornersTeam1:8,CornersTeam2:7,
  RESULT_CORNERFT:'9:8'};
 const lateData={Match:lateMatch,TimeLines:lateTimeline};

@@ -54,6 +54,28 @@ try{
  await db.exec(LEDGER_SQL);
  const run=(sql,params=[])=>db.query(sql,params);
 
+ // If the canonical Zizobet timeline exists but is unreconciled, a
+ // secondary provider must not replace it and settle a goal sequence.
+ const blockedMatch=7199966;
+ await run(`insert into app_match_event_source_state
+  (match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds,observed_at)
+  values($1,'zizobet',true,true,false,'{}',now())`,[blockedMatch]);
+ let historicalFallbackQueries=0;
+ const guardedRun=async(sql,params=[])=>{
+  if(String(sql).includes('select provider from app_match_event_coverage'))
+   historicalFallbackQueries++;
+  return run(sql,params);
+ };
+ const blockedSettlement=await gradeStoredEventContract({
+  id:'00000000-0000-4000-8000-000000000062',match_id:blockedMatch,
+  market_name:'Goal sequence',outcome_name:'Home',
+  live_contract:{version:1,kind:'sequence',event:'goal',side:'home',target:1}
+ },{home_score:1,away_score:0,source:'ZIZOBET'},{execute:guardedRun});
+ assert.equal(blockedSettlement,null,
+  'An available but unreconciled Zizobet chronology leaves the market pending');
+ assert.equal(historicalFallbackQueries,0,
+  'Secondary event timelines cannot override a present primary chronology');
+
  // Repeated provider IDs at the same clock are distinct ordered incidents.
  const sequenceMatch=7199977;
  const sequenceFrame=normalizeLiveFrame({

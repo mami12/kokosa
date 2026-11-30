@@ -3,11 +3,16 @@ import {pool} from '../db.mjs';
 import {normalizeLiveFrame} from './live-observation-store.mjs';
 import {persistVerifiedEventFacts,invalidateContradictedEventCoverage} from './match-event-facts.mjs';
 import {providerResultPair} from '../match-statistics.mjs';
+import {pairMatchesTimeline} from '../zizobet/event-reconciliation.mjs';
 
 /** Independent sporting archive. It never contains prices and never pays bets. */
 export const ZIZOBET_MATCH_HISTORY_SQL = [
  "create table if not exists app_zizobet_match_history (match_id bigint primary key, details jsonb not null, timeline_signature text, observed_at timestamptz not null default now());",
  "alter table app_zizobet_match_history add column if not exists evidence_observed_at timestamptz;",
+ "insert into app_match_event_source_state(match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds,observed_at) "+
+  "select match_id,'zizobet',true,false,false,'{}',coalesce(evidence_observed_at,observed_at) "+
+  "from app_zizobet_match_history where timeline_signature is not null "+
+  "on conflict(match_id,provider) do nothing;",
  "create table if not exists app_zizobet_match_incident (match_id bigint not null, kind text not null check(kind in ('goal','corner','card','foul')), provider_event_id text not null, team text not null check(team in ('home','away')), minute integer not null check(minute between 0 and 130), sequence integer, detail jsonb not null, active boolean not null default true, first_observed_at timestamptz not null default now(), observed_at timestamptz not null default now(), primary key(match_id,kind,provider_event_id));",
  "alter table app_zizobet_match_incident add column if not exists sequence integer;",
  "create index if not exists app_zizobet_match_incident_sequence_lookup on app_zizobet_match_incident(match_id,kind,active,minute,sequence);"
@@ -46,8 +51,12 @@ export function projectZizobetHistory(matchId,data,row={}){
  const cornerHT=providerResultPair(game,'RESULT_CORNERHT');
  const cornerFT=providerResultPair(game,'RESULT_CORNERFT');
  const liveCorners=pair(game,'Corners');
- const finalCorners=finished?(cornerFT??liveCorners):liveCorners;
- const cornerPeriods=cornerHT&&cornerFT&&
+ const finalCorners=finished?(frame.teams.corner??cornerFT??liveCorners):liveCorners;
+ const finalPairMatches=!!finalCorners&&!!cornerFT&&
+  Number(finalCorners.home)===Number(cornerFT.home)&&
+  Number(finalCorners.away)===Number(cornerFT.away)&&
+  (!frame.eventListAvailable||frame.coverage.cornerThrough!=null);
+ const cornerPeriods=cornerHT&&cornerFT&&finalPairMatches&&
   cornerFT.home>=cornerHT.home&&cornerFT.away>=cornerHT.away
   ?{firstHalf:cornerHT,secondHalf:{home:cornerFT.home-cornerHT.home,
      away:cornerFT.away-cornerHT.away},fullTime:cornerFT}:null;
@@ -136,6 +145,14 @@ export function createZizobetHistoryArchive({database=pool,now=()=>new Date()}={
    let confirmedKinds=[];
    const frame=normalizeLiveFrame(data);
    await invalidateContradictedEventCoverage(id,frame,client.query.bind(client),observed);
+   await client.query(
+    "insert into app_match_event_source_state(match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds,observed_at) "+
+    "values($1,'zizobet',$2,$3,$4,$5::text[],$6::timestamptz) "+
+    "on conflict(match_id,provider) do update set timeline_available=app_match_event_source_state.timeline_available OR excluded.timeline_available, "+
+    "timeline_complete=excluded.timeline_complete,timeline_truncated=excluded.timeline_truncated, "+
+    "reconciled_kinds=excluded.reconciled_kinds,observed_at=excluded.observed_at "+
+    "where excluded.observed_at>=app_match_event_source_state.observed_at",
+    [id,frame.eventListAvailable===true,frame.ended===true,frame.rawTimelineTruncated===true,verifiedKinds,observed]);
    if(verifiedKinds.length){
     await persistVerifiedEventFacts(id,frame,client.query.bind(client),observed);
     const {rows}=await client.query(

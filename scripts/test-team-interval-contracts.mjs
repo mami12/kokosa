@@ -60,6 +60,7 @@ assert.equal(
 
 async function settle(contract,teams,through=21){
  const execute=async(sql,args)=>{
+  if(sql.includes('app_match_event_source_state'))return {rows:[{timeline_available:true}]};
   assert.match(sql,/with covered as/);
   assert.match(sql,/team=\$5/,'SQL must filter by contract.side');
   assert.equal(args[4],contract.side??null);
