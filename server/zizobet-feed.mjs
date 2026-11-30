@@ -93,8 +93,17 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
  const meta={teams:new Map(),regions:new Map(),champs:new Map(),liveMarkets:new Map(),preMarkets:new Map(),positions:new Map(),statuses:new Map()};
  const footballLiveMarkets=new Map();
  const state={provider:'ZIZOBET',transport:'MQTT cache invalidations + HTTP snapshots',running:false,cycles:0,syncedAt:null,lastError:null,received:0,kept:0,paused:false,pauses:0,resumes:0,watchdogRecoveries:0,lastWatchdogRecoveryAt:null};
- const games=new Map(),quotes=new Map(),focused=new Map(),focusAttemptAt=new Map(),inflight=new Map(),dirty=new Set(),versions=new Map(),fullObserved=new Map(),watchedSnapshotAt=new Map(),transitions=new Map(),historyPollAt=new Map(),historyFtStartedAt=new Map(),historyFtAttempts=new Map(),historyConfirmedKinds=new Map(),historyMismatchAttempts=new Map(),headerEventSignals=new Map(),eventRefreshIds=new Set();let stopped=false,work=Promise.resolve(),mqtt,catalogAt=0,revision=0,tickGeneration=0,tickStartedAt=0,flushGeneration=0,flushingStartedAt=0,lastWatchdogAt=0;
+ const games=new Map(),quotes=new Map(),focused=new Map(),focusAttemptAt=new Map(),inflight=new Map(),dirty=new Set(),versions=new Map(),fullObserved=new Map(),watchedSnapshotAt=new Map(),transitions=new Map(),historyPollAt=new Map(),historyFtStartedAt=new Map(),historyFtAttempts=new Map(),historyConfirmedKinds=new Map(),historyMismatchAttempts=new Map(),headerEventSignals=new Map(),eventRefreshIds=new Set();let stopped=false,work=Promise.resolve(),mqtt,catalogAt=0,revision=0,tickGeneration=0,tickStartedAt=0,flushGeneration=0,flushingStartedAt=0,lastWatchdogAt=0,headerWebRequest=null;
  const queue=fn=>{const p=work.then(()=>stopped||state.paused?undefined:fn());work=p.catch(e=>{state.lastError=e.message;});return p;};
+ const readWebHeader=()=>{
+  if(!headerWebRequest){
+   const requestedAt=now();
+   headerWebRequest=request(CACHE+'live/headernew/en')
+    .then(data=>({data,requestedAt})).catch(()=>null)
+    .finally(()=>{headerWebRequest=null;});
+  }
+  return headerWebRequest;
+ };
  const headerEventSignal=(row,game)=>{
   const info=infoOf(row,game,meta),signal={};
   const providerStatus=Number(game.EventStatus??game.MatchStatusID);
@@ -308,29 +317,15 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
  }
  async function liveList(){
   if(stopped||state.paused)return;
-  const startedAt=++revision;
-  const [data,eventHeader]=await Promise.all([
-   request(CACHE+'live/headerformobilenew/en'),
-   request(CACHE+'live/headernew/en').catch(()=>null)
-  ]);
+  const startedAt=++revision,webHeaderPromise=readWebHeader();
+  // The mobile header remains the live board authority. The desktop header is
+  // a non-blocking signal-only comparison and cannot delay this poll.
+  const data=await request(CACHE+'live/headerformobilenew/en');
   if(!Array.isArray(data?.Games))throw Error('Invalid Zizobet live header');
   if(stopped||state.paused)return;
   for(const t of data.Teams??[])meta.teams.set(Number(t.ID),t);for(const r of data.Regions??[])meta.regions.set(Number(r.ID),r);for(const c of data.Championats??[])meta.champs.set(Number(c.ID),c);for(const m of data.mk??[])meta.liveMarkets.set(Number(m.ID),m);
-  // The browser uses the non-mobile header too. Read it as a second signal only;
-  // its rows never replace the board/odds catalogue or the mobile feed.
-  if(Array.isArray(eventHeader?.Teams))for(const t of eventHeader.Teams)meta.teams.set(Number(t.ID),t);
-  if(Array.isArray(eventHeader?.Regions))for(const r of eventHeader.Regions)meta.regions.set(Number(r.ID),r);
-  if(Array.isArray(eventHeader?.Championats))for(const c of eventHeader.Championats)meta.champs.set(Number(c.ID),c);
   let footballDefinitionsChanged=false;
   const rows=[];await queue(async()=>{
-   if(Array.isArray(eventHeader?.Games)){
-    for(const g of eventHeader.Games){
-     if(Number(g.Sport)!==1)continue;
-     const signalRow=rowOf(g,meta,true);
-     if(!signalRow)continue;
-     observeHeaderEvents(Number(g.ID),signalRow,g,'web');
-    }
-   }
    for(const g of data.Games){if(Number(g.Sport)!==1)continue;const r=rankCompetitionRow(rowOf(g,meta,true));if(!r)continue;
    // Header quote IDs are tied to this fixture's Sport=1 identity.
    if(rememberFootballLiveMarkets(g.hprs))footballDefinitionsChanged=true;
@@ -359,6 +354,23 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    }
    state.live=liveIds().length;await onCycle?.(state);
   });
+  void webHeaderPromise.then(snapshot=>{
+   const eventHeader=snapshot?.data;
+   if(stopped||state.paused||!Array.isArray(eventHeader?.Games)||
+      now()-snapshot.requestedAt>15000)return;
+   return queue(async()=>{
+    if(Array.isArray(eventHeader.Teams))for(const t of eventHeader.Teams)meta.teams.set(Number(t.ID),t);
+    if(Array.isArray(eventHeader.Regions))for(const r of eventHeader.Regions)meta.regions.set(Number(r.ID),r);
+    if(Array.isArray(eventHeader.Championats))for(const c of eventHeader.Championats)meta.champs.set(Number(c.ID),c);
+    for(const g of eventHeader.Games){
+     if(Number(g.Sport??g.SportID??g.sport)!==1)continue;
+     const signalRow=rowOf(g,meta,true);
+     const nativeId=Number(signalRow?.raw?.nativeId??g.ID??g.GameID??g.id);
+     if(!signalRow||!Number.isSafeInteger(nativeId))continue;
+     observeHeaderEvents(nativeId,signalRow,g,'web');
+    }
+   });
+  }).catch(error=>console.warn('[zizobet] desktop header signal:',error?.message));
   mqtt?.setLiveIds(liveIds());
   if(footballDefinitionsChanged)archiveMarketDefinitions();
   // Full live snapshots carry verified corners/cards and the event timeline.
