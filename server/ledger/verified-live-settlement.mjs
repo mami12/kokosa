@@ -67,6 +67,8 @@ export function verifiedSecondLiveDecision(row,{now=Date.now}={}){
  const dashboardFrames=oldFrame.source==='zizobet-dashboard'&&current.source==='zizobet-dashboard'&&
   oldFrame.dashboardObservation===true&&current.dashboardObservation===true;
  if(!primaryFrames&&!dashboardFrames)return null;
+ if(dashboardFrames&&
+    Number(oldFrame.correctionRevision??0)!==Number(current.correctionRevision??0))return null;
 
  const timedKinds=['window','window-total','nth-time'].includes(contract.kind);
  const timed=timedKinds&&contract.entryBaseline!=null;
