@@ -67,9 +67,9 @@ try{
    return response.json(match);
   }
   if(mode==='native-template'){
-   const match=fixture(id),marketId=`${id}|zz999@e30|0.25`;
+   const match=fixture(id),marketId=`${id}|zz999@e30|0.5`;
    match.markets.push({id:marketId,matchId:id,name:'Total [total] Goals',extId:'zz999@e30',
-    line:'0.25',marketType:'OVER_UNDER',status:'ACTIVE',sortOrder:2,
+    line:'0.5',marketType:'OVER_UNDER',status:'ACTIVE',sortOrder:2,
     outcomes:['Over','Under'].map(code=>({id:marketId+'|'+code,marketId,name:code,code,
      odds:1.95,status:'ACTIVE',priceValidUntil:Date.now()+60000}))});
    const genericId=`${id}|zz1000@e30|`;
@@ -178,8 +178,8 @@ try{
  assert.ok(await page.$('[data-outcome-id="113|zz1001@e30|1.5|Over"]'),
   'an active Zizobet quote remains visible even when local score heuristics would mark its outcome decided');
  modes.set('112','native-template');await navigate('112');await loaded('112');
- await page.waitForSelector('[data-outcome-id="112|zz999@e30|0.25|Over"]');
- assert.ok(await page.$('[data-outcome-id="112|zz999@e30|0.25|Under"]'),
+ await page.waitForSelector('[data-outcome-id="112|zz999@e30|0.5|Over"]');
+ assert.ok(await page.$('[data-outcome-id="112|zz999@e30|0.5|Under"]'),
   'an unresolved but valid native Zizobet title must remain visible on the match page');
  assert.ok(await page.$('[data-outcome-id="112|zz1000@e30||1"]'),
   'a distinct native generic 1X2 market must not be removed by display-name deduplication');
