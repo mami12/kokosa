@@ -87,6 +87,16 @@ const placementGuard = (fn) => guard(async (req, res, next) => {
 
 const asLimit = (v, def, max) => Math.min(Math.max(1, Number(v) || def), max);
 
+/** Refresh live-feed ticket watches after a successful placement, without
+ * delaying the player's response or waiting for the periodic settlement pass.
+ */
+const refreshPendingResultWatchlist = req => {
+  const refresh = req.app?.locals?.refreshPendingResults;
+  if (typeof refresh !== 'function') return;
+  void Promise.resolve().then(refresh).catch(error =>
+    console.warn('[settle] pending ticket watch refresh failed:', error?.message ?? error));
+};
+
 /**
  * Login and everything money-related needs the ledger tables. The board endpoints below
  * do not, so they keep serving while the database is down.
@@ -243,20 +253,23 @@ ledgerRouter.post(
       ticketType: ticketType ?? type ?? null,
       systemType: systemType ?? null,
     });
+    refreshPendingResultWatchlist(req);
     res.json(ticket);
   }),
 );
 
 /** Multiple ordinary columns: one atomic wallet transaction. */
 ledgerRouter.post('/bets/place-columns', requireLedger, requireAuth, placementGuard(async (req, res) => {
-  res.json(await bets.placeColumns({
+  const result = await bets.placeColumns({
     user: req.user,
     stake: req.body?.stake,
     totalStake: req.body?.totalStake,
     selections: req.body?.selections,
     columns: req.body?.columns,
     clientRequestId: req.body?.clientRequestId,
-  }));
+  });
+  refreshPendingResultWatchlist(req);
+  res.json(result);
 }));
 
 /** shareable booking code: no stake, no account */

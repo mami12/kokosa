@@ -96,14 +96,15 @@ const HISTORICAL_TIMED_EVENT_PROVIDERS = new Set(['fotmob','apifootball','sporta
  * must supply two new matching provider samples, even after process restart.
  * An absent timeline with unchanged counters does not invalidate coverage.
  */
-export async function invalidateContradictedEventCoverage(matchId,frame,execute,observedAt=new Date()){
+export async function invalidateContradictedEventCoverage(matchId,frame,execute,observedAt=new Date(),{onlyKinds=null}={}){
  if(frame?.source!=='zizobet'||typeof execute!=='function')return 0;
  const clock=Number.isFinite(frame.clock)?frame.clock:frame.ended===true?130:null;
  if(clock===null)return 0;
  const observed=new Date(observedAt);
  if(!Number.isFinite(observed.getTime()))return 0;
  let invalidated=0;
- for(const kind of validKind){
+ const selectedKinds=onlyKinds==null?validKind:new Set([...onlyKinds].filter(kind=>validKind.has(kind)));
+ for(const kind of selectedKinds){
   const counts=frame.teams?.[kind];
   if(!counts||!['home','away'].every(s=>Number.isSafeInteger(counts[s])&&counts[s]>=0))continue;
   if(!frame.rawTimelineTruncated&&frame.coverage?.[kind+'Through']!=null)continue;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {providerTimeline} from '../server/live-event-timeline.mjs';
 import {normalizeLiveFrame} from '../server/ledger/live-observation-store.mjs';
-import {projectZizobetHistory} from '../server/ledger/zizobet-match-history.mjs';
+import {projectZizobetHistory,confirmedZizobetRetirementPlan} from '../server/ledger/zizobet-match-history.mjs';
 import {isFinalZizobetMatch,shouldProcessFinalHistoryDetail,postFinalHistoryRetryDelay,newlyConfirmedHistoryKinds} from '../server/zizobet-feed.mjs';
 import {infoOf,oddsOf,resolveMarketTitle} from '../server/zizobet/normalize.mjs';
 import {providerResultPair,teamStatisticsFromRow} from '../server/match-statistics.mjs';
@@ -32,6 +32,15 @@ assert.deepEqual(roundedBoundaryDisplay.map(e=>[
  [46,1,'46','45+1','1st half'],
  [91,1,'91','90+1','2nd half']
 ],'The dashboard and financial parser must share rounded stoppage-time logic');
+
+assert.deepEqual(confirmedZizobetRetirementPlan([
+ {id:'goal-1',kind:'goal'},{id:'corner-1',kind:'corner'}
+],[]),[],
+ 'A first live observation does not retire events from the provisional archive');
+assert.deepEqual(confirmedZizobetRetirementPlan([
+ {id:'goal-1',kind:'goal'},{id:'corner-1',kind:'corner'}
+],['goal']),[{kind:'goal',ids:['goal-1']}],
+ 'Only event kinds whose second observation is confirmed can retire removed archive rows');
 
 const raw=Array.from({length:12},(_,i)=>({
  id:'c'+i,type:'corner_kick',team:i%2===0?1:2,gt:i*6+1

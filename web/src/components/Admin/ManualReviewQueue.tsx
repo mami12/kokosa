@@ -32,6 +32,8 @@ type TimelineEvent = {
   ownGoal?: boolean | null;
   phase?: string | null;
   verified?: boolean;
+  status?: 'CONFIRMED' | 'PROVISIONAL' | 'CANCELLED' | 'DISPLAY_ONLY' | string;
+  displayOnly?: boolean;
 };
 type EventCoverage = {
   provider?: string;
@@ -40,6 +42,7 @@ type EventCoverage = {
   complete: boolean;
   confirmed?: boolean;
   confirmedAt: string | null;
+  observedAt?: string | null;
   countHome: number;
   countAway: number;
   cardColorsVerified?: boolean;
@@ -79,6 +82,7 @@ type ReviewItem = {
   eventTimeline?: TimelineEvent[];
   eventCoverage?: EventCoverage[];
   eventTimelineSource?: string;
+  currentMatchMinute?: number | null;
 };
 type Decision = { status: string; reason: string; source: string };
 
@@ -289,7 +293,7 @@ function PlacementEvidence({ item }: { item: ReviewItem }) {
   );
 }
 
-function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTeamName' | 'awayTeamName' | 'eventTimeline' | 'eventCoverage' | 'placementSnapshot' | 'liveContract'> }) {
+function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTeamName' | 'awayTeamName' | 'eventTimeline' | 'eventCoverage' | 'placementSnapshot' | 'liveContract' | 'currentMatchMinute'> }) {
   const events = item.eventTimeline ?? [];
   const snapshot = item.placementSnapshot ?? (item.liveContract?.acceptedLiveSnapshot as PlacementSnapshot | undefined) ?? null;
   const coverage = item.eventCoverage ?? [];
@@ -306,7 +310,7 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
     const sourceCoverage = coverage.filter(entry => String(entry.provider ?? 'zizobet').toLowerCase() === provider);
     for (const kind of ['goal', 'corner', 'card', 'foul']) {
       const proof = sourceCoverage.find(entry => entry.kind === kind);
-      const kindEvents = sourceEvents.filter(event => event.kind === kind);
+      const kindEvents = sourceEvents.filter(event => event.kind === kind && event.status !== 'CANCELLED');
       if (proof?.confirmed && proof.complete &&
           proof.countHome + proof.countAway === kindEvents.length && kindEvents.length > 0) {
         kindEvents.forEach((event, index) => eventOrdinals.set(provider + ':' + event.id, index + 1));
@@ -329,7 +333,7 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
           <History size={16} className="text-sky-400" />
           Kronologjia e ndeshjes
         </div>
-        <span className="text-[11px] text-text-secondary">{events.length} ngjarje të arkivuara</span>
+        <span className="text-[11px] text-text-secondary">{events.length} ngjarje në histori (përfshin korrigjimet)</span>
       </div>
       {providers.length > 0 ? providers.map(provider => {
         const sourceEvents = events.filter(event => String(event.provider ?? 'zizobet').toLowerCase() === provider);
@@ -347,8 +351,24 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                     <span className="font-semibold text-white">{coverageLabels[entry.kind] ?? entry.kind}</span>
                     <span>{entry.countHome}–{entry.countAway}</span>
                     <span>deri në {entry.throughMinute}′</span>
+                    {item.currentMatchMinute != null && entry.provider === 'zizobet' &&
+                      item.currentMatchMinute - entry.throughMinute > 0.5 && (
+                        <span className="font-semibold text-rose-300">
+                          Mbrapa { (item.currentMatchMinute - entry.throughMinute).toFixed(1) }′
+                        </span>
+                    )}
                     <span className={entry.complete ? 'text-emerald-300' : 'text-amber-300'}>{entry.complete ? 'E plotë' : 'Pjesore'}</span>
                     <span className={entry.confirmed ? 'text-emerald-300' : 'text-amber-300'}>{entry.confirmed ? 'Konfirmuar' : 'Pakonfirmuar'}</span>
+                    {entry.observedAt && (() => {
+                      const observedAt = new Date(entry.observedAt);
+                      const ageMs = Date.now() - observedAt.getTime();
+                      const stale = Number.isFinite(ageMs) && ageMs > 30000;
+                      return (
+                        <span className={stale ? 'text-rose-300' : 'text-text-secondary'}>
+                          {stale ? 'E vjetër · ' + Math.floor(ageMs / 1000) + 's' : 'Kontrolluar ' + observedAt.toLocaleTimeString('sq-AL')}
+                        </span>
+                      );
+                    })()}
                     {entry.cardColorsVerified !== undefined && (
                       <span className={entry.cardColorsVerified ? 'text-emerald-300' : 'text-amber-300'}>
                         {entry.cardColorsVerified ? 'Ngjyra të verifikuara' : 'Ngjyra të paverifikuara'}
@@ -364,31 +384,36 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                   const key = provider + ':' + event.id;
                   const relation = eventRelation(event, snapshot);
                   const isHome = event.team === 'home';
+                  const cancelled = event.status === 'CANCELLED';
+                  const statusLabel = cancelled ? 'Anuluar / korrigjuar nga Zizobet'
+                    : event.status === 'DISPLAY_ONLY' || event.displayOnly ? 'Vetëm informuese · jo provë financiare'
+                    : event.status === 'CONFIRMED' || event.verified ? 'Konfirmuar'
+                    : 'Në verifikim · jo provë financiare';
                   return (
-                    <div key={key} className="relative flex items-start gap-3">
+                    <div key={key} className={`relative flex items-start gap-3 ${cancelled ? 'opacity-80' : ''}`}>
                       <span className="z-10 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-tertiary bg-primary text-[10px] font-black tabular-nums text-white">
                         {eventMinuteLabel(event)}′
                       </span>
-                      <div className="min-w-0 flex-1 rounded-lg border border-tertiary/80 bg-primary/70 px-3 py-2">
+                      <div className={`min-w-0 flex-1 rounded-lg border px-3 py-2 ${cancelled ? 'border-rose-500/25 bg-rose-500/5' : 'border-tertiary/80 bg-primary/70'}`}>
                         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                          <span className="text-xs font-bold text-white">{eventTitle(event, eventOrdinals.get(key))}</span>
+                          <span className={`text-xs font-bold ${cancelled ? 'line-through text-text-secondary' : 'text-white'}`}>{eventTitle(event, eventOrdinals.get(key))}</span>
                           <span className="text-[10px] text-text-secondary">{eventTime(event)}</span>
                         </div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-text-secondary">
                           <span>{isHome ? (item.homeTeamName || 'Vendasit') : (item.awayTeamName || 'Miqtë')}</span>
-                          {scoreAfterGoal.has(key) && (
+                          {!cancelled && scoreAfterGoal.has(key) && (
                             <span className="font-semibold text-white">Rezultati: {scoreAfterGoal.get(key)}</span>
                           )}
                           {event.playerName && <span className="font-medium text-white">{event.playerName}</span>}
                           {event.cardColor && <span>{event.cardColor === 'red' ? 'I kuq' : 'I verdhë'}</span>}
                           {event.phase && <span>· {event.phase}</span>}
-                          {relation && (
+                          {!cancelled && relation && (
                             <span className={relation === 'Pas bastit' ? 'font-semibold text-emerald-300' : 'text-sky-300'}>
                               · {relation}
                             </span>
                           )}
-                          <span className={event.verified ? 'text-emerald-300' : 'text-amber-300'}>
-                            · {event.verified ? 'E konfirmuar' : 'E arkivuar, pa konfirmim'}
+                          <span className={cancelled ? 'text-rose-300' : event.status === 'CONFIRMED' || event.verified ? 'text-emerald-300' : 'text-amber-300'}>
+                            · {statusLabel}
                           </span>
                         </div>
                       </div>

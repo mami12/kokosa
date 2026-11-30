@@ -4,7 +4,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {LEDGER_SQL} from '../server/ledger/schema.mjs';
 import {projectZizobetHistory,createZizobetHistoryArchive,createObservedZizobetTimelineArchive} from '../server/ledger/zizobet-match-history.mjs';
 import {normalizeLiveFrame} from '../server/ledger/live-observation-store.mjs';
-import {startZizoFeed,timelineCounterMismatches} from '../server/zizobet-feed.mjs';
+import {startZizoFeed,timelineCounterMismatches,headerTimelineMismatches} from '../server/zizobet-feed.mjs';
 import {providerTimeline,mergeProviderTimeline} from '../server/live-event-timeline.mjs';
 
 const game=(score,clock,events,extra={})=>({
@@ -52,6 +52,17 @@ assert.deepEqual(timelineCounterMismatches({
 assert.deepEqual(timelineCounterMismatches({
  Match:{Score:'0:0',MatchTimeExtended:'32:00',CornersTeam1:0,CornersTeam2:0}
 }),[],'No empty timeline retries endlessly when all provider counters are zero');
+assert.deepEqual(headerTimelineMismatches(
+ {score:'[1,0]','stats:home:corners':'10','stats:away:corners':'1',
+  'stats:home:yellow':'3','stats:away:yellow':'4'},
+ {score:'[1,0]','stats:home:corners':'9','stats:away:corners':'1',
+  'stats:home:yellow':'4','stats:away:yellow':'4'}
+),['corner','card'],
+ 'A detail snapshot behind the current header must hold only the mismatched event categories');
+assert.deepEqual(headerTimelineMismatches(
+ {score:'[1,0]','stats:home:corners':'10','stats:away:corners':'1'},
+ {score:'[1,0]','stats:home:corners':'10','stats:away:corners':'1'}
+),[],'A detail snapshot matching the latest header is eligible for reconciliation');
 assert.equal(projected.events[0].playerName,'First Scorer',
  'The financial/parser path must recognize the same actor fields as the live UI');
 assert.equal(projected.events[0].minute,10);
@@ -171,8 +182,15 @@ try{
  summary=(await read('select details from app_zizobet_match_history where match_id=$1')).rows[0].details;
  assert.equal(summary.clockMinute,24);
 
- // Explicitly corrected complete timeline can deactivate a rescinded goal.
+ // Explicitly corrected complete timeline becomes a VAR removal only
+ // after the second stable live observation confirms the corrected event set.
  clock+=60000;
+ await save(id,game('1:0','25:00',[g1]),fixture);
+ rows=(await read('select provider_event_id,active from app_zizobet_match_incident where match_id=$1 order by provider_event_id')).rows;
+ assert.deepEqual(rows.map(r=>[r.provider_event_id,r.active]),
+  [['goal-1',true],['goal-2',true]],
+  'The first corrected live sample remains provisional for audit');
+ clock+=6000;
  await save(id,game('1:0','25:00',[g1]),fixture);
  rows=(await read('select provider_event_id,active from app_zizobet_match_incident where match_id=$1 order by provider_event_id')).rows;
  assert.deepEqual(rows.map(r=>[r.provider_event_id,r.active]),
@@ -238,7 +256,7 @@ try{
  // A goal/corner change in the fast live header must bypass the 60-second
  // background-history interval and fetch the full TimeLines snapshot now.
  let at=Date.parse('2026-11-12T13:00:00Z');
- let score='0:0',homeCorners=0,events=[];
+ let score='0:0',homeCorners=0,detailScore='0:0',detailCorners=0,events=[];
  let detailReads=0;
  const publishedInfos=[];
  const liveHeader=()=>({
@@ -251,11 +269,13 @@ try{
   if(url.includes('getheader/teams'))return teams;
   if(url.includes('getlivemarkets'))return {StatusNames:[{it:'1_10',nm:'1st half'}],PositionNames:[],MarketNames:[]};
   if(url.includes('getprematchmarketsbysport'))return [Object.fromEntries(Array.from({length:11},(_,i)=>[i+1,{ID:i+1,Name:'Result'}]))];
+  if(url.includes('headernew/en'))return {Games:[liveHeader()],Teams:teams,Regions:regions,Championats:champs};
   if(url.includes('headerformobilenew'))return {Games:[liveHeader()],Teams:teams,Regions:regions,Championats:champs};
   if(url.includes('sport/getheader/en'))return {EN:{Sports:{1:{Regions:{}}}}};
   if(url.includes('live/gamenew/31')){
    detailReads++;
-   return {Match:{...liveHeader(),GameID:31,EventStatus:10},TimeLines:events,gmk:[]};
+   return {Match:{...liveHeader(),GameID:31,EventStatus:10,Score:detailScore,
+    CornersTeam1:detailCorners},TimeLines:events,gmk:[]};
   }
   throw Error('Unexpected event-trigger request '+url);
  };
@@ -277,9 +297,12 @@ try{
   await liveFeed.tick();
   assert.equal(detailReads,2,'A header score/stat change immediately refreshes TimeLines');
   assert.deepEqual(publishedInfos.at(-1).events,[]);
+  assert.deepEqual(publishedInfos.at(-1).eventSync?.kinds,['goal','corner'],
+   'A fresh header ahead of internally consistent gamenew counters remains explicitly out of sync');
   at+=5000;
   await liveFeed.tick();
   assert.equal(detailReads,2,'A mismatch does not cause an unbounded immediate retry');
+  detailScore='1:0';detailCorners=1;
   events=[
    {id:'goal-31',type:'score_change',gt:36,team:1,player_name:'Scorer'},
    {id:'corner-31',type:'corner_kick',gt:37,team:1}

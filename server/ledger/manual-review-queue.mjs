@@ -6,6 +6,15 @@ import {isProvenTwoWayTotalPush} from './settler.mjs';
 const NOTICE_LIFETIME_MS=48*60*60*1000;
 const text=value=>String(value??'').trim();
 const nowDate=value=>{const n=new Date(value).getTime();return Number.isFinite(n)?n:0;};
+function liveMatchMinute(row,now){
+ const base=Number(row.match_time_ms),clockAt=nowDate(row.clock_at);
+ if(!Number.isFinite(base)||!clockAt)return null;
+ const status=text(row.feed_status??row.match_status).toLowerCase();
+ if(!/(?:live|first half|second half|1st half|2nd half)/.test(status))return null;
+ const frozen=/(?:half.?time|break|paused)/.test(status);
+ const elapsed=frozen?0:Math.max(0,now-clockAt);
+ return Math.min(130,Math.max(0,(base+elapsed)/60000));
+}
 
 /**
  * FotMob is a second view of the same incident stream, not an instruction to
@@ -16,6 +25,8 @@ const nowDate=value=>{const n=new Date(value).getTime();return Number.isFinite(n
 export function dedupeFotMobTimelineAgainstPrimary(events=[]){
  if(!Array.isArray(events)||!events.length)return [];
  const keyOf=event=>{
+  // A VAR-cancelled primary incident must not absorb a still-live backup event.
+  if(event?.status==='CANCELLED')return null;
   if(!['goal','corner','card'].includes(String(event?.kind??''))||
      !['home','away'].includes(String(event?.team??'')))return null;
   const minute=Number(event.minute)+Number(event.addedMinute??0);
@@ -116,6 +127,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     u.username,r.match_id as result_id,r.home_score,r.away_score,r.statistics as final_statistics,r.source as result_source,
     r.half_home_score,r.half_away_score,r.corners_home,r.corners_away,r.cards_home,r.cards_away,
     sr.payload as statistics_review,m.status as match_status,m.feed_status,m.start_at,
+    m.match_time_ms,m.clock_at,
     o.status as override_status,n.first_seen_at
     from app_ticket_line l
     join app_ticket t on t.id=l.ticket_id
@@ -164,6 +176,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
    marketKey:row.market_key,marketLine:row.line??'',marketName:row.market_name,
    matchName:row.match_name,outcomeKey:row.outcome_key,outcomeName:row.outcome_name,
    lineStatus:row.line_status,ticketStatus:row.ticket_status,username:row.username??null,
+   currentMatchMinute:liveMatchMinute(row,now),
    placedAt:row.placed_at,stake:row.stake,odds:row.odds_at_placement,
    potentialPayout:row.original_potential_payout,
    finalScore:row.result_id!=null?row.home_score+' - '+row.away_score:null,
@@ -183,7 +196,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
  if(matchIds.length){
   const eventRows=(await runQuery(`with confirmed as (
     select c.match_id,c.provider as coverage_provider,c.kind as coverage_kind,c.through_minute,c.complete,
-      c.confirmed_at,c.count_home,c.count_away,c.card_colors_verified,
+      c.confirmed_at,c.observed_at as coverage_observed_at,c.count_home,c.count_away,c.card_colors_verified,
       f.provider_event_id,f.kind as event_kind,f.team,f.minute,f.seconds,
       case when f.supplemental_verified then f.supplemental_player_name
         when f.aiscore_verified then f.aiscore_player_name
@@ -210,6 +223,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     coverageByMatch.get(id).set(coverageKey,{
      provider,kind,throughMinute:Number(row.through_minute),complete:row.complete===true,
      confirmed:row.confirmed_at!=null,confirmedAt:row.confirmed_at,
+     observedAt:row.coverage_observed_at,
      countHome:Number(row.count_home),countAway:Number(row.count_away),
      cardColorsVerified:row.card_colors_verified===true
     });
@@ -220,7 +234,8 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
      id:String(row.provider_event_id),provider:String(row.coverage_provider??'zizobet'),kind:String(row.event_kind),team:String(row.team),
      minute:Number(row.minute),seconds:row.seconds==null?null:Number(row.seconds),
      playerName:row.player_name??null,cardColor:row.card_color??null,
-     ownGoal:row.own_goal??null,phase:row.phase??null,verified:row.confirmed_at!=null
+     ownGoal:row.own_goal??null,phase:row.phase??null,verified:row.confirmed_at!=null,
+     status:row.confirmed_at!=null?'CONFIRMED':'PROVISIONAL'
     });
    }
   }
@@ -230,11 +245,11 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
   // If a timeline fails reconciliation, keep its native incidents visible in
   // Admin as unconfirmed instead of making them disappear from the audit.
   const archivedRows=(await runQuery(`with archived as (
-    select z.match_id,z.provider_event_id,z.kind,z.team,z.minute,z.detail,
+    select z.match_id,z.provider_event_id,z.kind,z.team,z.minute,z.detail,z.active,
       row_number() over(partition by z.match_id order by z.minute,
         nullif(z.detail->>'seconds','')::numeric nulls last,z.provider_event_id) as event_index
     from app_zizobet_match_incident z
-    where z.match_id=any($1::bigint[]) and z.active=true
+    where z.match_id=any($1::bigint[]) 
       and not exists(
        select 1 from app_match_event_fact f
        join app_match_event_coverage c
@@ -242,7 +257,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
        where f.match_id=z.match_id and f.provider='zizobet'
          and f.provider_event_id=z.provider_event_id and f.kind=z.kind and f.active=true)
    )
-   select match_id,provider_event_id,kind,team,minute,detail
+   select match_id,provider_event_id,kind,team,minute,detail,active
    from archived where event_index<=250
    order by match_id,minute,nullif(detail->>'seconds','')::numeric nulls last,provider_event_id`,[matchIds])).rows;
   for(const row of archivedRows){
@@ -257,7 +272,8 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     minuteLabel:detail.minuteLabel??null,
     playerName:detail.playerName??detail.player??null,
     cardColor:detail.cardColor??null,ownGoal:detail.ownGoal??null,
-    phase:detail.phase??null,verified:false
+    phase:detail.phase??null,verified:false,
+     status:row.active===false?'CANCELLED':'PROVISIONAL'
    });
   }
   // FotMob's separate supplemental archive is display-only. Include its timed
@@ -281,7 +297,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     minute:Number(row.minute),addedMinute:added,
     minuteLabel:added>0?`${Number(row.minute)}+${added}`:String(row.minute),
     seconds:row.seconds==null?null:Number(row.seconds),playerName:row.player_name??null,
-    cardColor:row.card_color??null,ownGoal:raw?.ownGoal===true||raw?.isOwnGoal===true,verified:false,displayOnly:true});
+    cardColor:row.card_color??null,ownGoal:raw?.ownGoal===true||raw?.isOwnGoal===true,verified:false,displayOnly:true,status:'DISPLAY_ONLY'});
   }
   for(const [id,events] of eventsByMatch)
    eventsByMatch.set(id,dedupeFotMobTimelineAgainstPrimary(events));

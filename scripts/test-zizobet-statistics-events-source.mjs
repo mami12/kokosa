@@ -53,4 +53,41 @@ assert.equal(malformedFrame.eventListAvailable,true,
 assert.equal(malformedFrame.coverage.goalThrough,undefined,
  'Unknown primary payload shape cannot prove zero goals');
 
-console.log('PASS Zizobet Match statistics and events: canonical source, empty-list VAR corrections, stale event view ignored');
+ // Some Zizobet responses expose two event arrays in the same detail payload.
+ // The first array can contain a duplicate card; select the candidate whose
+ // goal/corner/card/foul counts reconcile with the same native counters.
+ const duplicateCardCandidates={
+  Match:{Score:'0:0',MatchTimeExtended:'85:00',EventStatus:10,
+   CornersTeam1:10,CornersTeam2:1,
+   YellowCardsTeam1:3,YellowCardsTeam2:4,
+   RedCardsTeam1:0,RedCardsTeam2:0},
+  MatchStatisticsAndEvents:{Events:[
+   {id:'h1',type:'yellow_card',team:1,gt:3},
+   {id:'h2',type:'yellow_card',team:1,gt:16},
+   {id:'h3',type:'yellow_card',team:1,gt:23},
+   {id:'h4-duplicate',type:'yellow_card',team:1,gt:54},
+   {id:'a1',type:'yellow_card',team:2,gt:16},
+   {id:'a2',type:'yellow_card',team:2,gt:23},
+   {id:'a3',type:'yellow_card',team:2,gt:53},
+   {id:'a4',type:'yellow_card',team:2,gt:54}
+  ]},
+  TimeLines:[
+   {id:'h1',type:'yellow_card',team:1,gt:3},
+   {id:'h2',type:'yellow_card',team:1,gt:16},
+   {id:'h3',type:'yellow_card',team:1,gt:47},
+   {id:'a1',type:'yellow_card',team:2,gt:16},
+   {id:'a2',type:'yellow_card',team:2,gt:23},
+   {id:'a3',type:'yellow_card',team:2,gt:53},
+   {id:'a4',type:'yellow_card',team:2,gt:54}
+  ]
+ };
+ assert.equal(zizobetStatisticsEventRows(duplicateCardCandidates),
+  duplicateCardCandidates.TimeLines,
+  'The candidate matching Zizobet card counters wins over the first array with a duplicate');
+ const duplicateCardFrame=normalizeLiveFrame(duplicateCardCandidates);
+ assert.equal(duplicateCardFrame.events.filter(event=>event.type==='card').length,7);
+ assert.equal(duplicateCardFrame.coverage.cardThrough,85,
+  'Admin/financial card evidence uses the reconciled candidate, not the duplicate list');
+
+ console.log('PASS Zizobet event-source selection: counter reconciliation, duplicate-card rejection, empty-list VAR corrections');
+

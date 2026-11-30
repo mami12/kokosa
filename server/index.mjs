@@ -212,6 +212,7 @@ let lastUnresolvedCheck = 0;
 // De-duplicate repeated full-time frames after durable result persistence.
 const archivedTerminalMatches = new Set();
 const pendingResults = createPendingResultTracker({query,archive:archiveFinishedMatch,isFinished,saveSnapshot:row=>matchSnapshots.save(row),loadSnapshots:ids=>matchSnapshots.load(ids),onArchived:()=>void runSettlement('pending provider final score')});
+app.locals.refreshPendingResults = () => pendingResults.refresh();
 async function ensureLedgerSchema() {
   if (shuttingDown) return false;
   if (ledgerReady) return true;
