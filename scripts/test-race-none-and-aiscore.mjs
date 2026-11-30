@@ -4,6 +4,7 @@ import {liveContract,gradeLiveContract,gradeFromAcceptedCounters} from '../serve
 import {frozenLiveContract} from '../server/ledger/live-contract-context.mjs';
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
 import {primaryLiveDecision,verifiedSecondLiveDecision} from '../server/ledger/verified-live-settlement.mjs';
+import {createLiveSettlementPreviews} from '../server/ledger/live-shadow-settlement.mjs';
 import {parseAiScoreScorers,enrichPrimaryScorerNames} from '../server/stats-providers/aiscore-scorer-enrichment.mjs';
 import {aiscoreFixtureMatches,selectedInformationEndpoints} from '../server/stats-providers/football-information.mjs';
 
@@ -98,6 +99,27 @@ assert.equal(gradeFromAcceptedCounters({...firstHalfRace,baseline:{home:0,away:0
  {source:'zizobet-dashboard',dashboardObservation:true,clock:45,
   teams:{corner:{home:2,away:1}},ended:false}),null,
  'First-half race must not run into 2H counters');
+assert.equal(gradeFromAcceptedCounters({...firstHalfRace,baseline:{home:0,away:0}},
+ {source:'zizobet-dashboard',dashboardObservation:true,clock:45.7,phase:'first',
+  teams:{corner:{home:2,away:1}},ended:false}),'WON',
+ 'A 45+ first-half race remains open while the provider confirms the first-half phase');
+assert.equal(gradeFromAcceptedCounters(h2Contract,{...h2Frame,clock:45,phase:'first'}),null,
+ 'Minute 45 in first-half stoppage is not the start of the second half');
+assert.equal(gradeFromAcceptedCounters(h2Contract,{...h2Frame,clock:45,phase:'second'}),'WON',
+ 'An explicit second-half phase can begin on the 45-minute boundary');
+const yellowRace={version:1,kind:'race',event:'card',cardColor:'yellow',
+ target:2,side:'home',baseline:{home:1,away:0}};
+const yellowFrame={source:'zizobet-dashboard',dashboardObservation:true,
+ clock:77,cardColorsVerified:true,
+ teams:{card:{home:3,away:0},yellowCard:{home:2,away:0},redCard:{home:1,away:0}}};
+assert.equal(gradeFromAcceptedCounters(yellowRace,yellowFrame),'WON',
+ 'A yellow-card race uses yellow counters, not the combined card total');
+const yellowInterval={version:1,kind:'window-total',event:'card',cardColor:'yellow',
+ from:70,to:80,entryClockMinute:75,entryBaseline:{home:1,away:0},
+ threshold:0.5,choice:'over'};
+assert.equal(gradeFromAcceptedCounters(yellowInterval,{...yellowFrame,clock:76,
+ teams:{...yellowFrame.teams,yellowCard:{home:2,away:0}}}),'WON',
+ 'Interval Over/Under can use separately confirmed yellow-card increments');
 
 // Freeze a live second-half baseline from the confirmed HT data.
 const h2At='2026-11-08T17:58:00Z';
@@ -161,6 +183,46 @@ assert.equal(verifiedSecondLiveDecision({
  proposed_status:'WON'
 },{now:Date.parse(nowAt)}),null,
  'A Dashboard preview cannot be confirmed by a different source frame');
+
+// The first preview must preserve Dashboard identity, card-color precision,
+// exact observed clock and half phase; otherwise its second-poll verifier
+// cannot safely recognise the Dashboard observation.
+let savedPreview=null;
+const previewFrame={
+ source:'zizobet-dashboard',dashboardObservation:true,cardColorsVerified:true,
+ clock:76,phase:'first',observedClock:{minute:76,second:14},
+ teams:{card:{home:3,away:0},yellowCard:{home:2,away:0},redCard:{home:1,away:0}},
+ counts:{card:3},coverage:{},events:[],ended:false
+};
+const previewContract={version:1,kind:'race',event:'card',cardColor:'yellow',
+ target:2,side:'home',baseline:{home:1,away:0}};
+const previewResult=await createLiveSettlementPreviews({
+ now:()=>Date.parse('2026-11-30T18:00:05.000Z'),matchId:8801,
+ runQuery:async(sql,args)=>{
+  if(sql.includes('select l.id as line_id'))return {rows:[{
+   line_id:'20000000-0000-4000-8000-000000000099',ticket_id:'10000000-0000-4000-8000-000000000099',
+   match_id:8801,live_contract:previewContract,placed_at:'2026-11-30T17:59:00.000Z',
+   provider_frame:previewFrame,frame_at:'2026-11-30T18:00:05.000Z',open_recovery_gaps:0
+  }]};
+  if(sql.includes('insert into app_live_settlement_preview')){savedPreview=JSON.parse(args[3]);return {rowCount:1};}
+  throw Error('Unexpected Dashboard preview query '+sql);
+ }
+});
+assert.equal(previewResult.proposed,1);
+assert.equal(savedPreview.frame.dashboardObservation,true);
+assert.equal(savedPreview.frame.cardColorsVerified,true);
+assert.equal(savedPreview.frame.phase,'first');
+assert.deepEqual(savedPreview.frame.observedClock,{minute:76,second:14});
+assert.equal(verifiedSecondLiveDecision({
+ open_recovery_gap:false,payload:savedPreview,live_contract:previewContract,
+ provider_frame:{...previewFrame,clock:76.5},
+ placed_at:'2026-11-30T17:59:00.000Z',
+ preview_at:'2026-11-30T18:00:05.000Z',
+ frame_at:'2026-11-30T18:00:12.000Z',
+ second_seen_at:'2026-11-30T18:00:12.000Z',
+ proposed_status:'WON'
+},{now:Date.parse('2026-11-30T18:00:20.000Z')}),'WON',
+ 'Saved Dashboard previews retain their identity through the independent second poll');
 
 const payload={data:{match:{id:'abcde1234567',home_team:{name:'Home'},away_team:{name:'Away'}},
  events:[{event_type:'goal',team:'home',minute:'24',player:{id:'p1',name:'Goal Scorer'}},
