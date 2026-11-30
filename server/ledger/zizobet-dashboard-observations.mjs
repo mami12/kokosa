@@ -87,7 +87,8 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
  if(!Number.isFinite(observed.getTime()))return {stored:0,frames:0,reason:'INVALID_OBSERVED_AT'};
  const clockMinute=asInt(payload.observedClock?.minute);
  const clockSecond=asInt(payload.observedClock?.second);
- if(clockMinute==null||clockMinute<0||clockMinute>180||
+ if(clockMinute!=null&&(clockMinute<0||clockMinute>180)||
+    clockMinute==null&&clockSecond!=null||
     clockSecond!=null&&(clockSecond<0||clockSecond>59))
   return {stored:0,frames:0,reason:'INVALID_OBSERVED_CLOCK'};
  const changes=Array.isArray(payload.changes)?payload.changes:[];
