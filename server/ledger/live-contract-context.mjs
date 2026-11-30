@@ -226,7 +226,7 @@ export function frozenLiveContract(line,match={},at=Date.now()){
     return {...contract,baseline:{home:0,away:0}};
    }
    const baseline=line.raceHalfBaseline;
-   const secondHalf=/^(?:2h|2nd half|second half)\b/.test(phase)||clock>=45;
+   const secondHalf=/^(?:2h|2nd half|second half)\b/.test(phase)||clock>=46;
    if(contract.half!==2||!secondHalf||!baseline||
       !['home','away'].every(side=>Number.isSafeInteger(baseline[side])&&baseline[side]>=0)||
       current.home<baseline.home||current.away<baseline.away)
