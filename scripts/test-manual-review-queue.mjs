@@ -234,6 +234,14 @@ assert.ok(!adminQueueUi.includes("rows.filter((ticket: any) => ticket.status ===
  'the match groups must not filter out settled, cancelled, reverted or cashed-out tickets');
 assert.ok(adminQueueUi.includes("statusText(String(ticket.status ?? 'PENDING'))"),
  'each grouped ticket displays its actual status');
+assert.ok(adminQueueUi.includes('dashboardObservations'),
+ 'the all-ticket match group exposes the Dashboard observation ledger');
+assert.ok(adminQueueUi.includes('Vëzhgimet e Dashboard-it Zizobet'),
+ 'the opened match shows Dashboard observations next to its provider Timeline');
+assert.ok(adminQueueUi.includes('Dashboard: {observedClock}'),
+ 'the admin audit distinguishes the Dashboard observation clock from the actual event minute');
+assert.ok(adminQueueUi.includes('confirmed-by-final-result')&&adminQueueUi.includes('timeline-confirmed')&&adminQueueUi.includes('reversed'),
+ 'Dashboard evidence statuses and corrections remain visible for manual inspection');
 assert.ok(adminQueueUi.includes("CASHED_OUT: 'Cash Out'"), 'cash-out status has a distinct admin label');
 assert.ok(adminQueueUi.includes("CANCELLED: 'Anuluar'"), 'cancelled status has a distinct admin label');
 assert.ok(adminQueueUi.includes("REVERTED: 'Rikthyer'"), 'reverted status has a distinct admin label');
