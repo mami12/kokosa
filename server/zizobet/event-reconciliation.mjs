@@ -12,7 +12,8 @@ export function isActiveZizobetEvent(event={}){
   event.isActive===false,event.active===false,event.isValid===false,event.valid===false
  ];
  if(falseFlags.some(value=>value===true||value===1||/^(?:1|true|yes)$/i.test(String(value??''))))return false;
- if([event.isConfirmed,event.confirmed].some(value=>value===false||value===0||/^(?:0|false|no)$/i.test(String(value??''))))return false;
+ if([event.isActive,event.active,event.isValid,event.valid,event.isConfirmed,event.confirmed]
+  .some(value=>value===false||value===0||/^(?:0|false|no)$/i.test(String(value??''))))return false;
  const status=[event.status,event.eventStatus,event.EventStatus,event.state,event.result]
   .map(clean).filter(Boolean).join(' ');
  return !/(?:cancelled|canceled|voided|disallowed|overturned|ruled\s*out|deleted|removed|not\s*confirmed|pending|awarded|not[_ -]?taken|unexecuted|not[_ -]?executed)/i.test(status);
