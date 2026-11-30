@@ -63,6 +63,7 @@ export async function createLiveSettlementPreviews({
    // more recent stable snapshot can still be financially decided.
    "where app_live_settlement_preview.proposed_status is distinct from excluded.proposed_status "+
    "or app_live_settlement_preview.payload->'contract' is distinct from excluded.payload->'contract' "+
+   "or app_live_settlement_preview.payload->'frame'->>'source' is distinct from excluded.payload->'frame'->>'source' "+
    "or app_live_settlement_preview.payload->'frame'->'teams' is distinct from excluded.payload->'frame'->'teams'",
    [row.line_id,row.match_id,status,JSON.stringify(evidence)]);
   proposed++;
