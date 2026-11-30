@@ -931,10 +931,12 @@ export function gradeFromAcceptedCounters(contract,frame={}){
  // Match counters are cumulative. A first-half race may use them only while
  // 1H is open; a second-half race subtracts its separately frozen HT baseline.
  if(halfScoped&&!Number.isFinite(Number(frame.clock)))return null;
- if(contract.kind==='half-next-event'&&(contract.half!==1||Number(frame.clock)>=45))return null;
+ const secondHalfStarted=frame.phase==='second'||
+  frame.phase!=='first'&&Number(frame.clock)>=46;
+ if(contract.kind==='half-next-event'&&(contract.half!==1||secondHalfStarted))return null;
  if(contract.kind==='half-race'&&
-    (contract.half===1&&Number(frame.clock)>=45||
-     contract.half===2&&Number(frame.clock)<45))return null;
+    (contract.half===1&&secondHalfStarted||
+     contract.half===2&&!secondHalfStarted))return null;
  if(contract.kind==='half-next-event'){
   if(contract.event!=='goal'||!Number.isSafeInteger(contract.target)||
      contract.target!==bh+ba+1||delta!==1)return null;
