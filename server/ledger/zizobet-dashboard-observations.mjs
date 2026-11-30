@@ -265,7 +265,7 @@ export async function listZizobetDashboardObservations(matchId,{database=pool,li
    observed_clock_minute,observed_clock_second,counter_ordinal,event_minute,event_seconds,
    provider_event_id,player_name,status,confirmation_source
   from app_zizobet_dashboard_observation
-  where match_id=$1 and status<>'reversed'
+  where match_id=$1
   order by observed_at,id limit $2`,[id,cap]);
  return rows;
 }
