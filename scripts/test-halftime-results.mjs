@@ -222,7 +222,8 @@ const verifiedCorner=async(sql)=>{
 assert.equal(await gradeStoredEventContract({id:'a',match_id:123,live_contract:cornerContract},
  null,{execute:verifiedCorner}),'WON',
  '1H corner contract can settle from the confirmed HT primary chronology');
-const noHT=async sql=>sql.includes('from app_match_half_result')?{rows:[]}:verifiedCorner(sql);
+const noHT=async sql=>sql.includes('from app_match_half_result')?{rows:[]}:
+ sql.includes('app_match_event_source_state')?{rows:[{timeline_available:true}]}:verifiedCorner(sql);
 assert.equal(await gradeStoredEventContract({id:'a',match_id:123,live_contract:cornerContract},
  null,{execute:noHT}),null,'No HT confirmation => no 1H corner payout');
 
