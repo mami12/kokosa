@@ -922,10 +922,13 @@ export function gradeFromAcceptedCounters(contract,frame={}){
  const deltaHome=h-bh,deltaAway=a-ba,delta=deltaHome+deltaAway;
  const end=frame.ended===true;
  const halfScoped=['half-race','half-next-event'].includes(contract.kind);
- // Match-wide running counters equal 1H counters only before the half-time
- // boundary. Never borrow them to settle a 2H contract or a 45+ ambiguity.
- if(halfScoped&&(contract.half!==1||!Number.isFinite(Number(frame.clock))||
-    Number(frame.clock)>=45))return null;
+ // Match counters are cumulative. A first-half race may use them only while
+ // 1H is open; a second-half race subtracts its separately frozen HT baseline.
+ if(halfScoped&&!Number.isFinite(Number(frame.clock)))return null;
+ if(contract.kind==='half-next-event'&&(contract.half!==1||Number(frame.clock)>=45))return null;
+ if(contract.kind==='half-race'&&
+    (contract.half===1&&Number(frame.clock)>=45||
+     contract.half===2&&Number(frame.clock)<45))return null;
  if(contract.kind==='half-next-event'){
   if(contract.event!=='goal'||!Number.isSafeInteger(contract.target)||
      contract.target!==bh+ba+1||delta!==1)return null;
@@ -942,15 +945,16 @@ export function gradeFromAcceptedCounters(contract,frame={}){
   if(delta===0&&end)return contract.noneOffered===true?(contract.side==='none'?'WON':'LOST'):'VOID';
   return null;
  }
- if(!['race','half-race'].includes(contract.kind)||bh>=contract.target||ba>=contract.target)return null;
- const homeReached=h>=contract.target,awayReached=a>=contract.target;
+ if(!['race','half-race'].includes(contract.kind))return null;
+ const homeReached=contract.kind==='half-race'?deltaHome>=contract.target:h>=contract.target;
+ const awayReached=contract.kind==='half-race'?deltaAway>=contract.target:a>=contract.target;
+ if(contract.kind==='race'&&(bh>=contract.target||ba>=contract.target))return null;
  if(contract.side==='none'){
   if(homeReached||awayReached)return 'LOST';
   return end&&contract.noneOffered===true?'WON':null;
  }
- if(!homeReached&&!awayReached){
+ if(!homeReached&&!awayReached)
   return end&&contract.noneOffered===true?'LOST':null;
- }
  if(homeReached&&awayReached)return null;
  return (homeReached?'home':'away')===contract.side?'WON':'LOST';
 }
