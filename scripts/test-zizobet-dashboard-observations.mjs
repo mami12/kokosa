@@ -177,8 +177,8 @@ assert.equal(finalGoal.status,'confirmed-by-final-result');
 assert.equal(finalGoal.event_minute,null);
 assert.equal(finalGoal.event_seconds,null);
 assert.equal(finalGoal.provider_event_id,null);
-assert.equal((await listZizobetDashboardObservations(8801,{database:db})).length,1,
- 'Audit listing retains both reversed/conflicted and confirmed Dashboard observations.');
+assert.equal((await listZizobetDashboardObservations(8801,{database:db})).length,3,
+ 'Audit listing retains conflicted, provisional and corrected Dashboard observations.');
 
 db.finals.set(8804,{
  home_score:0,away_score:0,corners_home:0,corners_away:0,
