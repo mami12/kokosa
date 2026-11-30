@@ -347,7 +347,7 @@ try{
   assert.equal(detailReads,3,'confirmed FT does not immediately stop chronology polling');
   assert.ok(archiveCalls[2].raw.TimeLines.some(event=>event.gt==='90+3'),
    'the delayed 90+ incident is passed to the history archive');
-  assert.ok(infos.at(-1).events.some(event=>event.minuteLabel==='90+3'),
+  assert.ok(infos.at(-1).events.some(event=>event.minuteLabel==='93'),
    'the admin-facing match timeline receives the delayed 90+ event');
   now+=11*60_000;
   await feed.tick();
@@ -376,7 +376,7 @@ try{
   const archive=createObservedZizobetTimelineArchive({database:observedDb,now:()=>new Date(observedAt)});
   const matchId=8000000000094;
   const pisilli={id:'pisilli-yellow-94',matchId:String(matchId),type:'yellow_card',
-   minute:94,minuteLabel:'90+4',sequence:12,team:'home',text:'Yellow card',
+   minute:94,minuteLabel:'94',providerMinuteLabel:'90+4',sequence:12,team:'home',text:'Yellow card',
    player:'Niccolo Pisilli',counterOrdinal:2};
   const first=await archive(matchId,[pisilli]);
   assert.equal(first.stored,1,'A live 94th-minute card shown on the frontend is archived immediately');
@@ -386,13 +386,14 @@ try{
   assert.equal(saved.length,1);
   assert.equal(saved[0].kind,'card');
   assert.equal(saved[0].minute,94);
-  assert.equal(saved[0].detail.minuteLabel,'90+4');
+  assert.equal(saved[0].detail.minuteLabel,'94');
+  assert.equal(saved[0].detail.providerMinuteLabel,'90+4');
   assert.equal(saved[0].detail.playerName,'Niccolo Pisilli');
   assert.equal(saved[0].detail.cardColor,'yellow');
   const repeated=await archive(matchId,[pisilli]);
   assert.equal(repeated.reason,'UNCHANGED','Unchanged socket timelines do not cause repeated database transactions');
   const goal={id:'late-goal-95',matchId:String(matchId),type:'goal',
-   minute:95,minuteLabel:'90+5',sequence:13,team:'away',text:'Goal',player:'Away Scorer'};
+   minute:95,minuteLabel:'95',providerMinuteLabel:'90+5',sequence:13,team:'away',text:'Goal',player:'Away Scorer'};
   observedAt+=1000;
   await archive(matchId,[pisilli,goal]);
   observedAt+=1000;
