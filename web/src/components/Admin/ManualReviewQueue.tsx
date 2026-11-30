@@ -82,6 +82,7 @@ type ReviewItem = {
   eventTimeline?: TimelineEvent[];
   eventCoverage?: EventCoverage[];
   eventTimelineSource?: string;
+  currentMatchMinute?: number | null;
 };
 type Decision = { status: string; reason: string; source: string };
 
@@ -292,7 +293,7 @@ function PlacementEvidence({ item }: { item: ReviewItem }) {
   );
 }
 
-function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTeamName' | 'awayTeamName' | 'eventTimeline' | 'eventCoverage' | 'placementSnapshot' | 'liveContract'> }) {
+function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTeamName' | 'awayTeamName' | 'eventTimeline' | 'eventCoverage' | 'placementSnapshot' | 'liveContract' | 'currentMatchMinute'> }) {
   const events = item.eventTimeline ?? [];
   const snapshot = item.placementSnapshot ?? (item.liveContract?.acceptedLiveSnapshot as PlacementSnapshot | undefined) ?? null;
   const coverage = item.eventCoverage ?? [];
@@ -350,6 +351,12 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                     <span className="font-semibold text-white">{coverageLabels[entry.kind] ?? entry.kind}</span>
                     <span>{entry.countHome}–{entry.countAway}</span>
                     <span>deri në {entry.throughMinute}′</span>
+                    {item.currentMatchMinute != null && entry.provider === 'zizobet' &&
+                      item.currentMatchMinute - entry.throughMinute > 0.5 && (
+                        <span className="font-semibold text-rose-300">
+                          Mbrapa { (item.currentMatchMinute - entry.throughMinute).toFixed(1) }′
+                        </span>
+                    )}
                     <span className={entry.complete ? 'text-emerald-300' : 'text-amber-300'}>{entry.complete ? 'E plotë' : 'Pjesore'}</span>
                     <span className={entry.confirmed ? 'text-emerald-300' : 'text-amber-300'}>{entry.confirmed ? 'Konfirmuar' : 'Pakonfirmuar'}</span>
                     {entry.observedAt && (() => {
