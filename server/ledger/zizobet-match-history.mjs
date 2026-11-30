@@ -210,7 +210,8 @@ export function createObservedZizobetTimelineArchive({database=pool,now=()=>new 
    const cardColor=type==='yellow_card'?'yellow':type==='red_card'?'red':
     ['yellow','red'].includes(explicitColor)?explicitColor:null;
    const detail=Object.fromEntries(Object.entries({
-    type,minuteLabel:event?.minuteLabel??null,addedMinute:optionalNumber(event?.addedMinute),
+    type,minuteLabel:event?.minuteLabel??null,providerMinuteLabel:event?.providerMinuteLabel??null,
+    addedMinute:optionalNumber(event?.addedMinute),
     seconds:optionalNumber(event?.seconds),
     phase:event?.phase??null,text:event?.text??null,
     playerName:typeof event?.player==='string'?event.player.trim()||null:
