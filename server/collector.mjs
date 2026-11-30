@@ -533,9 +533,9 @@ export function serializeMatch(row, oddsRows = [], now = Date.now()) {
     minute: clock.minute,
     currentMinute: clock.minute,
     currentSecond:
-      hasFeedClock && clockAt
+      hasFeedClock && clockAt !== null
         ? Math.floor(((Number(row.match_time_ms) + Math.max(0, now - clockAt)) % 60000) / 1000)
-        : 0,
+        : null,
     minuteSource,
     clockAt: row.clock_at ? new Date(row.clock_at).toISOString() : null,
     scoreAt: row.score_at ? new Date(row.score_at).toISOString() : null,
