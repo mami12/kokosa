@@ -28,6 +28,7 @@ import { directoryRouter } from './ledger/directory.mjs';
 import {pruneUnbetMatchEvidence} from './ledger/event-evidence.mjs';
 import {matchSnapshots} from './ledger/match-snapshots.mjs';
 import {archiveObservedZizobetTimeline} from './ledger/zizobet-match-history.mjs';
+import {archiveZizobetDashboardObservation,confirmZizobetDashboardObservationsFromTimeline} from './ledger/zizobet-dashboard-observations.mjs';
 import {mergeTeamStats} from './match-statistics.mjs';
 import {pool as financialDatabase} from './db.mjs';
 import {withDatabaseRequest} from './database-request-context.mjs';
@@ -1245,6 +1246,11 @@ async function boot() {
           .then(()=>seedNativeMarketCatalog())
           .catch(error=>console.warn('[market archive] dictionary:',error.message)));
       },
+      onDashboardObservation:payload=>{
+        if(!ledgerReady||shuttingDown)return;
+        trackBackground(archiveZizobetDashboardObservation(payload)
+          .catch(error=>console.warn('[zizobet] Dashboard observation:',payload?.matchId,error?.message)));
+      },
       onInfo:async info=>{
         // Archive the exact primary event list delivered to Match statistics and
         // events before buffering/broadcasting it. The DB copy is observational
@@ -1252,6 +1258,8 @@ async function boot() {
         if(Array.isArray(info.events)&&info.events.length){
           try{await archiveObservedZizobetTimeline(info.matchId,info.events);}
           catch(error){console.warn('[zizobet] live frontend timeline archive:',info.matchId,error?.message);}
+          try{await confirmZizobetDashboardObservationsFromTimeline(info.matchId,info.events);}
+          catch(error){console.warn('[zizobet] Dashboard/Timeline reconciliation:',info.matchId,error?.message);}
         }
         if(info.homeScore==null&&info.matchTimeMs==null)return applyMatchInfo(info);
         infoBuffer.set(info.matchId,mergeInfo(infoBuffer.get(info.matchId),info));
