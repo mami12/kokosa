@@ -48,8 +48,12 @@ export async function createLiveSettlementPreviews({
   const timeline=timed||dashboardCounterFrame?null:gradeLiveContract(contract,frame,{ended:frame.ended===true});
   const status=timeline&&delta&&timeline!==delta?null:timeline??delta;
   if(!['WON','LOST','VOID'].includes(status)){await clear(row.line_id);held++;continue;}
-  const evidence={contract,frame:{source:frame.source,clock:frame.clock,counts:frame.counts,
-    teams:frame.teams,coverage:frame.coverage,ended:frame.ended,events:frame.events},frameAt:row.frame_at,
+  const evidence={contract,frame:{source:frame.source,clock:frame.clock,
+    observedClock:frame.observedClock??null,phase:frame.phase??null,
+    dashboardObservation:frame.dashboardObservation===true,
+    cardColorsVerified:frame.cardColorsVerified===true,
+    counts:frame.counts,teams:frame.teams,coverage:frame.coverage,
+    ended:frame.ended,events:frame.events},frameAt:row.frame_at,
     recoveriesOpen:0,decision:'PREVIEW_REQUIRES_SECOND_PRIMARY_POLL'};
   await runQuery(
    'insert into app_live_settlement_preview(line_id,match_id,proposed_status,payload,updated_at) '+
