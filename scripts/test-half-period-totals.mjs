@@ -99,6 +99,7 @@ assert.equal(gradeHalfTotalFacts(yellow,cards,{complete:true,cardColorsVerified:
 const makeDB=({facts=corners,complete=true,verified=true,event='corner'}={})=>{
  const count=side=>facts.filter(f=>f.team===side).length;
  const execute=async(sql,args=[])=>{
+  if(sql.includes('app_match_event_source_state'))return {rows:[{timeline_available:true}]};
   if(sql.startsWith('with covered as'))return {rows:[{
     home:count('home'),away:count('away'),count_home:count('home'),count_away:count('away'),
     total:facts.length,complete,through_minute:92,card_colors_verified:verified,
