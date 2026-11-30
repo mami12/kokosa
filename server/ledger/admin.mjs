@@ -24,6 +24,7 @@ import {isSettlementCheckFixture} from '../fixture-dates.mjs';
 import {isDecidedLiveMarket, isDecidedLiveOutcome, isDecidedLiveNumberedGoalWindow, isZizobetNativeOffer} from './decided-markets.mjs';
 import {isExcludedOfferMarket, isRetiredPlayerOfferMarket, isHandicapOfferMarket} from '../market-policy.mjs';
 import {isCurrentSettlementCheckQuote} from './settlement-check.mjs';
+import {dedupeFotMobTimelineAgainstPrimary} from './manual-review-queue.mjs';
 
 export const adminRouter = express.Router();
 
@@ -546,9 +547,9 @@ const listTickets = (scoped) =>
         const coverage=(await query(
           "select match_id,provider,kind,through_minute,complete,confirmed_at,count_home,count_away,card_colors_verified "+
           "from app_match_event_coverage where match_id=any($1::bigint[]) "+
-          "and provider in ('zizobet','fotmob') and kind in ('goal','corner','card') "+
+          "and provider in ('zizobet','fotmob') and kind in ('goal','corner','card','foul') "+
           "order by match_id,kind,provider",[matchIds])).rows;
-        const byMatch=new Map();
+        const byMatch=new Map(),eventsByMatch=new Map();
         for(const row of coverage){
           const id=String(row.match_id);
           if(!byMatch.has(id))byMatch.set(id,[]);
@@ -560,8 +561,82 @@ const listTickets = (scoped) =>
             cardColorsVerified:row.card_colors_verified===true
           });
         }
-        for(const ticket of tickets)for(const line of ticket.lines??[])
+        // Attach one shared match chronology per match to keep the ticket response compact.
+        // Verified financial facts and raw Zizobet observations stay visibly distinct.
+        const facts=(await query(`select f.match_id,f.provider,f.provider_event_id,f.kind,f.team,
+            f.minute,f.seconds,
+            case when f.supplemental_verified then f.supplemental_player_name
+              when f.aiscore_verified then f.aiscore_player_name
+              when f.fotmob_verified then f.fotmob_player_name else f.player_name end as player_name,
+            f.card_color,f.own_goal,f.phase,c.confirmed_at
+          from app_match_event_fact f
+          left join app_match_event_coverage c
+            on c.match_id=f.match_id and c.provider=f.provider and c.kind=f.kind
+          where f.match_id=any($1::bigint[]) and f.active=true
+            and f.provider in ('zizobet','fotmob')
+            and f.kind in ('goal','corner','card','foul')
+          order by f.match_id,f.minute,f.seconds nulls last,f.provider_event_id`,[matchIds])).rows;
+        for(const row of facts){
+          const id=String(row.match_id);
+          if(!eventsByMatch.has(id))eventsByMatch.set(id,[]);
+          eventsByMatch.get(id).push({
+            id:String(row.provider_event_id),provider:String(row.provider),kind:String(row.kind),
+            team:String(row.team),minute:Number(row.minute),
+            seconds:row.seconds==null?null:Number(row.seconds),
+            playerName:row.player_name??null,cardColor:row.card_color??null,
+            ownGoal:row.own_goal??null,phase:row.phase??null,verified:row.confirmed_at!=null
+          });
+        }
+        const archived=(await query(`select z.match_id,z.provider_event_id,z.kind,z.team,z.minute,z.detail
+          from app_zizobet_match_incident z
+          where z.match_id=any($1::bigint[]) and z.active=true
+            and not exists(select 1 from app_match_event_fact f
+              where f.match_id=z.match_id and f.provider='zizobet'
+                and f.provider_event_id=z.provider_event_id and f.kind=z.kind and f.active=true)
+          order by z.match_id,z.minute,nullif(z.detail->>'seconds','')::numeric nulls last,z.provider_event_id`,[matchIds])).rows;
+        for(const row of archived){
+          const id=String(row.match_id);let detail=row.detail??{};
+          if(typeof detail==='string'){try{detail=JSON.parse(detail);}catch{detail={};}}
+          if(!eventsByMatch.has(id))eventsByMatch.set(id,[]);
+          eventsByMatch.get(id).push({
+            id:String(row.provider_event_id),provider:'zizobet',kind:String(row.kind),team:String(row.team),
+            minute:Number(row.minute),seconds:detail.seconds==null?null:Number(detail.seconds),
+            minuteLabel:detail.minuteLabel??null,playerName:detail.playerName??detail.player??null,
+            cardColor:detail.cardColor??null,ownGoal:detail.ownGoal??null,phase:detail.phase??null,
+            verified:false
+          });
+        }
+        const supplemental=(await query(`select match_id,provider_event_id,kind,team,minute,added_minute,
+            seconds,player_name,card_color,raw
+          from app_supplemental_match_incident
+          where match_id=any($1::bigint[]) and provider='fotmob' and active=true
+            and kind in ('goal','corner','card') and team in ('home','away') and minute is not null
+          order by match_id,minute,added_minute nulls first,seconds nulls first,source_order`,[matchIds])).rows;
+        for(const row of supplemental){
+          const id=String(row.match_id),eventId=String(row.provider_event_id);
+          if(!eventsByMatch.has(id))eventsByMatch.set(id,[]);
+          const events=eventsByMatch.get(id);
+          if(events.some(event=>event.provider==='fotmob'&&event.id===eventId))continue;
+          let raw=row.raw??{};if(typeof raw==='string'){try{raw=JSON.parse(raw);}catch{raw={};}}
+          const added=Number(row.added_minute)||0;
+          events.push({id:eventId,provider:'fotmob',kind:String(row.kind),team:String(row.team),
+            minute:Number(row.minute),addedMinute:added,
+            minuteLabel:added>0?`${Number(row.minute)}+${added}`:String(row.minute),
+            seconds:row.seconds==null?null:Number(row.seconds),playerName:row.player_name??null,
+            cardColor:row.card_color??null,ownGoal:raw?.ownGoal===true||raw?.isOwnGoal===true,
+            verified:false,displayOnly:true});
+        }
+        for(const [id,events] of eventsByMatch)
+          eventsByMatch.set(id,dedupeFotMobTimelineAgainstPrimary(events));
+        const timelineAttached=new Set();
+        for(const ticket of tickets)for(const line of ticket.lines??[]){
+          const id=String(line.matchId);
           line.eventCoverage=byMatch.get(String(line.matchId))??[];
+          if(!timelineAttached.has(id)){
+            line.eventTimeline=eventsByMatch.get(id)??[];
+            timelineAttached.add(id);
+          }
+        }
       }catch(error){
         console.warn('[admin tickets] event coverage lookup failed:',error?.message??error);
         for(const ticket of tickets)for(const line of ticket.lines??[])line.eventCoverage=[];
