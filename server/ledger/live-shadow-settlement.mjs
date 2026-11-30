@@ -27,8 +27,15 @@ export async function createLiveSettlementPreviews({
  for(const row of rows){
   const contract=typeof row.live_contract==='string'?JSON.parse(row.live_contract):row.live_contract;
   const frame=typeof row.provider_frame==='string'?JSON.parse(row.provider_frame):row.provider_frame;
-  // Only the primary Zizobet frame can originate a real-money preview.
-  if(!frame||frame.source!=='zizobet'){await clear(row.line_id);held++;continue;}
+  // Timeline frames remain the canonical evidence. The late Dashboard
+  // may preview only counter-anchored chronological contracts; its frame has
+  // no synthetic event list and cannot be used for arbitrary market grading.
+  const dashboardCounterFrame=frame?.source==='zizobet-dashboard'&&
+   frame.dashboardObservation===true&&
+   ['sequence','race','half-race','half-next-event','window','window-total','nth-time'].includes(contract?.kind);
+  if(!frame||(frame.source!=='zizobet'&&!dashboardCounterFrame)){
+   await clear(row.line_id);held++;continue;
+  }
   const frameAt=new Date(row.frame_at).getTime();
   const placedAt=row.placed_at==null?NaN:new Date(row.placed_at).getTime();
   if(!Number.isFinite(placedAt)||!Number.isFinite(frameAt)||frameAt<placedAt||frameAt>now()+5000||
@@ -38,7 +45,7 @@ export async function createLiveSettlementPreviews({
   // Timed LIVE quotes carry a frozen purchase baseline. A pre-purchase
   // incident in the provider timeline must never supply a new-bet verdict.
   const timed=['window','window-total','nth-time'].includes(contract?.kind)&&contract.entryBaseline!=null;
-  const timeline=timed?null:gradeLiveContract(contract,frame,{ended:frame.ended===true});
+  const timeline=timed||dashboardCounterFrame?null:gradeLiveContract(contract,frame,{ended:frame.ended===true});
   const status=timeline&&delta&&timeline!==delta?null:timeline??delta;
   if(!['WON','LOST','VOID'].includes(status)){await clear(row.line_id);held++;continue;}
   const evidence={contract,frame:{source:frame.source,clock:frame.clock,counts:frame.counts,
