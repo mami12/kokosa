@@ -78,6 +78,10 @@ alter table app_match_event_coverage add column if not exists card_colors_verifi
 alter table app_match_event_coverage add column if not exists sample_signature text;
 alter table app_match_event_coverage add column if not exists sample_first_seen_at timestamptz;
 alter table app_match_event_coverage add column if not exists confirmed_at timestamptz;
+insert into app_match_event_source_state(match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds,observed_at)
+ select match_id,'zizobet',true,bool_or(complete),false,array_agg(distinct kind),max(observed_at)
+ from app_match_event_coverage where provider='zizobet' group by match_id
+ on conflict(match_id,provider) do nothing;
 `;
 const validKind = new Set(['goal','corner','card','foul','offside']);
 // Offside rows are display/coverage facts only; this table intentionally stores no offside financial facts.
