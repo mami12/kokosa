@@ -21,12 +21,14 @@ const feed=startZizoFeed({autoStart:false,request,now:()=>time,connectMqtt:()=>(
  onMatch:row=>{lastRow=row;},onInfo:info=>infos.push(info),onOdds:()=>{}});
 try{
  await feed.tick();assert.equal(detailReads,0,'unopened matches use the board header only');await feed.focus(lastRow.match_id);
- assert.equal(detailReads,1);assert.deepEqual(lastRow.raw.eventTimeline.map(e=>e.minuteLabel),['23','45+2']);
- assert.deepEqual(infos.at(-1).events.map(e=>e.minuteLabel),['23','45+2']);
- assert.deepEqual(serializeMatch(lastRow,[]).events.map(e=>e.minuteLabel),['23','45+2'],'cold REST snapshot carries provider times');
+ assert.equal(detailReads,1);assert.deepEqual(lastRow.raw.eventTimeline.map(e=>e.minuteLabel),['23','47']);
+ assert.equal(lastRow.raw.eventTimeline[1].minute,47);
+ assert.equal(lastRow.raw.eventTimeline[1].providerMinuteLabel,'45+2');
+ assert.deepEqual(infos.at(-1).events.map(e=>e.minuteLabel),['23','47']);
+ assert.deepEqual(serializeMatch(lastRow,[]).events.map(e=>e.minuteLabel),['23','47'],'cold REST snapshot carries absolute stoppage minutes');
  time+=1000;await feed.tick();
  assert.equal(detailReads,1,'the lightweight header does not require another detail fetch');
- assert.deepEqual(lastRow.raw.eventTimeline.map(e=>e.minuteLabel),['23','45+2'],'header-only updates retain the complete timeline');
+ assert.deepEqual(lastRow.raw.eventTimeline.map(e=>e.minuteLabel),['23','47'],'header-only updates retain the absolute timeline');
  assert.equal(infos.at(-1).events[0].minute,23,'current 75-minute clock cannot relabel an earlier incident');
  console.log('PASS provider timeline retention: real 23/45+2 incident minutes survive lightweight catalog updates and cold REST snapshots');
 }finally{feed.stop();await feed.drain();}
