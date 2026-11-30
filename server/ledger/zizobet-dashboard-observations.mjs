@@ -180,9 +180,11 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
   const ordinal=Number.isSafeInteger(Number(event.counterOrdinal))&&Number(event.counterOrdinal)>0
    ?Number(event.counterOrdinal):(ordinals.get(key)??0)+1;
   ordinals.set(key,Math.max(ordinals.get(key)??0,ordinal));
-  const eventId=event.id==null?null:String(event.id);
+  const candidateId=event.providerEventId??event.id??null;
+  const eventId=candidateId==null||String(candidateId).trim()===''||
+    String(candidateId).startsWith('anonymous:')?null:String(candidateId);
   const minute=Number(event.minute);
-  if(!eventId||!Number.isSafeInteger(minute)||minute<0||minute>130)continue;
+  if(!Number.isSafeInteger(minute)||minute<0||minute>130)continue;
   mapped.push({kind,team:event.team,color,ordinal,eventId,minute,
    seconds:event.seconds==null?null:Number(event.seconds),
    player:typeof event.player==='string'?event.player:typeof event.playerName==='string'?event.playerName:null});
