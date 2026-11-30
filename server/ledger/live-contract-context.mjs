@@ -219,7 +219,9 @@ export function frozenLiveContract(line,match={},at=Date.now()){
     if(clock>=45||firstEnded||current.home>=contract.target||current.away>=contract.target)
      throw Object.assign(new Error('Gara e pjesës së parë nuk është më e hapur.'),{
       status:400,code:'MARKET_DECIDED'});
-    return {...contract,baseline:{home:0,away:0}};
+    // Match the established LIVE contract rule: only incidents after the
+    // accepted quote count towards this race.
+    return {...contract,baseline:{home:current.home,away:current.away}};
    }
    const baseline=line.raceHalfBaseline;
    const secondHalf=/^(?:2h|2nd half|second half)\b/.test(phase)||clock>=45;
