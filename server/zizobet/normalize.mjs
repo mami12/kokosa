@@ -218,8 +218,9 @@ export function infoOf(row,game,meta){
  }catch{
   if(status===40&&/extra|penalt/i.test(phase??''))info.feedStatus='Result Pending';
  }
- const clock=text(game.MatchTimeExtended).match(/^(\d+):(\d{2})$/),minute=Number(game.MatchTime);
- info.matchTimeHasSeconds=Boolean(clock);
+ const rawExtendedClock=text(game.MatchTimeExtended);
+ const clock=rawExtendedClock.match(/^(\d+):([0-5]\d)$/),minute=Number(game.MatchTime);
+ if(rawExtendedClock!==''||game.MatchTime!=null)info.matchTimeHasSeconds=Boolean(clock);
  if(clock)info.matchTimeMs=(Number(clock[1])*60+Number(clock[2]))*1000;else if(game.MatchTime!=null&&text(game.MatchTime)!==''&&Number.isFinite(minute))info.matchTimeMs=minute*60000;
  const stats={home:{},away:{}};
  const runningCorners=providerResultPair(game,'Corners')??{
