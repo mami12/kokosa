@@ -124,7 +124,7 @@ for(const [lineId,contract] of [
   open_recovery_gap:false,payload,live_contract:contract,
   provider_frame:currentFrame,
   placed_at:placedAt,preview_at:firstAt,frame_at:secondAt,
-  second_seen_at:secondAt,proposed_status:'WON'
+  second_seen_at:secondAt,proposed_status:lineId==='line-under'?'LOST':'WON'
  },{now:Date.parse(nowAt)});
  assert.equal(decision,lineId==='line-under'?'LOST':'WON',
   'A stable second Dashboard poll verifies Race, interval and match-total contracts');
