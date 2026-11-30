@@ -62,6 +62,11 @@ function fakeDatabase(){
     }
     throw Error('Unexpected dashboard observation UPDATE: '+sql);
    }
+   if(sql.startsWith('select count(*)::int as revision from app_zizobet_dashboard_observation')){
+    const revision=observations.filter(row=>row.match_id===Number(args[0])&&
+     ['reversed','conflict'].includes(row.status)).length;
+    return {rowCount:1,rows:[{revision}]};
+   }
    if(sql.startsWith('select 1 from app_ticket_line'))return {rowCount:1,rows:[{}]};
    if(sql.startsWith('insert into app_live_event_frame')){
     frames.push({match_id:Number(args[0]),fingerprint:args[1],payload:JSON.parse(args[2]),observed_at:args[3]});
@@ -185,6 +190,8 @@ const afterCorrectionTimeline=await confirmZizobetDashboardObservationsFromTimel
 assert.equal(afterCorrectionTimeline.conflicts,1);
 assert.equal(goal.status,'conflict',
  'A later Timeline refresh must not erase the historical Dashboard/VAR conflict');
+assert.equal(db.frames.at(-1)?.payload.correctionRevision,1,
+ 'A Dashboard correction increments the persistent correction revision used by settlement verification');
 
 // A separate late event without Timeline can be corroborated by FT counters.
 // The final result does not invent its actual event time or provider ID.
