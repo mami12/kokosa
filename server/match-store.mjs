@@ -29,6 +29,7 @@ const FEED_COLUMNS = {
   odds_count: null,
   stats: null,
   match_time_ms: null,
+  match_time_has_seconds: null,
   clock_at: null,
   score_at: null,
   feed_status: null,
@@ -286,6 +287,9 @@ export function applyInfo(info) {
   if (hasClock) {
     match.match_time_ms = info.matchTimeMs;
     match.clock_at = info.providerClockAt && Number.isFinite(Date.parse(info.providerClockAt)) ? new Date(info.providerClockAt) : at;
+  }
+  if (typeof info.matchTimeHasSeconds === 'boolean') {
+    match.match_time_has_seconds = info.matchTimeHasSeconds;
   }
   if (typeof info.feedStatus === 'string') {
     match.feed_status = info.feedStatus;
