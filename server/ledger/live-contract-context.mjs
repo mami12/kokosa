@@ -70,6 +70,26 @@ export function frozenLiveContract(line,match={},at=Date.now()){
    if(goals.home==null||goals.away==null)return {...contract,entryEvidenceMissing:true};
    return {...contract,baseline:{home:goals.home,away:goals.away}};
   }
+  if(live&&contract.kind==='half-race'){
+   if(!current||current.home==null||current.away==null)
+    return {...contract,entryEvidenceMissing:true};
+   if(contract.half===1){
+    // Before HT the cumulative match counters are exactly the 1H counters.
+    if(clock===null||clock>=45||current.home>=contract.target||current.away>=contract.target)
+     return {...contract,entryEvidenceMissing:true};
+    return {...contract,baseline:{home:0,away:0}};
+   }
+   const baseline=line.raceHalfBaseline;
+   if(contract.half!==2||!baseline||
+      !['home','away'].every(side=>Number.isSafeInteger(baseline[side])&&baseline[side]>=0)||
+      current.home<baseline.home||current.away<baseline.away)
+    return {...contract,entryEvidenceMissing:true};
+   // A 2H Race starts from separately confirmed HT counters, not full-match totals.
+   if(current.home-baseline.home>=contract.target||
+      current.away-baseline.away>=contract.target)
+    return {...contract,entryEvidenceMissing:true};
+   return {...contract,baseline:{home:baseline.home,away:baseline.away}};
+  }
   if(live&&['sequence','race'].includes(contract.kind)&&
      current?.home!=null&&current?.away!=null)
     return {...contract,baseline:{home:current.home,away:current.away}};
