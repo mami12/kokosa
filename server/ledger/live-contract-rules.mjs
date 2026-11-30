@@ -848,10 +848,13 @@ export function gradeFromAcceptedCounters(contract,frame={}){
   if(!contract.entryBaseline||!Number.isFinite(initial)||
      !Number.isFinite(nowClock)||!Number.isFinite(from)||!Number.isFinite(to)||
      initial<from||initial>=to+1||nowClock<=initial||nowClock>to||
-     contract.cardColor!=null||contract.startExclusive===true&&
+     contract.cardColor!=null&&
+      (contract.event!=='card'||!['yellow','red'].includes(contract.cardColor)||frame.cardColorsVerified!==true)||
+     contract.startExclusive===true&&
       (!Number.isFinite(contract.from)||!Number.isFinite(contract.to)))
    return null;
-  const before=contract.entryBaseline,after=frame.teams?.[contract.event];
+  const before=contract.entryBaseline;
+  const after=contract.cardColor?frame.teams?.[contract.cardColor+'Card']:frame.teams?.[contract.event];
   const bh=nonNeg(before.home),ba=nonNeg(before.away),
    h=nonNeg(after?.home),a=nonNeg(after?.away);
   if([bh,ba,h,a].some(v=>v===null)||h<bh||a<ba)return null;
@@ -915,7 +918,10 @@ export function gradeFromAcceptedCounters(contract,frame={}){
   if(selection==='range')return Number.isSafeInteger(contract.max)&&count>contract.max?'LOST':null;
   return null;
  }
- const base=contract.baseline,latest=frame.teams?.[contract.event];
+ const base=contract.baseline;
+ if(contract.cardColor!=null&&
+    (contract.event!=='card'||!['yellow','red'].includes(contract.cardColor)||frame.cardColorsVerified!==true))return null;
+ const latest=contract.cardColor?frame.teams?.[contract.cardColor+'Card']:frame.teams?.[contract.event];
  const bh=nonNeg(base?.home),ba=nonNeg(base?.away),
   h=nonNeg(latest?.home),a=nonNeg(latest?.away);
  if([bh,ba,h,a].some(v=>v===null)||h<bh||a<ba)return null;
