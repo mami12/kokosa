@@ -72,6 +72,7 @@ function dashboardFrame(payload){
    ...(yellow?{yellowCard:yellow}:{}),
    ...(red?{redCard:red}:{})
   },
+  cardColorsVerified:Boolean(yellow&&red),
   events:[],coverage:{},ended:payload.finished===true,
   eventListAvailable:false,rawTimelineTruncated:false,
   dashboardObservation:true
