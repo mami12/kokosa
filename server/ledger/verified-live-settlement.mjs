@@ -125,7 +125,7 @@ export function verifiedSecondLiveDecision(row,{now=Date.now}={}){
  const firstDelta=gradeFromAcceptedCounters(contract,oldFrame);
  const secondDelta=gradeFromAcceptedCounters(contract,current);
  if(!['WON','LOST'].includes(firstDelta))return null;
- const crossedTimedEnd=timed&&Number(current.clock)>Number(contract.to);
+ const crossedTimedEnd=timed&&Number(current.clock)>Number(contract.to)&&\n  Number(oldFrame.clock)<=Number(contract.to);
  const currentClock=Number(current.clock);
  const currentFrameSecondHalf=current.phase==='second'||current.phase!=='first'&&currentClock>=46;
  const crossedHalfEnd=halfScoped&&contract.half===1&&currentFrameSecondHalf;
