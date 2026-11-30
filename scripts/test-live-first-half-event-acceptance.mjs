@@ -51,6 +51,7 @@ const secondHalfRace=frozenLiveContract({
  raceHalfBaseline:{home:4,away:2}
  },{
  ...live(60,0,6),
+ stats:{...live(60,0,6).stats,away:{...live(60,0,6).stats.away,corners:3}},
  feed_status:'Second Half',
  periods_score:[{t1:1,t2:0},{t1:0,t2:0}]
  },at);
