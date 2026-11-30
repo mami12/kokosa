@@ -11,7 +11,7 @@ const root=fileURLToPath(new URL('../web',import.meta.url)),errors=[],writes=[],
 const fixture=id=>{
  const at=new Date().toISOString(),marketId=`${id}|result|`;
  return {id,tournamentId:1,homeTeam:'Home '+id,awayTeam:'Away '+id,status:'LIVE',startTime:new Date(Date.now()-600000).toISOString(),
-  homeScore:0,awayScore:0,scoreAt:at,clockAt:at,phaseAt:at,snapshotAt:at,updatedAt:at,currentMinute:10,period:'1H',isSuspended:false,
+  homeScore:0,awayScore:0,scoreAt:at,clockAt:at,phaseAt:at,snapshotAt:at,updatedAt:at,currentMinute:10,currentSecond:30,period:'1H',isSuspended:false,
   tournament:{id:1,name:'Test League',category:{id:'england',name:'England',sport:{id:18,name:'Football'}}},
   marketCategories:{Popular:1},markets:[{id:marketId,matchId:id,name:'Full Time Result',marketType:'1X2',status:'ACTIVE',sortOrder:1,
    outcomes:['1','X','2'].map(code=>({id:marketId+'|'+code,marketId,name:code,code,odds:2,status:'ACTIVE',priceValidUntil:Date.now()+60000}))}]};
@@ -122,6 +122,8 @@ try{
   localStorage.setItem('app_favorite_matches','{"broken":true}');localStorage.setItem('app_alert_matches','null');
  });
  await page.goto(origin,{waitUntil:'domcontentloaded'});await page.waitForSelector('[data-outcome-id="101|result||1"]');
+ await page.waitForFunction(()=>/10:(?:3[0-9]|4[0-9]|5[0-9])′/.test(document.body.textContent),
+  {timeout:5000},'The open match scoreboard shows the provider-supplied seconds');
  assert.deepEqual(await page.evaluate(()=>[window.favorites.favorites,window.favorites.alerts]),[[],[]],'invalid saved preferences cannot crash the page');
  const navigate=async id=>page.evaluate(id=>window.navigateTo(id),id);
  const loaded=async id=>page.waitForSelector(`[data-outcome-id="${id}|result||1"]`);
