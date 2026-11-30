@@ -97,8 +97,12 @@ const runQuery=async(sql,params)=>{
  ]};
 }
 if(sql.includes('from app_zizobet_match_incident z')){
-  return {rows:[{match_id:123,provider_event_id:'corner-90-plus-4',kind:'corner',
-   team:'home',minute:94,detail:{minuteLabel:'90+4',seconds:5646,phase:'2nd half'}}]};
+  return {rows:[
+   {match_id:123,provider_event_id:'corner-90-plus-4',kind:'corner',
+    team:'home',minute:94,active:true,detail:{minuteLabel:'90+4',seconds:5646,phase:'2nd half'}},
+   {match_id:123,provider_event_id:'goal-var-cancelled',kind:'goal',
+    team:'away',minute:96,active:false,detail:{minuteLabel:'90+6',seconds:5760,phase:'2nd half'}}
+  ]};
  }
  if(sql.includes('from app_match_event_coverage c')){
   return {rows:[
@@ -150,7 +154,7 @@ assert.equal(queue.items[0].finalCounters.statistics.shotsOnTarget.home,3);
 assert.equal(queue.items[0].finalCounters.source,'ZIZOBET');
 assert.equal(queue.items[0].placementSnapshot.scoreHome,1);
 assert.equal(queue.items[0].placementSnapshot.scoreAway,0);
-assert.equal(queue.items[0].eventTimeline.length,7,
+assert.equal(queue.items[0].eventTimeline.length,8,
  'Zizobet and separately archived FotMob events remain visible in Admin');
 assert.equal(queue.items[0].eventTimeline[0].minute,12);
 assert.equal(queue.items[0].eventTimeline[1].minute,24);
@@ -175,6 +179,9 @@ assert.equal(queue.items[0].eventTimeline[6].minute,94);
 assert.equal(queue.items[0].eventTimeline[6].minuteLabel,'90+4');
 assert.equal(queue.items[0].eventTimeline[6].verified,false,
  'The 90+4 native incident is visible but remains explicitly unconfirmed');
+assert.equal(queue.items[0].eventTimeline[7].id,'goal-var-cancelled');
+assert.equal(queue.items[0].eventTimeline[7].status,'CANCELLED',
+ 'A goal removed from a reconciled Zizobet timeline remains visible as a VAR/correction audit entry');
 assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='card').cardColorsVerified,true);
 assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='goal').countHome,2);
 assert.equal(queue.items[0].eventTimelineSource,'MULTI_PROVIDER');
@@ -237,6 +244,19 @@ assert.ok(adminQueueUi.includes("statusText(String(ticket.status ?? 'PENDING'))"
 assert.ok(adminQueueUi.includes("CASHED_OUT: 'Cash Out'"), 'cash-out status has a distinct admin label');
 assert.ok(adminQueueUi.includes("CANCELLED: 'Anuluar'"), 'cancelled status has a distinct admin label');
 assert.ok(adminQueueUi.includes("REVERTED: 'Rikthyer'"), 'reverted status has a distinct admin label');
+
+const timelineUiSource=readFileSync(new URL('../web/src/components/Admin/ManualReviewQueue.tsx',import.meta.url),'utf8');
+assert.ok(timelineUiSource.includes("event.status === 'CANCELLED'"),
+ 'Admin distinguishes removed events from provisional and confirmed incidents');
+assert.ok(timelineUiSource.includes('Në verifikim · jo provë financiare'),
+ 'Provisional timeline events are explicitly shown as non-financial evidence');
+
+const routesSource=readFileSync(new URL('../server/ledger/routes.mjs',import.meta.url),'utf8');
+assert.equal((routesSource.match(/refreshPendingResultWatchlist\(req\)/g)??[]).length,2,
+ 'single and system-column ticket placement refresh the pending fixture watchlist immediately');
+const serverIndexSource=readFileSync(new URL('../server/index.mjs',import.meta.url),'utf8');
+assert.ok(serverIndexSource.includes('app.locals.refreshPendingResults = () => pendingResults.refresh()'),
+ 'the route callback refreshes the same pending-result tracker used by the Zizobet feed');
 
 const logicalTicketsSource=readFileSync(new URL('../server/ledger/bets.mjs',import.meta.url),'utf8');
 assert.ok(logicalTicketsSource.includes('offset = 0'), 'logical-ticket pagination is backwards-compatible by default');
