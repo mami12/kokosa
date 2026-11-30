@@ -420,20 +420,30 @@ export default function MatchDetail() {
   // Finished favorites are read-only match reports. No betting widgets or
   // old prices should be rendered after the provider-confirmed final result.
   if(live.status==='ENDED'){
-    const goals=(live.events??[]).filter(e=>e.type==='goal'&&['home','away'].includes(e.team))
+    const events=(live.events??[]).filter(event=>
+      ['goal','corner','yellow_card','red_card'].includes(String(event.type??'').toLowerCase())&&
+      ['home','away'].includes(event.team))
       .sort((a,b)=>a.minute-b.minute);
+    const eventIcon=(event:typeof events[number])=>{
+      const type=String(event.type??'').toLowerCase();
+      if(type==='goal')return '⚽';
+      if(type==='corner')return '⚑';
+      if(type==='red_card')return '🟥';
+      if(type==='yellow_card')return '🟨';
+      return '🟨';
+    };
     return <div className="zshop-detail space-y-2">
       <ZshopScoreboard match={live}/>
       <section className="rounded-lg border border-tertiary bg-secondary p-3 text-sm text-text-secondary">
         <div className="font-bold text-white">{lang==='en'?'Match finished':'Ndeshja ka përfunduar'}</div>
-        {goals.length>0&&<div className="mt-2 space-y-1">
-          <div className="text-xs font-bold">{lang==='en'?'Goal minutes':'Minutat e golave'}</div>
-          {goals.map((goal,index)=><div key={goal.id??index}>
-            ⚽ {goal.team==='home'?live.homeTeam:live.awayTeam} · {goal.minuteLabel??goal.minute}′{goal.player ? ' · ' + goal.player : ''}
+        {events.length>0&&<div className="mt-2 space-y-1">
+          <div className="text-xs font-bold">{lang==='en'?'Match timeline':'Kronologjia e ndeshjes'}</div>
+          {events.map((goal,index)=><div key={goal.id??index}>
+            {eventIcon(goal)} {goal.team==='home'?live.homeTeam:live.awayTeam} · {goal.minuteLabel??goal.minute}′{goal.player ? ' · ' + goal.player : ''}
           </div>)}
         </div>}
-        {goals.length===0&&<div className="mt-2 text-xs">
-          {lang==='en'?'Goal times are not available from the provider.':'Minutat e golave nuk janë të disponueshme nga API-ja.'}
+        {events.length===0&&<div className="mt-2 text-xs">
+          {lang==='en'?'Event times are not available from the provider.':'Minutat e ngjarjeve nuk janë të disponueshme nga API-ja.'}
         </div>}
       </section>
     </div>;

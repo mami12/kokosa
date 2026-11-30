@@ -41,6 +41,19 @@ try{
  app.get('/app/api/market-policy',(_q,r)=>r.json({markets:[],categories:[]}));
  app.get('/app/api/matches/:id',(request,response)=>{
   const id=request.params.id,mode=modes.get(id);
+  if(mode==='finished'){
+   const match=fixture(id);
+   match.status='ENDED';match.period='FT';match.homeScore=4;match.awayScore=0;
+   match.corners={home:9,away:4};match.yellowCards={home:2,away:1};match.redCards={home:0,away:1};
+   match.shotsOnTarget={home:8,away:3};match.fouls={home:9,away:8};
+   match.events=[
+    {id:'goal-12',matchId:id,type:'goal',team:'home',minute:12,minuteLabel:'12',player:'Malen, Donyell',text:'Goal'},
+    {id:'corner-43',matchId:id,type:'corner',team:'away',minute:43,minuteLabel:'43',text:'Corner'},
+    {id:'yellow-94',matchId:id,type:'yellow_card',team:'home',minute:94,minuteLabel:'90+4',player:'Yellow recipient',text:'Yellow card'},
+    {id:'red-95',matchId:id,type:'red_card',team:'away',minute:95,minuteLabel:'90+5',player:'Red recipient',text:'Red card'},
+   ];
+   return response.json(match);
+  }
   if(mode==='hold'){held.set(id,response);return;}
   if(mode==='missing')return response.status(404).json({message:'match not found'});
   if(mode==='error')return response.status(503).json({message:'temporarily unavailable'});
@@ -91,7 +104,7 @@ try{
  app.use((_q,r)=>r.type('html').send('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"></head><body><div id="root"></div><script type="module" src="/fixture.js"></script></body></html>'));
  server=http.createServer(app);io=new Server(server,{serveClient:false});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const origin=`http://127.0.0.1:${server.address().port}`;
- browser=await puppeteer.launch({headless:true});const page=await browser.newPage();page.setDefaultTimeout(15000);
+ browser=await puppeteer.launch({headless:true,args:['--no-sandbox','--disable-setuid-sandbox']});const page=await browser.newPage();page.setDefaultTimeout(15000);
  page.on('pageerror',error=>errors.push(error.message));await page.setRequestInterception(true);
  page.on('request',request=>request.url().startsWith(origin)||request.url().startsWith('data:')?request.continue():request.abort());
  await page.evaluateOnNewDocument(()=>{
@@ -167,6 +180,21 @@ try{
   assert.ok((fullReads.get(id)??0)>=3,'Selected '+mode+' must poll until full markets are ready');
  }
  await navigate('108');await loaded('108');
+
+ // Finished matches retain the exact goal/corner/card chronology and minutes,
+ // but never render the live shots-on-target or fouls comparison.
+ modes.set('114','finished');await navigate('114');
+ await page.waitForFunction(()=>document.body.textContent.includes('Match timeline'));
+ const finishedText=await page.evaluate(()=>document.body.textContent);
+ for(const expected of ['Malen, Donyell','43′','Yellow recipient','90+4′','Red recipient','90+5′'])
+  assert.ok(finishedText.includes(expected),'finished timeline includes '+expected);
+ assert.ok(finishedText.includes('⚑'),'finished timeline includes the corner icon');
+ assert.ok(finishedText.includes('🟨'),'finished timeline includes yellow-card incidents');
+ assert.ok(finishedText.includes('🟥'),'finished timeline includes red-card incidents');
+ assert.ok(!finishedText.includes('Shots on target'),'finished details hide shots on target');
+ assert.ok(!finishedText.includes('Fouls'),'finished details hide fouls');
+ assert.equal(await page.$('[data-stat-key="shotsOnTarget"]'),null,'finished details do not mount the live statistics table');
+
  await page.evaluate(()=>window.favorites.toggleFavorite('108'));
  await page.waitForFunction(()=>window.favorites.isFavorite('108')&&window.favorites.isAlertEnabled('108'));
  await page.evaluate(()=>window.favorites.toggleFavorite('108'));
