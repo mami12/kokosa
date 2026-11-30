@@ -62,7 +62,7 @@ function fakeDatabase(){
     }
     throw Error('Unexpected dashboard observation UPDATE: '+sql);
    }
-   if(sql.startsWith('select count(*)::int as revision from app_zizobet_dashboard_observation')){
+   if(sql.replace(/\\s+/g,' ').trim().startsWith('select count(*)::int as revision from app_zizobet_dashboard_observation')){
     const revision=observations.filter(row=>row.match_id===Number(args[0])&&
      ['reversed','conflict'].includes(row.status)).length;
     return {rowCount:1,rows:[{revision}]};
