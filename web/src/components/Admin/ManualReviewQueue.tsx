@@ -718,6 +718,19 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                           ))}
                         </div>
                       </section>
+                      {(() => {
+                        const matchLine = group.tickets[0]?.lines?.[0];
+                        return matchLine ? (
+                          <MatchTimeline item={{
+                            matchId: group.key,
+                            matchName: group.matchName,
+                            homeTeamName: matchLine.homeTeamName ?? null,
+                            awayTeamName: matchLine.awayTeamName ?? null,
+                            eventTimeline: matchLine.eventTimeline ?? [],
+                            eventCoverage: matchLine.eventCoverage ?? [],
+                          } as ReviewItem} />
+                        ) : null;
+                      })()}
                       {group.tickets.map(({ ticket, lines }) => (
                         <article key={ticket.id} className="space-y-2 rounded-lg border border-tertiary bg-secondary p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
