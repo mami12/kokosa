@@ -100,7 +100,8 @@ select l.id,l.ticket_id,l.match_id,l.market_key,l.market_name,l.line,
        coalesce((
         select jsonb_build_object('source',v.payload->>'source',
          'teams',v.payload->'teams','counts',v.payload->'counts',
-         'events',v.payload->'events','coverage',v.payload->'coverage')
+         'events',v.payload->'events','coverage',v.payload->'coverage',
+         'dashboardCorrectionRevision',v.payload->'correctionRevision')
         from app_live_event_frame v where v.match_id=l.match_id
         order by v.observed_at desc,v.id desc limit 1
        ),'{}'::jsonb) as live_frame
