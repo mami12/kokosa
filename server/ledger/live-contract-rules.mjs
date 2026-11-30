@@ -918,7 +918,9 @@ export function gradeFromAcceptedCounters(contract,frame={}){
   const threshold=Number(contract.threshold);
   if(contract.kind==='over'||contract.kind==='under'||contract.kind==='team-total-goals'){
    if(!Number.isFinite(threshold))return null;
-   if(count>threshold)return contract.kind==='under'?'LOST':'WON';
+   const choice=contract.kind==='team-total-goals'?contract.choice:contract.kind;
+   if(!['over','under'].includes(choice))return null;
+   if(count>threshold)return choice==='under'?'LOST':'WON';
    return null;
   }
   if(contract.kind==='atLeast')
