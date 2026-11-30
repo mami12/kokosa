@@ -77,7 +77,9 @@ export function frozenLiveContract(line,match={},at=Date.now()){
     // Before HT the cumulative match counters are exactly the 1H counters.
     if(clock===null||clock>=45||current.home>=contract.target||current.away>=contract.target)
      return {...contract,entryEvidenceMissing:true};
-    return {...contract,baseline:{home:0,away:0}};
+    // A LIVE 1H race starts from the exact counters at placement, not
+    // from zero: incidents before the ticket was accepted cannot decide it.
+    return {...contract,baseline:{home:current.home,away:current.away}};
    }
    const baseline=line.raceHalfBaseline;
    if(contract.half!==2||!baseline||
