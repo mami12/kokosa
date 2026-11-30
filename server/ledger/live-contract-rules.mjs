@@ -835,7 +835,7 @@ export function gradeLiveContract(contract,evidence={}, {ended=false,scopeEnded=
  * shadow decisions until the provider's live results have been validated.
  */
 export function gradeFromAcceptedCounters(contract,frame={}){
- if(!contract||!['sequence','race','half-race','half-next-event','half-total','period-goal-total','window','window-total','nth-time'].includes(contract.kind))return null;
+ if(!contract||!['sequence','race','half-race','half-next-event','half-total','period-goal-total','window','window-total','nth-time','over','under','atLeast','exact','range','team-total-goals'].includes(contract.kind))return null;
  const timed=['window','window-total','nth-time'].includes(contract.kind);
  // A timed bet placed during an interval is about incidents AFTER purchase.
  // Its accepted cumulative counters are frozen in entryBaseline. A later
@@ -847,7 +847,7 @@ export function gradeFromAcceptedCounters(contract,frame={}){
   const from=Number(contract.from),to=Number(contract.to);
   if(!contract.entryBaseline||!Number.isFinite(initial)||
      !Number.isFinite(nowClock)||!Number.isFinite(from)||!Number.isFinite(to)||
-     initial<from||initial>=to+1||nowClock<=initial||nowClock>to||
+     initial<from||initial>=to+1||nowClock<=initial||
      contract.cardColor!=null&&
       (contract.event!=='card'||!['yellow','red'].includes(contract.cardColor)||frame.cardColorsVerified!==true)||
      contract.startExclusive===true&&
@@ -878,17 +878,51 @@ export function gradeFromAcceptedCounters(contract,frame={}){
    contract.side==='away'?deltaAway:
     contract.side==null?deltaHome+deltaAway:null;
   if(count===null)return null;
-  if(contract.kind==='window')
-   return count>0&&typeof contract.choice==='boolean'?
-     (contract.choice?'WON':'LOST'):null;
+  const closed=nowClock>to;
+  if(contract.kind==='window'){
+   if(typeof contract.choice!=='boolean')return null;
+   if(count>0)return closed?null:(contract.choice?'WON':'LOST');
+   return closed?(contract.choice?'LOST':'WON'):null;
+  }
   if(!Number.isSafeInteger(count))return null;
-  if(['over','under'].includes(contract.choice)&&
-     Number.isFinite(contract.threshold)&&count>contract.threshold)
-   return contract.choice==='over'?'WON':'LOST';
-  if(contract.choice==='atLeast'&&Number.isInteger(contract.target)&&
-     count>=contract.target)return 'WON';
-  if(contract.choice==='exact'&&Number.isInteger(contract.target)&&
-     count>contract.target)return 'LOST';
+  if(['over','under'].includes(contract.choice)&&Number.isFinite(contract.threshold)){
+   if(count>contract.threshold)return closed?null:(contract.choice==='over'?'WON':'LOST');
+   if(!closed)return null;
+   if(Number.isInteger(contract.threshold)&&count===contract.threshold){
+    if(count===0)return 'VOID';
+    return null;
+   }
+   return contract.choice==='over'?'LOST':'WON';
+  }
+  if(contract.choice==='atLeast'&&Number.isInteger(contract.target)){
+   if(count>=contract.target)return closed?null:'WON';
+   return closed?'LOST':null;
+  }
+  if(contract.choice==='exact'&&Number.isInteger(contract.target)){
+   if(count>contract.target)return closed?null:'LOST';
+   return closed&&count<contract.target?'LOST':null;
+  }
+  return null;
+ }
+ if(['over','under','atLeast','exact','range','team-total-goals'].includes(contract.kind)){
+  if(contract.cardColor!=null&&
+     (contract.event!=='card'||!['yellow','red'].includes(contract.cardColor)||frame.cardColorsVerified!==true))return null;
+  const pair=contract.cardColor?frame.teams?.[contract.cardColor+'Card']:frame.teams?.[contract.event];
+  const home=nonNeg(pair?.home),away=nonNeg(pair?.away);
+  if(home===null||away===null)return null;
+  const count=contract.side==='home'?home:contract.side==='away'?away:home+away;
+  const threshold=Number(contract.threshold);
+  if(contract.kind==='over'||contract.kind==='under'||contract.kind==='team-total-goals'){
+   if(!Number.isFinite(threshold))return null;
+   if(count>threshold)return contract.kind==='under'?'LOST':'WON';
+   return null;
+  }
+  if(contract.kind==='atLeast')
+   return Number.isSafeInteger(contract.target)&&count>=contract.target?'WON':null;
+  if(contract.kind==='exact')
+   return Number.isSafeInteger(contract.target)&&count>contract.target?'LOST':null;
+  if(contract.kind==='range')
+   return Number.isSafeInteger(contract.max)&&count>contract.max?'LOST':null;
   return null;
  }
  if(['half-total','period-goal-total'].includes(contract.kind)){
