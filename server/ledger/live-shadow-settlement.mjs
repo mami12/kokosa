@@ -51,6 +51,7 @@ export async function createLiveSettlementPreviews({
   if(!['WON','LOST','VOID'].includes(status)){await clear(row.line_id);held++;continue;}
   const evidence={contract,frame:{source:frame.source,clock:frame.clock,
     observedClock:frame.observedClock??null,phase:frame.phase??null,
+    correctionRevision:frame.correctionRevision??0,
     dashboardObservation:frame.dashboardObservation===true,
     cardColorsVerified:frame.cardColorsVerified===true,
     counts:frame.counts,teams:frame.teams,coverage:frame.coverage,
