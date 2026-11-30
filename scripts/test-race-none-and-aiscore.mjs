@@ -107,7 +107,7 @@ const h2Match={
  home_score:1,away_score:0,feed_status:'Second Half',
  raw:{homeTeam:{id:'h1'},awayTeam:{id:'a1'}},
  stats:{
-  h1:{corners:5,_observedAt:{corners:h2At}},
+  h1:{corners:4,_observedAt:{corners:h2At}},
   a1:{corners:3,_observedAt:{corners:h2At}}
  }
 };
@@ -118,6 +118,13 @@ const frozenH2=frozenLiveContract({
 },h2Match,Date.parse(h2At));
 assert.deepEqual(frozenH2?.baseline,{home:3,away:2},
  'LIVE 2H quote freezes independent first-half totals');
+const frozenH2NonNative=frozenLiveContract({
+ market_name:'2nd half - Which team wins race to 2 corners',
+ outcome_name:'Home',raceHalfBaseline:{home:3,away:2}
+},h2Match,Date.parse(h2At));
+assert.deepEqual(frozenH2NonNative?.baseline,{home:3,away:2},
+ 'Non-native LIVE 2H race also uses HT counters instead of rejecting the market');
+
 
 // Dashboard-only Race previews still require two same-source observations,
 // the accepted baseline and unchanged counters. A primary/secondary source
