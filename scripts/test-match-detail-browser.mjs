@@ -138,7 +138,8 @@ try{
  modes.set('107','mismatch');await navigate('107');await page.waitForSelector('[role="alert"]');await absent('101');await absent('106');
  modes.delete('107');await retry();await loaded('107');
  modes.set('108','hold');await navigate('108');await waitForHeld('108');
- await page.waitForSelector('[role="alert"]',{timeout:20000});await absent('107');
+ // The page retries two transient 12-second requests before showing the timeout state.
+ await page.waitForSelector('[role="alert"]',{timeout:50000});await absent('107');
  modes.delete('108');await retry();await loaded('108');
  modes.set('108','missing');await page.evaluate(()=>window.dispatchEvent(new Event('online')));
  await page.waitForSelector('[role="alert"]');await absent('108');
