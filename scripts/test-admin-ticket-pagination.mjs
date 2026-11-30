@@ -26,7 +26,16 @@ assert.match(calls[0].sql,/limit \$2 offset \$3\s*$/i,
  'Scoped query binds the page after the ownership filter');
 
 const ui=readFileSync(new URL('../web/src/components/Admin/ManualReviewQueue.tsx',import.meta.url),'utf8');
+const admin=readFileSync(new URL('../server/ledger/admin.mjs',import.meta.url),'utf8');
 assert.match(ui,/const activeNotices = allTickets\.length;/,
  'The top summary counts every grouped audit ticket, not only the 48-hour alert subset');
+assert.match(admin,/from app_match_event_fact f[\\s\\S]*?f\.active=true/,
+ 'The all-ticket endpoint loads verified active event facts for each ticketed match');
+assert.match(admin,/from app_zizobet_match_incident z[\\s\\S]*?z\.active=true/,
+ 'The all-ticket endpoint also exposes archived Zizobet events that are not yet verified');
+assert.match(admin,/line\.eventTimeline=eventsByMatch\.get\(id\)\?\?\[\]/,
+ 'The all-ticket response attaches the match chronology without duplicating it per ticket line');
+assert.match(ui,/MatchTimeline item=\{\{/,
+ 'The grouped ticket-by-match section renders the full match chronology');
 
-console.log('PASS admin all-ticket query binds its pagination parameters and counts the full audit list');
+console.log('PASS admin ticket pagination, compact per-match chronology API and grouped chronology rendering');
