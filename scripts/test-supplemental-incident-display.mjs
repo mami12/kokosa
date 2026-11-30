@@ -57,6 +57,14 @@ assert.deepEqual(verifiedSupplementalIncidents([addedPrimary],[addedSupplement],
  corner:{home:2,away:0}
 }),[addedSupplement]);
 
+// New backend payloads carry the absolute 47th/92nd minute. Their original
+// provider offset is metadata only and must not create a second identity slot.
+const absolutePrimary={...event('z-47','corner','home',47),minuteLabel:'47',addedMinute:2};
+const absoluteSupplement={...event('fm-47','corner','home',47,'fotmob'),minuteLabel:'47',addedMinute:2};
+assert.deepEqual(verifiedSupplementalIncidents([absolutePrimary],[absoluteSupplement],{
+ corner:{home:1,away:0}
+}),[],'Absolute stoppage minutes reconcile regardless of the retained addedMinute metadata');
+
 const tracker=readFileSync(new URL('../web/src/components/Tracker/PitchTracker.tsx',import.meta.url),'utf8');
 assert.match(tracker,/verifiedSupplementalIncidents/,
  'The match timeline must reconcile secondary events before display');
