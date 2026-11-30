@@ -60,7 +60,6 @@ function dashboardFrame(payload){
   clock:minute==null?null:minute+(second==null?0:second/60),
   observedClock:{minute,second},
   phase:payload.phase==='first'||payload.phase==='second'?payload.phase:null,
-  observedAt:payload.observedAt,
   correctionRevision:asInt(payload.correctionRevision)??0,
   counts:{
    goal:score?score.home+score.away:null,
@@ -151,9 +150,22 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    const correctionRevision=Number(corrections.rows?.[0]?.revision??0);
    const frame=dashboardFrame({...payload,observedClock:{minute:clockMinute,second:clockSecond},
     correctionRevision});
-   const fingerprint=hash(JSON.stringify(frame));
+   // Hash only material evidence. Clock ticks are sampled at the settlement
+   // recheck cadence (50s), while a counter, phase or VAR change is archived
+   // immediately. This avoids one database row for every 1-second clock tick.
+   const fingerprintFrame={...frame};
+   delete fingerprintFrame.clock;
+   delete fingerprintFrame.observedClock;
+   const fingerprint=hash(JSON.stringify(fingerprintFrame));
    const saved=await client.query(`insert into app_live_event_frame(match_id,fingerprint,payload,observed_at)
-    values($1,$2,$3::jsonb,$4::timestamptz)`,[matchId,fingerprint,JSON.stringify(frame),observed]);
+    select $1,$2,$3::jsonb,$4::timestamptz
+    where $2 is distinct from (
+      select fingerprint from app_live_event_frame
+      where match_id=$1 order by observed_at desc,id desc limit 1
+    ) or not exists(select 1 from app_live_event_frame where match_id=$1)
+      or exists(select 1 from app_live_event_frame
+       where match_id=$1 and observed_at<=$4::timestamptz-interval '45 seconds'
+       order by observed_at desc,id desc limit 1)`,[matchId,fingerprint,JSON.stringify(frame),observed]);
    frames=saved.rowCount??0;
    await client.query(`insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)
     on conflict(match_id) do update set last_seen_at=excluded.last_seen_at
