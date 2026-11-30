@@ -1240,8 +1240,12 @@ async function boot() {
           trackBackground(confirmZizobetDashboardObservationsFromTimeline(info.matchId,info.events)
             .catch(error=>console.warn('[zizobet] confirmed Dashboard reconciliation:',info?.matchId,error?.message)));
         }
-        const kinds=Array.isArray(info?.kinds)?info.kinds.join(','):'event';
-        trackBackground(runSettlement(`confirmed Zizobet ${kinds} history for ${info?.matchId??'match'}`));
+        const newlyConfirmed=Array.isArray(info?.newlyConfirmed)?info.newlyConfirmed:[];
+        const timelineChanged=info?.timelineChanged===true;
+        if(newlyConfirmed.length||timelineChanged){
+          const kinds=Array.isArray(info?.kinds)?info.kinds.join(','):'event';
+          trackBackground(runSettlement(`confirmed Zizobet ${kinds} history for ${info?.matchId??'match'}`));
+        }
       },
       onMarketDefinitions:definitions=>{
         if(!ledgerReady||config.sportsProvider!=='zizobet')return;
