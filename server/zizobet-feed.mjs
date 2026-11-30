@@ -438,7 +438,15 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
       const newlyConfirmed=newlyConfirmedHistoryKinds(previousConfirmed,confirmed);
       historyConfirmedKinds.set(Number(id),confirmed);
       if(newlyConfirmed.length&&needsTicketEvidence){
-       try{Promise.resolve(onHistoryConfirmed({matchId:Number(id),kinds:newlyConfirmed,observedAt:sampledAt}))
+       const confirmedTimeline=providerTimeline(Number(id),eventRows,data.Match)??[];
+       const confirmedSet=new Set(newlyConfirmed);
+       const confirmedEvents=confirmedTimeline.filter(event=>{
+        const kind=event.type==='yellow_card'||event.type==='red_card'||event.type==='card'
+         ?'card':event.type;
+        return confirmedSet.has(kind);
+       });
+       try{Promise.resolve(onHistoryConfirmed({matchId:Number(id),kinds:newlyConfirmed,
+         events:confirmedEvents,observedAt:sampledAt}))
         .catch(error=>console.warn('[zizobet] confirmed history callback',row.match_id,error?.message));}
        catch(error){console.warn('[zizobet] confirmed history callback',row.match_id,error?.message);}
       }
