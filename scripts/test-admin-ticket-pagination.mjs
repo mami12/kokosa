@@ -29,9 +29,9 @@ const ui=readFileSync(new URL('../web/src/components/Admin/ManualReviewQueue.tsx
 const admin=readFileSync(new URL('../server/ledger/admin.mjs',import.meta.url),'utf8');
 assert.match(ui,/const activeNotices = allTickets\.length;/,
  'The top summary counts every grouped audit ticket, not only the 48-hour alert subset');
-assert.match(admin,/from app_match_event_fact f[\\s\\S]*?f\.active=true/,
+assert.match(admin,/from app_match_event_fact f[\s\S]*?f\.active=true/,
  'The all-ticket endpoint loads verified active event facts for each ticketed match');
-assert.match(admin,/from app_zizobet_match_incident z[\\s\\S]*?z\.active=true/,
+assert.match(admin,/from app_zizobet_match_incident z[\s\S]*?z\.active=true/,
  'The all-ticket endpoint also exposes archived Zizobet events that are not yet verified');
 assert.match(admin,/line\.eventTimeline=eventsByMatch\.get\(id\)\?\?\[\]/,
  'The all-ticket response attaches the match chronology without duplicating it per ticket line');
