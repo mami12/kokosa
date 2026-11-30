@@ -1375,7 +1375,7 @@ export async function listLogicalTickets({userId = null, managerId = null, statu
   }
   if (statuses) {
     params.push(statuses);
-    const statusFilter = `${logicalStatus}=any(${params.length}::text[])`;
+    const statusFilter = `${logicalStatus}=any($${params.length}::text[])`;
     if (includeFinishedMatches) {
       conditions.push(`(${statusFilter} or (${logicalStatus}='PENDING' and (${allFixturesFinished})))`);
     } else if (excludeFinishedMatches) {
