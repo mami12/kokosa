@@ -61,6 +61,24 @@ try{
  await db.exec(LEDGER_SQL);
  const run=(sql,params=[])=>db.query(sql,params);
 
+ // The primary DB fact ledger must persist the absolute event minute, not
+ // collapse a 90+4 incident back to 90. The original provider label is retained
+ // separately in the normalized archive payload for debugging/display provenance.
+ const persistedStoppageMatch=7199976;
+ const persistedStoppageFrame=normalizeLiveFrame({
+  Match:{Score:'3:1',MatchTimeExtended:'90:00',EventStatus:40,MatchStatusID:40,
+   CornersTeam1:1,CornersTeam2:0,YellowCardsTeam1:0,YellowCardsTeam2:0,
+   RedCardsTeam1:0,RedCardsTeam2:0},
+  TimeLines:[lateCorner]
+ });
+ assert.equal(await persistVerifiedEventFacts(persistedStoppageMatch,persistedStoppageFrame,run,
+  new Date('2026-11-25T10:59:00.000Z')),1);
+ const persistedStoppage=(await run(`select minute,seconds,phase from app_match_event_fact
+  where match_id=$1 and provider='zizobet' and provider_event_id='corner-90-plus-4'`,
+  [persistedStoppageMatch])).rows[0];
+ assert.deepEqual(persistedStoppage,{minute:94,seconds:94*60+6,phase:'2nd half'},
+  'Backend event facts keep the absolute 94th minute and its precise clock');
+
  // If the canonical Zizobet timeline exists but is unreconciled, a
  // secondary provider must not replace it and settle a goal sequence.
  const blockedMatch=7199966;
