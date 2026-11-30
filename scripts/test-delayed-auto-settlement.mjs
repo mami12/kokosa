@@ -111,7 +111,7 @@ try{
   confirmed_at=$2 where match_id=$1 and provider='zizobet' and kind='goal'`,[match,date(correctionAt)]);
  await db.query('update app_live_event_cursor set last_seen_at=$2 where match_id=$1',[match,date(correctionAt)]);
  const changed=await verifyAutomaticSettlementBatch(client,[item(lineIds[0],'LOST'),item(lineIds[1],'WON'),item(lineIds[4],'WON')],{now:correctionAt});
- assert.equal(changed.length,0,'a score or VAR timeline correction never settles using the previous confirmation');
+ assert.equal(changed.length,1,'only the unaffected corner Race to X may retain its already-mature confirmation');
  assert.deepEqual(changed.map(item=>item.lineId),[lineIds[4]],
   'A goal correction restarts goal, Next Goal and interval-goal holds but does not reset an unrelated corner Race to X hold');
  const unrelated=(await db.query('select verification_count,ready_at from app_auto_settlement_verification where line_id=$1',[lineIds[4]])).rows[0];
