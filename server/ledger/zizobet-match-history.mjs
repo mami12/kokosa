@@ -77,7 +77,8 @@ export function projectZizobetHistory(matchId,data,row={}){
   Number.isInteger(e.minute)&&e.minute>=0&&e.minute<=130&&e.id!=null&&String(e.id)
  ).map(e=>({
   id:String(e.id),kind:e.type,team:e.team,minute:e.minute,sequence:e.sequence??null,
-  minuteLabel:e.minuteLabel??null,seconds:e.seconds??null,phase:e.phase??null,
+  minuteLabel:e.minuteLabel??null,providerMinuteLabel:e.providerMinuteLabel??null,
+  seconds:e.seconds??null,phase:e.phase??null,
   playerName:e.player??null,playerId:e.playerId??null,
   cardColor:e.cardColor??null,ownGoal:e.ownGoal??null
  })):[];
