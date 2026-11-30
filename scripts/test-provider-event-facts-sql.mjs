@@ -76,8 +76,12 @@ try{
  const persistedStoppage=(await run(`select minute,seconds,phase from app_match_event_fact
   where match_id=$1 and provider='zizobet' and provider_event_id='corner-90-plus-4'`,
   [persistedStoppageMatch])).rows[0];
- assert.deepEqual(persistedStoppage,{minute:94,seconds:94*60+6,phase:'2nd half'},
-  'Backend event facts keep the absolute 94th minute and its precise clock');
+ assert.equal(Number(persistedStoppage.minute),94,
+  'Backend event facts keep the absolute 94th minute');
+ assert.equal(Number(persistedStoppage.seconds),94*60+6,
+  'Backend event facts retain the precise 94:06 clock');
+ assert.equal(persistedStoppage.phase,'2nd half',
+  'Backend event facts retain second-half phase evidence');
 
  // If the canonical Zizobet timeline exists but is unreconciled, a
  // secondary provider must not replace it and settle a goal sequence.
