@@ -6,6 +6,15 @@ import {isProvenTwoWayTotalPush} from './settler.mjs';
 const NOTICE_LIFETIME_MS=48*60*60*1000;
 const text=value=>String(value??'').trim();
 const nowDate=value=>{const n=new Date(value).getTime();return Number.isFinite(n)?n:0;};
+function liveMatchMinute(row,now){
+ const base=Number(row.match_time_ms),clockAt=nowDate(row.clock_at);
+ if(!Number.isFinite(base)||!clockAt)return null;
+ const status=text(row.feed_status??row.match_status).toLowerCase();
+ if(!/(?:live|first half|second half|1st half|2nd half)/.test(status))return null;
+ const frozen=/(?:half.?time|break|paused)/.test(status);
+ const elapsed=frozen?0:Math.max(0,now-clockAt);
+ return Math.min(130,Math.max(0,(base+elapsed)/60000));
+}
 
 /**
  * FotMob is a second view of the same incident stream, not an instruction to
@@ -118,6 +127,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     u.username,r.match_id as result_id,r.home_score,r.away_score,r.statistics as final_statistics,r.source as result_source,
     r.half_home_score,r.half_away_score,r.corners_home,r.corners_away,r.cards_home,r.cards_away,
     sr.payload as statistics_review,m.status as match_status,m.feed_status,m.start_at,
+    m.match_time_ms,m.clock_at,
     o.status as override_status,n.first_seen_at
     from app_ticket_line l
     join app_ticket t on t.id=l.ticket_id
@@ -166,6 +176,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
    marketKey:row.market_key,marketLine:row.line??'',marketName:row.market_name,
    matchName:row.match_name,outcomeKey:row.outcome_key,outcomeName:row.outcome_name,
    lineStatus:row.line_status,ticketStatus:row.ticket_status,username:row.username??null,
+   currentMatchMinute:liveMatchMinute(row,now),
    placedAt:row.placed_at,stake:row.stake,odds:row.odds_at_placement,
    potentialPayout:row.original_potential_payout,
    finalScore:row.result_id!=null?row.home_score+' - '+row.away_score:null,
