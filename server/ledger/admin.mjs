@@ -628,10 +628,14 @@ const listTickets = (scoped) =>
         }
         for(const [id,events] of eventsByMatch)
           eventsByMatch.set(id,dedupeFotMobTimelineAgainstPrimary(events));
+        const timelineAttached=new Set();
         for(const ticket of tickets)for(const line of ticket.lines??[]){
           const id=String(line.matchId);
           line.eventCoverage=byMatch.get(id)??[];
-          line.eventTimeline=eventsByMatch.get(id)??[];
+          if(!timelineAttached.has(id)){
+            line.eventTimeline=eventsByMatch.get(id)??[];
+            timelineAttached.add(id);
+          }
         }
       }catch(error){
         console.warn('[admin tickets] event coverage lookup failed:',error?.message??error);
