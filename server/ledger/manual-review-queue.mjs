@@ -220,7 +220,8 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
      id:String(row.provider_event_id),provider:String(row.coverage_provider??'zizobet'),kind:String(row.event_kind),team:String(row.team),
      minute:Number(row.minute),seconds:row.seconds==null?null:Number(row.seconds),
      playerName:row.player_name??null,cardColor:row.card_color??null,
-     ownGoal:row.own_goal??null,phase:row.phase??null,verified:row.confirmed_at!=null
+     ownGoal:row.own_goal??null,phase:row.phase??null,verified:row.confirmed_at!=null,
+     status:row.confirmed_at!=null?'CONFIRMED':'PROVISIONAL'
     });
    }
   }
@@ -230,11 +231,11 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
   // If a timeline fails reconciliation, keep its native incidents visible in
   // Admin as unconfirmed instead of making them disappear from the audit.
   const archivedRows=(await runQuery(`with archived as (
-    select z.match_id,z.provider_event_id,z.kind,z.team,z.minute,z.detail,
+    select z.match_id,z.provider_event_id,z.kind,z.team,z.minute,z.detail,z.active,
       row_number() over(partition by z.match_id order by z.minute,
         nullif(z.detail->>'seconds','')::numeric nulls last,z.provider_event_id) as event_index
     from app_zizobet_match_incident z
-    where z.match_id=any($1::bigint[]) and z.active=true
+    where z.match_id=any($1::bigint[]) 
       and not exists(
        select 1 from app_match_event_fact f
        join app_match_event_coverage c
@@ -242,7 +243,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
        where f.match_id=z.match_id and f.provider='zizobet'
          and f.provider_event_id=z.provider_event_id and f.kind=z.kind and f.active=true)
    )
-   select match_id,provider_event_id,kind,team,minute,detail
+   select match_id,provider_event_id,kind,team,minute,detail,active
    from archived where event_index<=250
    order by match_id,minute,nullif(detail->>'seconds','')::numeric nulls last,provider_event_id`,[matchIds])).rows;
   for(const row of archivedRows){
@@ -257,7 +258,8 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     minuteLabel:detail.minuteLabel??null,
     playerName:detail.playerName??detail.player??null,
     cardColor:detail.cardColor??null,ownGoal:detail.ownGoal??null,
-    phase:detail.phase??null,verified:false
+    phase:detail.phase??null,verified:false,
+     status:row.active===false?'CANCELLED':'PROVISIONAL'
    });
   }
   // FotMob's separate supplemental archive is display-only. Include its timed
@@ -281,7 +283,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     minute:Number(row.minute),addedMinute:added,
     minuteLabel:added>0?`${Number(row.minute)}+${added}`:String(row.minute),
     seconds:row.seconds==null?null:Number(row.seconds),playerName:row.player_name??null,
-    cardColor:row.card_color??null,ownGoal:raw?.ownGoal===true||raw?.isOwnGoal===true,verified:false,displayOnly:true});
+    cardColor:row.card_color??null,ownGoal:raw?.ownGoal===true||raw?.isOwnGoal===true,verified:false,displayOnly:true,status:'DISPLAY_ONLY'});
   }
   for(const [id,events] of eventsByMatch)
    eventsByMatch.set(id,dedupeFotMobTimelineAgainstPrimary(events));
