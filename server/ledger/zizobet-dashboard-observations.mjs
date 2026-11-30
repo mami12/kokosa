@@ -61,6 +61,7 @@ function dashboardFrame(payload){
   observedClock:{minute,second},
   phase:payload.phase==='first'||payload.phase==='second'?payload.phase:null,
   observedAt:payload.observedAt,
+  correctionRevision:asInt(payload.correctionRevision)??0,
   counts:{
    goal:score?score.home+score.away:null,
    corner:corner?corner.home+corner.away:null,
@@ -144,7 +145,12 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    join app_ticket t on t.id=l.ticket_id
    where l.match_id=$1 and l.status='PENDING' and t.status='PENDING' limit 1`,[matchId])).rowCount>0;
   if(watching){
-   const frame=dashboardFrame({...payload,observedClock:{minute:clockMinute,second:clockSecond}});
+   const corrections=await client.query(`select count(*)::int as revision
+    from app_zizobet_dashboard_observation
+    where match_id=$1 and status in ('reversed','conflict')`,[matchId]);
+   const correctionRevision=Number(corrections.rows?.[0]?.revision??0);
+   const frame=dashboardFrame({...payload,observedClock:{minute:clockMinute,second:clockSecond},
+    correctionRevision});
    const fingerprint=hash(JSON.stringify(frame));
    const saved=await client.query(`insert into app_live_event_frame(match_id,fingerprint,payload,observed_at)
     values($1,$2,$3::jsonb,$4::timestamptz)`,[matchId,fingerprint,JSON.stringify(frame),observed]);
