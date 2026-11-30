@@ -235,6 +235,9 @@ export default function MatchDetail() {
     };
     const refresh=(force=false)=>{
       if(force){
+        // Keep the failed-match panel visible but clearly indicate that a
+        // manual retry is now in flight.
+        setCategoryLoading(true);
         fullMarketAttempts=0;
         if(fullMarketTimer!==null){window.clearTimeout(fullMarketTimer);fullMarketTimer=null;}
         // A second manual Retry must replace a stalled request, not queue behind it.
