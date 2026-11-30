@@ -24,7 +24,7 @@ try{
   create table app_ticket(id uuid primary key,status text not null);
   create table app_ticket_line(
    id uuid primary key,ticket_id uuid not null,match_id bigint not null,status text not null,
-   market_key text,market_name text,line text,outcome_key text,outcome_name text,period integer,
+   market_key text,market_name text,line text,outcome_key text,outcome_name text,
    accepted_contract jsonb,live_contract jsonb,builder_legs jsonb);
   create table app_match_result(
    match_id bigint primary key,source text,home_score integer,away_score integer,
@@ -44,16 +44,18 @@ try{
   ${AUTO_SETTLEMENT_VERIFICATION_SQL}
  `);
  await db.query('insert into app_ticket(id,status) values($1,$2)',[ticket,'PENDING']);
+ // Match the production schema: app_ticket_line has no physical period column.
+ // The provider period is frozen inside accepted_contract.providerPeriod.
  const marketRows=[
-  [lineIds[0],'Full Time Result','1','Home'],
-  [lineIds[1],'Next Goal','home','Home'],
-  [lineIds[2],'Total Goals','2.5','Over']
+  [lineIds[0],'Full Time Result','1','Home',0],
+  [lineIds[1],'Next Goal','home','Home',1],
+  [lineIds[2],'Total Goals','2.5','Over',2]
  ];
- for(const [id,name,key,outcome] of marketRows){
+ for(const [id,name,key,outcome,providerPeriod] of marketRows){
   await db.query(`insert into app_ticket_line
-   (id,ticket_id,match_id,status,market_key,market_name,line,outcome_key,outcome_name)
-   values($1,$2,$3,'PENDING',$4,$5,'',$6,$7)`,
-   [id,ticket,match,'market:'+name,name,key,outcome]);
+   (id,ticket_id,match_id,status,market_key,market_name,line,outcome_key,outcome_name,accepted_contract)
+   values($1,$2,$3,'PENDING',$4,$5,'',$6,$7,$8::jsonb)`,
+   [id,ticket,match,'market:'+name,name,key,outcome,JSON.stringify({providerPeriod})]);
  }
  await db.query(`insert into app_match_result
   (match_id,source,home_score,away_score,corners_home,corners_away,cards_home,cards_away,statistics)
