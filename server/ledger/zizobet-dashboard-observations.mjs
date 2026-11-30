@@ -59,6 +59,7 @@ function dashboardFrame(payload){
   source:'zizobet-dashboard',
   clock:minute==null?null:minute+(second==null?0:second/60),
   observedClock:{minute,second},
+  phase:payload.phase==='first'||payload.phase==='second'?payload.phase:null,
   observedAt:payload.observedAt,
   counts:{
    goal:score?score.home+score.away:null,
