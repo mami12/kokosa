@@ -289,7 +289,7 @@ function PlacementEvidence({ item }: { item: ReviewItem }) {
   );
 }
 
-function MatchTimeline({ item }: { item: ReviewItem }) {
+function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTeamName' | 'awayTeamName' | 'eventTimeline' | 'eventCoverage' | 'placementSnapshot' | 'liveContract'> }) {
   const events = item.eventTimeline ?? [];
   const snapshot = item.placementSnapshot ?? (item.liveContract?.acceptedLiveSnapshot as PlacementSnapshot | undefined) ?? null;
   const coverage = item.eventCoverage ?? [];
@@ -728,7 +728,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                             awayTeamName: matchLine.awayTeamName ?? null,
                             eventTimeline: matchLine.eventTimeline ?? [],
                             eventCoverage: matchLine.eventCoverage ?? [],
-                          } as ReviewItem} />
+                          }} />
                         ) : null;
                       })()}
                       {group.tickets.map(({ ticket, lines }) => (
