@@ -196,7 +196,7 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
   await client.query('begin');
   for(const event of mapped){
    const result=await client.query(`update app_zizobet_dashboard_observation
-    set status=case when status='reversed' then 'conflict' else 'timeline-confirmed' end,
+    set status=case when status in ('reversed','conflict') then 'conflict' else 'timeline-confirmed' end,
      confirmation_source='ZIZOBET_TIMELINE',
      event_minute=$6,event_seconds=$7,provider_event_id=$8,player_name=$9,
      updated_at=$10
