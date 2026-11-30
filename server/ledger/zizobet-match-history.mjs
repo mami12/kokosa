@@ -40,10 +40,12 @@ const clockOf=game=>{
  const n=Number(game.MatchTime);
  return game.MatchTime!=null&&Number.isFinite(n)&&n>=0&&n<=130?n:null;
 };
-export function projectZizobetHistory(matchId,data,row={}){
+export function projectZizobetHistory(matchId,data,row={}, {verificationHold=[]}={}){
  const id=Number(matchId),game=data?.Match;
  if(!Number.isSafeInteger(id)||id<1||!game||typeof game!=='object')return null;
  const frame=normalizeLiveFrame(data);
+ const heldKinds=new Set(Array.isArray(verificationHold)?verificationHold:[]);
+ for(const kind of heldKinds)delete frame.coverage[kind+'Through'];
  const score=String(game.Score??'').match(/^(\d+):(\d+)$/);
  const rawPeriods=game.SetScores;
  let periods=null;
@@ -95,9 +97,9 @@ export function projectZizobetHistory(matchId,data,row={}){
   cardColor:e.cardColor??null,ownGoal:e.ownGoal??null
  })):[];
  const verifiedKinds=frame.eventListAvailable&&!frame.rawTimelineTruncated?
-  ['goal','corner','card','foul'].filter(k=>frame.coverage?.[k+'Through']!=null):[];
+  ['goal','corner','card','foul'].filter(k=>!heldKinds.has(k)&&frame.coverage?.[k+'Through']!=null):[];
  const fingerprint=frame.eventListAvailable?hash([events,verifiedKinds]):null;
- return {id,details:clean,events,verifiedKinds,
+ return {id,details:clean,events,verifiedKinds,verificationHoldKinds:[...heldKinds],
   timelineAvailable:frame.eventListAvailable, timelineSignature:fingerprint,
   summarySignature:hash(clean)};
 }
@@ -108,7 +110,7 @@ export function createZizobetHistoryArchive({database=pool,now=()=>new Date()}={
  return async function archive(matchId,data,row={},{observedAt=null}={}){
   const state=projectZizobetHistory(matchId,data,row);
   if(!state)return {stored:false,reason:'INVALID_MATCH'};
-  const {id,details,events,verifiedKinds,timelineAvailable,timelineSignature,summarySignature}=state;
+  const {id,details,events,verifiedKinds,timelineAvailable,timelineSignature,summarySignature,verificationHoldKinds}=state;
   const prior=seen.get(id);
   const unchanged=prior?.summary===summarySignature&&
     (!timelineAvailable||prior.timeline===timelineSignature);
@@ -149,7 +151,9 @@ export function createZizobetHistoryArchive({database=pool,now=()=>new Date()}={
    // forensic archive, not an alternative financial event ledger.
    let confirmedKinds=[];
    const frame=normalizeLiveFrame(data);
-   await invalidateContradictedEventCoverage(id,frame,client.query.bind(client),observed);
+   for(const kind of verificationHoldKinds)delete frame.coverage[kind+'Through'];
+   await invalidateContradictedEventCoverage(id,frame,client.query.bind(client),observed,
+    verificationHoldKinds.length?{onlyKinds:verificationHoldKinds}:{});
    await client.query(
     "insert into app_match_event_source_state(match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds,observed_at) "+
     "values($1,'zizobet',$2,$3,$4,$5::text[],$6::timestamptz) "+
@@ -182,7 +186,7 @@ export function createZizobetHistoryArchive({database=pool,now=()=>new Date()}={
    await client.query('commit');
    seen.set(id,{summary:summarySignature,timeline:timelineSignature??prior?.timeline??null});
    if(seen.size>10000)seen.delete(seen.keys().next().value);
-   return {stored:!unchanged,eventCount:events.length,verifiedKinds,confirmedKinds,
+   return {stored:!unchanged,eventCount:events.length,verifiedKinds,confirmedKinds,verificationHoldKinds,
     ...(unchanged?{reason:'EVIDENCE_REOBSERVED'}:{})};
   }catch(error){await client.query('rollback').catch(()=>{});throw error;}
   finally{client.release();}
