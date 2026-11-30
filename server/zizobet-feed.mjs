@@ -66,6 +66,24 @@ export function timelineCounterMismatches(data){
   return mismatch||frame.rawTimelineTruncated&&(pair.home+pair.away)>0;
  });
 }
+/** Compare the freshest lightweight header with its full detail snapshot.
+ * Any stale score/stat category is held from financial confirmation until the
+ * full Match statistics and events response catches up to the header.
+ */
+export function headerTimelineMismatches(headerSignal,detailSignal){
+ if(!headerSignal||!detailSignal)return [];
+ const kinds=new Set();
+ if(headerSignal.score!==undefined&&headerSignal.score!==detailSignal.score)
+  kinds.add('goal');
+ for(const key of Object.keys(headerSignal)){
+  if(!/^stats:(?:home|away):(?:corners|yellow|red|fouls)$/.test(key)||
+     headerSignal[key]===detailSignal[key])continue;
+  if(key.endsWith(':corners'))kinds.add('corner');
+  else if(key.endsWith(':yellow')||key.endsWith(':red'))kinds.add('card');
+  else if(key.endsWith(':fouls'))kinds.add('foul');
+ }
+ return ['goal','corner','card','foul'].filter(kind=>kinds.has(kind));
+}
 export function newlyConfirmedHistoryKinds(previous=[],current=[]){
  const before=new Set(Array.isArray(previous)?previous:[]);
  return [...new Set(Array.isArray(current)?current:[])].filter(kind=>!before.has(kind));
