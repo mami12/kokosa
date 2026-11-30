@@ -2,6 +2,7 @@ import {isMatchHidden} from './overrides.mjs';
 import {statsProviders} from '../stats-providers/index.mjs';
 import {footballInformation,setFootballInformationMapping,inspectFootballInformation} from '../stats-providers/football-information.mjs';
 import {query} from '../db.mjs';
+import {listZizobetDashboardObservations} from './zizobet-dashboard-observations.mjs';
 import {filterFixtureRowsByDay} from '../fixture-dates.mjs';
 import {isSyntheticFootballMatch} from '../football-competitions.mjs';
 /**
@@ -479,10 +480,11 @@ ledgerRouter.get('/matches/:id/incidents',guard(async(req,res)=>{
    return res.status(404).json({message:'match not found'});
  if(String(row.service??'').toUpperCase()!=='LIVE'&&
     !/^(?:ended|finished)$/i.test(String(row.status??'')))
-   return res.json({id:String(matchId),events:[],supplementalEvents:[]});
+   return res.json({id:String(matchId),events:[],supplementalEvents:[],dashboardObservations:[]});
  const [enriched]=await withOdds([row],Date.now(),{displayStats:true,skipOdds:true});
+ const dashboardObservations=await listZizobetDashboardObservations(matchId);
  return res.json({id:String(matchId),events:enriched.events??[],
-   supplementalEvents:enriched.supplementalEvents??[]});
+   supplementalEvents:enriched.supplementalEvents??[],dashboardObservations});
 }));
 
 /**
