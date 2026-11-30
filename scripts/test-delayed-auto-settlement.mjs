@@ -89,7 +89,7 @@ try{
  for(let check=1;check<AUTO_SETTLEMENT_REQUIRED_CHECKS;check++){
   const at=start+check*AUTO_SETTLEMENT_RECHECK_MS;
   await db.query('update app_live_event_cursor set last_seen_at=$2 where match_id=$1',[match,date(at)]);
-  const result=await verifyAutomaticSettlementBatch(client,[item(lineIds[0]),item(lineIds[1]),item(lineIds[2])],{now:at});
+  const result=await verifyAutomaticSettlementBatch(client,lineIds.map(id=>item(id)),{now:at});
   assert.equal(result.length,check===AUTO_SETTLEMENT_REQUIRED_CHECKS-1?5:0,
    'only after five minutes and all 45-second checks may any market move');
  }
