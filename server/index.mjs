@@ -1236,6 +1236,10 @@ async function boot() {
       },
       onHistoryConfirmed:info=>{
         if(!ledgerReady||shuttingDown)return;
+        if(Array.isArray(info?.events)&&info.events.length){
+          trackBackground(confirmZizobetDashboardObservationsFromTimeline(info.matchId,info.events)
+            .catch(error=>console.warn('[zizobet] confirmed Dashboard reconciliation:',info?.matchId,error?.message)));
+        }
         const kinds=Array.isArray(info?.kinds)?info.kinds.join(','):'event';
         trackBackground(runSettlement(`confirmed Zizobet ${kinds} history for ${info?.matchId??'match'}`));
       },
@@ -1258,8 +1262,6 @@ async function boot() {
         if(Array.isArray(info.events)&&info.events.length){
           try{await archiveObservedZizobetTimeline(info.matchId,info.events);}
           catch(error){console.warn('[zizobet] live frontend timeline archive:',info.matchId,error?.message);}
-          try{await confirmZizobetDashboardObservationsFromTimeline(info.matchId,info.events);}
-          catch(error){console.warn('[zizobet] Dashboard/Timeline reconciliation:',info.matchId,error?.message);}
         }
         if(info.homeScore==null&&info.matchTimeMs==null)return applyMatchInfo(info);
         infoBuffer.set(info.matchId,mergeInfo(infoBuffer.get(info.matchId),info));
