@@ -161,6 +161,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    matchId:Number(row.match_id),source:'zizobet-dashboard',
    observedAt:new Date(now()).toISOString(),
    observedClock:observedClock?{minute:observedClock.minute,second:observedClock.second??null}:null,
+   phase:incoming.half??null,
    finished,score,counters:{
     ...(corners?{corner:corners}:{}),...(yellow?{yellow}:{}),
     ...(red?{red}:{}),...(card?{card}:{})
