@@ -104,7 +104,7 @@ export function normalizeEvents(data,source){
    ownGoal:type==='score_change'?explicitOwnGoal(e):null,
    team:/^(?:1|home|h)$/i.test(String(e.team))?'home':/^(?:2|away|a)$/i.test(String(e.team))?'away':null,
    minute:minute??NaN,seconds:eventTime.seconds,
-   minuteLabel:eventTime.label,
+   minuteLabel:minute==null?null:String(minute),providerMinuteLabel:eventTime.label,
    player:[e.pl,e.player,e.player_name,e.playerName,e.actor]
      .map(v=>typeof v==='string'?v.trim():v&&typeof v==='object'?
        String(v.name??v.fullName??v.full_name??'').trim():'').find(Boolean)??null,
