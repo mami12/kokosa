@@ -28,7 +28,7 @@ assert.deepEqual(archived.shotsOnTarget,{home:4,away:3});
 assert.deepEqual(archived.corners,{home:9,away:4});
 assert.deepEqual(archived.yellowCards,{home:2,away:1});
 assert.deepEqual(archived.redCards,{home:0,away:1});
-assert.equal(archived.events[1].minuteLabel,'45+2');
+assert.equal(archived.events.find(event=>event.id==='goal-away-45')?.minuteLabel,'45+2');
 assert.deepEqual(archived.markets,[],'finished favorites must never offer odds');
 assert.equal(archived.isSuspended,true);
 assert.equal(FINISHED_FAVORITE_RETENTION_MS,24*60*60*1000,'finished matches are retained for exactly 24 hours');
@@ -44,7 +44,7 @@ assert.equal(archivedFavorite({...base,statistics:{}},now).shotsOnTarget,null,
 const stored=snapshotRow({match_id:90001,home:'Home',away:'Away',home_score:2,away_score:1,
  category_name:'Europe',tournament_name:'League',raw:{eventTimeline:base.snapshot.raw.eventTimeline}});
 assert.equal(stored.tournament_name,'League');
-assert.equal(stored.raw.eventTimeline[1].minuteLabel,'45+2');
+assert.equal(stored.raw.eventTimeline.find(event=>event.id==='goal-away-45')?.minuteLabel,'45+2');
 assert.deepEqual(favoriteIds('90001,invalid,90001,-3,90002'),['90001','90002']);
 const incidents=[
  {match_id:90001,kind:'goal',provider_event_id:'goal-home-16',team:'home',minute:16,sequence:1,
