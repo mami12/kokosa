@@ -628,12 +628,35 @@ const listTickets = (scoped) =>
         }
         for(const [id,events] of eventsByMatch)
           eventsByMatch.set(id,dedupeFotMobTimelineAgainstPrimary(events));
+        const dashboardByMatch=new Map();
+        const dashboardRows=(await query(`select match_id,id,kind,team,card_color,observed_at,
+            observed_clock_minute,observed_clock_second,counter_ordinal,event_minute,event_seconds,
+            provider_event_id,player_name,status,confirmation_source
+          from app_zizobet_dashboard_observation
+          where match_id=any($1::bigint[])
+          order by match_id,observed_at,id`,[matchIds])).rows;
+        for(const row of dashboardRows){
+          const id=String(row.match_id);
+          if(!dashboardByMatch.has(id))dashboardByMatch.set(id,[]);
+          dashboardByMatch.get(id).push({
+            id:Number(row.id),kind:String(row.kind),team:String(row.team),
+            cardColor:row.card_color??null,observedAt:row.observed_at,
+            observedClockMinute:row.observed_clock_minute==null?null:Number(row.observed_clock_minute),
+            observedClockSecond:row.observed_clock_second==null?null:Number(row.observed_clock_second),
+            counterOrdinal:Number(row.counter_ordinal),
+            eventMinute:row.event_minute==null?null:Number(row.event_minute),
+            eventSeconds:row.event_seconds==null?null:Number(row.event_seconds),
+            providerEventId:row.provider_event_id??null,playerName:row.player_name??null,
+            status:String(row.status),confirmationSource:row.confirmation_source??null
+          });
+        }
         const timelineAttached=new Set();
         for(const ticket of tickets)for(const line of ticket.lines??[]){
           const id=String(line.matchId);
           line.eventCoverage=byMatch.get(String(line.matchId))??[];
           if(!timelineAttached.has(id)){
             line.eventTimeline=eventsByMatch.get(id)??[];
+            line.dashboardObservations=dashboardByMatch.get(id)??[];
             timelineAttached.add(id);
           }
         }

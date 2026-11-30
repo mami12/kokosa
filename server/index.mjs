@@ -28,6 +28,7 @@ import { directoryRouter } from './ledger/directory.mjs';
 import {pruneUnbetMatchEvidence} from './ledger/event-evidence.mjs';
 import {matchSnapshots} from './ledger/match-snapshots.mjs';
 import {archiveObservedZizobetTimeline} from './ledger/zizobet-match-history.mjs';
+import {archiveZizobetDashboardObservation,confirmZizobetDashboardObservationsFromTimeline} from './ledger/zizobet-dashboard-observations.mjs';
 import {mergeTeamStats} from './match-statistics.mjs';
 import {pool as financialDatabase} from './db.mjs';
 import {withDatabaseRequest} from './database-request-context.mjs';
@@ -1235,8 +1236,16 @@ async function boot() {
       },
       onHistoryConfirmed:info=>{
         if(!ledgerReady||shuttingDown)return;
-        const kinds=Array.isArray(info?.kinds)?info.kinds.join(','):'event';
-        trackBackground(runSettlement(`confirmed Zizobet ${kinds} history for ${info?.matchId??'match'}`));
+        if(Array.isArray(info?.events)&&info.events.length){
+          trackBackground(confirmZizobetDashboardObservationsFromTimeline(info.matchId,info.events)
+            .catch(error=>console.warn('[zizobet] confirmed Dashboard reconciliation:',info?.matchId,error?.message)));
+        }
+        const newlyConfirmed=Array.isArray(info?.newlyConfirmed)?info.newlyConfirmed:[];
+        const timelineChanged=info?.timelineChanged===true;
+        if(newlyConfirmed.length||timelineChanged){
+          const kinds=Array.isArray(info?.kinds)?info.kinds.join(','):'event';
+          trackBackground(runSettlement(`confirmed Zizobet ${kinds} history for ${info?.matchId??'match'}`));
+        }
       },
       onMarketDefinitions:definitions=>{
         if(!ledgerReady||config.sportsProvider!=='zizobet')return;
@@ -1244,6 +1253,11 @@ async function boot() {
         trackBackground(persistProviderMarketDefinitions(definitions,{execute:query})
           .then(()=>seedNativeMarketCatalog())
           .catch(error=>console.warn('[market archive] dictionary:',error.message)));
+      },
+      onDashboardObservation:payload=>{
+        if(!ledgerReady||shuttingDown)return;
+        trackBackground(archiveZizobetDashboardObservation(payload)
+          .catch(error=>console.warn('[zizobet] Dashboard observation:',payload?.matchId,error?.message)));
       },
       onInfo:async info=>{
         // Archive the exact primary event list delivered to Match statistics and

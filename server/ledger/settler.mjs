@@ -53,6 +53,7 @@ import {nativeZizobetContractRow} from './native-zizobet-contract.mjs';
 import {isWinningMethodMarket,gradeWinningMethod} from './winning-method.mjs';
 import {isBookingBetMarket,gradeBookingBet} from './bookingbet.mjs';
 import {verifyAutomaticSettlementBatch,AUTO_SETTLEMENT_HOLD_MS,AUTO_SETTLEMENT_RECHECK_MS,AUTO_SETTLEMENT_MAX_GAP_MS} from './auto-settlement-verification.mjs';
+import {reconcileZizobetDashboardFinalObservations} from './zizobet-dashboard-observations.mjs';
 
 const legacyHandicapResult=(line,result)=>{
  const saved=line?.live_contract?.kind==='score-handicap'?line.live_contract:null;
@@ -2233,6 +2234,11 @@ export async function settleAll() {
   // recovery of payments whose line grading succeeded in an earlier pass.
   try { captured = await captureFinishedMatches(); }
   catch (error) { console.error('[settle] result capture failed:', error.message); }
+  // Final Zizobet score/counters may corroborate late Dashboard observations.
+  // This is an audit confirmation only; it never supplies an event minute or ID.
+  let dashboardFinal={examined:0,confirmed:0,conflicts:0};
+  try{dashboardFinal=await reconcileZizobetDashboardFinalObservations();}
+  catch(error){console.warn('[settle] Dashboard final reconciliation failed:',error?.message);}
   const ids = await unsettledMatchIds();
 
   // Matches are independent work units. Bound concurrency to protect the local DB,
@@ -2277,6 +2283,7 @@ export async function settleAll() {
     primaryFacts:{examined:primaryFacts.examined,graded:primaryFacts.graded,closed:primaryFacts.closed.length},
     verifiedLive:{enabled:verifiedLive.enabled,examined:verifiedLive.examined,graded:verifiedLive.graded,closed:verifiedLive.closed.length},
     livePreview:preview,
+    dashboardFinal,
   };
 }
 

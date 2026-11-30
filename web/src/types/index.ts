@@ -67,7 +67,7 @@ export interface Match {
   updatedAt?: string;
   snapshotAt?: string;
   currentMinute?: number;
-  currentSecond?: number;
+  currentSecond?: number | null;
   isSuspended: boolean;
   isSimulated?: boolean;
   tournament?: Tournament & { category?: Category & { sport?: Sport } };

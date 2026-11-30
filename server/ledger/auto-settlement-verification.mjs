@@ -100,7 +100,8 @@ select l.id,l.ticket_id,l.match_id,l.market_key,l.market_name,l.line,
        coalesce((
         select jsonb_build_object('source',v.payload->>'source',
          'teams',v.payload->'teams','counts',v.payload->'counts',
-         'events',v.payload->'events','coverage',v.payload->'coverage')
+         'events',v.payload->'events','coverage',v.payload->'coverage',
+         'dashboardCorrectionRevision',v.payload->'correctionRevision')
         from app_live_event_frame v where v.match_id=l.match_id
         order by v.observed_at desc,v.id desc limit 1
        ),'{}'::jsonb) as live_frame
@@ -115,25 +116,62 @@ for update of l
 `;
 
 function evidenceSignature(row,status){
+ const accepted=parseJson(row.accepted_contract)??{};
+ const contract=parseJson(row.live_contract)??accepted.liveContract??accepted.contract??null;
+ const event=contract?.event;
+ const cardColor=contract?.cardColor;
+ const scoped=['goal','corner','card','foul'].includes(event);
+ const allCoverage=parseJson(row.coverage)??[];
+ const allFacts=parseJson(row.event_facts)??[];
+ const allStatistics=parseJson(row.statistics)??{};
+ const coverage=scoped?allCoverage.filter(item=>item?.[1]===event):allCoverage;
+ const eventFacts=scoped?allFacts.filter(item=>{
+  const kind=item?.[2];
+  if(kind!==event)return false;
+  return event!=='card'||!cardColor||item?.[7]===cardColor;
+ }):allFacts;
+ let result;
+ if(event==='goal'){
+  result={source:row.result_source??null,home:row.home_score??null,away:row.away_score??null,
+   ...(contract?.half===1||contract?.kind==='half-total'||contract?.kind==='period-goal-total'
+    ?{halfHome:row.half_home_score??null,halfAway:row.half_away_score??null}:{})};
+ }else if(event==='corner'){
+  result={source:row.result_source??null,home:row.corners_home??null,away:row.corners_away??null};
+ }else if(event==='card'){
+  const statistics=cardColor?
+   {[cardColor]:allStatistics?.[cardColor]??null}:
+   {yellow:allStatistics?.yellow??null,red:allStatistics?.red??null};
+  result={source:row.result_source??null,home:row.cards_home??null,away:row.cards_away??null,statistics};
+ }else if(scoped){
+  result={source:row.result_source??null,statistics:allStatistics?.[event]??null};
+ }else{
+  result={
+   source:row.result_source??null,home:row.home_score??null,away:row.away_score??null,
+   halfHome:row.half_home_score??null,halfAway:row.half_away_score??null,
+   cornersHome:row.corners_home??null,cornersAway:row.corners_away??null,
+   cardsHome:row.cards_home??null,cardsAway:row.cards_away??null,
+   statistics:allStatistics
+  };
+ }
+ const live=parseJson(row.live_frame)??{};
+ const framePair=event==='card'?
+  (cardColor?{[cardColor+'Card']:live.teams?.[cardColor+'Card']}:
+   {yellowCard:live.teams?.yellowCard,redCard:live.teams?.redCard}):
+  scoped?{[event]:live.teams?.[event]}:live.teams??{};
+ const liveFrame={
+  source:live.source??null,
+  teams:framePair,
+  dashboardCorrectionRevision:live.dashboardCorrectionRevision??null
+ };
  return hash({
   proposedStatus:status,
   line:{
    marketKey:row.market_key,marketName:row.market_name,line:row.line,
    outcomeKey:row.outcome_key,outcomeName:row.outcome_name,period:row.period??null,
-   acceptedContract:parseJson(row.accepted_contract),
-   liveContract:parseJson(row.live_contract),
+   acceptedContract:accepted,liveContract:contract,
    builderLegs:parseJson(row.builder_legs)
   },
-  result:{
-   source:row.result_source??null,home:row.home_score??null,away:row.away_score??null,
-   halfHome:row.half_home_score??null,halfAway:row.half_away_score??null,
-   cornersHome:row.corners_home??null,cornersAway:row.corners_away??null,
-   cardsHome:row.cards_home??null,cardsAway:row.cards_away??null,
-   statistics:parseJson(row.statistics)??{}
-  },
-  coverage:parseJson(row.coverage)??[],
-  eventFacts:parseJson(row.event_facts)??[],
-  liveFrame:parseJson(row.live_frame)??{}
+  result,coverage,eventFacts,liveFrame
  });
 }
 

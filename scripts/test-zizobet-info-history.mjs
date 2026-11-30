@@ -122,6 +122,17 @@ assert.deepEqual(providerResultPair(cornerGame,'RESULT_CORNERFT'),{home:10,away:
 // The native match score stays authoritative. Period rows must never be
 // summed on top of it: three scored goals must not become four just because
 // an extended SetScores payload contains another period/segment.
+const preciseClockInfo=infoOf({match_id:8083,service:'LIVE'},{
+ EventStatus:10,MatchTime:96,MatchTimeExtended:'96:32',Score:'1:0'
+ },{statuses:new Map()});
+ assert.equal(preciseClockInfo.matchTimeHasSeconds,true,
+  'A Zizobet MM:SS clock is marked as having real provider seconds');
+ assert.equal(preciseClockInfo.matchTimeMs,96*60000+32*1000);
+ const minuteOnlyClockInfo=infoOf({match_id:8084,service:'LIVE'},{
+ EventStatus:10,MatchTime:96,Score:'1:0'
+ },{statuses:new Map()});
+ assert.equal(minuteOnlyClockInfo.matchTimeHasSeconds,false,
+  'A minute-only snapshot must not be presented as an exact seconds clock');
 const scoreAuthority=infoOf({match_id:8082,service:'LIVE'},{
  EventStatus:40,MatchStatusID:40,Score:'3:0',
  SetScores:['3:0','1:0','0:0']

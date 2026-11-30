@@ -149,6 +149,15 @@ export default function MatchDetail() {
     () => match && String(match.id)===id ? (match.status==='ENDED'?match:liveMatch(match, patch)) : null,
     [match,id,patch?.homeScore,patch?.awayScore,patch?.scoreAt,patch?.currentMinute,patch?.period,patch?.status,patch?.isSuspended,patch?.corners,patch?.cards,patch?.yellowCards,patch?.redCards,patch?.shots,patch?.shotsOnTarget,patch?.fouls],
   );
+  // Keep the detail scoreboard clock independent from market derivation so
+  // provider seconds can tick without rebuilding every market group.
+  const scoreboardMatch = useMemo(() => liveMarketMatch ? ({
+    ...liveMarketMatch,
+    currentMinute: patch?.currentMinute ?? liveMarketMatch.currentMinute,
+    currentSecond: patch?.currentSecond !== undefined
+      ? patch.currentSecond : liveMarketMatch.currentSecond,
+    period: patch?.period ?? liveMarketMatch.period,
+  }) : null, [liveMarketMatch,patch?.currentMinute,patch?.currentSecond,patch?.period]);
 
   useEffect(() => {
     if(!id)return;
@@ -451,7 +460,7 @@ export default function MatchDetail() {
       return '🟨';
     };
     return <div className="zshop-detail space-y-2">
-      <ZshopScoreboard match={live}/>
+      <ZshopScoreboard match={scoreboardMatch ?? live}/>
       <section className="rounded-lg border border-tertiary bg-secondary p-3 text-sm text-text-secondary">
         <div className="font-bold text-white">{lang==='en'?'Match finished':'Ndeshja ka përfunduar'}</div>
         {events.length>0&&<div className="mt-2 space-y-1">
@@ -480,7 +489,7 @@ export default function MatchDetail() {
 
   return (
     <div className="zshop-detail space-y-2">
-      <ZshopScoreboard match={live}/>
+      <ZshopScoreboard match={scoreboardMatch ?? live}/>
       {match?.fullMarketsReady === false && <div role="status" className="rounded-lg border border-tertiary bg-secondary px-3 py-2 text-xs text-text-secondary">
         {lang==='en'?'Loading the remaining markets for this match…':'Po ngarkohen tregjet e tjera të kësaj ndeshjeje…'}
       </div>}

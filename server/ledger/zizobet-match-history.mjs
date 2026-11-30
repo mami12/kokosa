@@ -171,6 +171,7 @@ export function createZizobetHistoryArchive({database=pool,now=()=>new Date()}={
    seen.set(id,{summary:summarySignature,timeline:timelineSignature??prior?.timeline??null});
    if(seen.size>10000)seen.delete(seen.keys().next().value);
    return {stored:!unchanged,eventCount:events.length,verifiedKinds,confirmedKinds,
+    timelineChanged:timelineAvailable&&prior?.timeline!==timelineSignature,
     ...(unchanged?{reason:'EVIDENCE_REOBSERVED'}:{})};
   }catch(error){await client.query('rollback').catch(()=>{});throw error;}
   finally{client.release();}

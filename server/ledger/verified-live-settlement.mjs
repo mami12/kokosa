@@ -42,16 +42,17 @@ const millis=value=>{
  return Number.isFinite(n)?n:NaN;
 };
 export function primaryLiveDecision(contract,frame){
- if(!contract||!frame||frame.source!=='zizobet')return null;
- // A LIVE timed purchase concerns events AFTER its frozen baseline, not
- // earlier events in the same named minute band. Only the delta can decide
- // an irreversible timed outcome from raw primary frames.
+ if(!contract||!frame)return null;
+ const dashboard=frame.source==='zizobet-dashboard'&&frame.dashboardObservation===true;
+ if(frame.source!=='zizobet'&&!dashboard)return null;
+ // Dashboard counters have no chronological incidents. They can originate
+ // only frozen counter-based sequence/race contracts, never other markets.
+ if(dashboard&&!['sequence','race','half-race','half-next-event','window','window-total','nth-time','over','under','atLeast','exact','range','team-total-goals'].includes(contract.kind))return null;
  const timed=['window','window-total','nth-time'].includes(contract.kind)&&contract.entryBaseline!=null;
- const timeline=timed?null:gradeLiveContract(contract,frame,{ended:frame.ended===true});
+ const timeline=timed||dashboard?null:gradeLiveContract(contract,frame,{ended:frame.ended===true});
  const delta=gradeFromAcceptedCounters(contract,frame);
  if(timeline&&delta&&timeline!==delta)return null;
  const decision=timeline??delta;
- // Early VOID decisions need official cancellation/push rules, not a guess.
  return decision==='WON'||decision==='LOST'?decision:null;
 }
 
@@ -61,8 +62,13 @@ export function verifiedSecondLiveDecision(row,{now=Date.now}={}){
  const old=obj(row.payload),contract=obj(row.live_contract),current=obj(row.provider_frame);
  const oldFrame=old?.frame;
  if(!contract||!oldFrame||!current||!old?.contract||
-    JSON.stringify(contract)!==JSON.stringify(old.contract)||
-    oldFrame.source!=='zizobet'||current.source!=='zizobet')return null;
+    JSON.stringify(contract)!==JSON.stringify(old.contract))return null;
+ const primaryFrames=oldFrame.source==='zizobet'&&current.source==='zizobet';
+ const dashboardFrames=oldFrame.source==='zizobet-dashboard'&&current.source==='zizobet-dashboard'&&
+  oldFrame.dashboardObservation===true&&current.dashboardObservation===true;
+ if(!primaryFrames&&!dashboardFrames)return null;
+ if(dashboardFrames&&
+    Number(oldFrame.correctionRevision??0)!==Number(current.correctionRevision??0))return null;
 
  const timedKinds=['window','window-total','nth-time'].includes(contract.kind);
  const timed=timedKinds&&contract.entryBaseline!=null;
@@ -102,8 +108,13 @@ export function verifiedSecondLiveDecision(row,{now=Date.now}={}){
  }else if(!countersConsistent(oldFrame.teams?.[contract.event],current.teams?.[contract.event]))return null;
  if(!Number.isFinite(oldFrame.clock)||!Number.isFinite(current.clock)||current.clock<oldFrame.clock)return null;
  const halfScoped=['half-race','half-next-event'].includes(contract.kind);
- if(halfScoped&&(contract.half!==1||oldFrame.clock>=45))return null;
- if(firstHalfTotal&&oldFrame.clock>=45)return null;
+ const firstFrameSecondHalf=oldFrame.phase==='second'||
+  oldFrame.phase!=='first'&&oldFrame.clock>=46;
+ const oldFrameAmbiguousHalfBoundary=oldFrame.clock>=45&&oldFrame.clock<46&&oldFrame.phase!=='first';
+ if(halfScoped&&(!Number.isFinite(oldFrame.clock)||
+    contract.half===1&&(firstFrameSecondHalf||oldFrameAmbiguousHalfBoundary)||
+    contract.half===2&&!firstFrameSecondHalf))return null;
+ if(firstHalfTotal&&(firstFrameSecondHalf||oldFrameAmbiguousHalfBoundary))return null;
 
  const firstDecision=primaryLiveDecision(contract,oldFrame);
  const secondDecision=primaryLiveDecision(contract,current);
@@ -116,8 +127,12 @@ export function verifiedSecondLiveDecision(row,{now=Date.now}={}){
  const firstDelta=gradeFromAcceptedCounters(contract,oldFrame);
  const secondDelta=gradeFromAcceptedCounters(contract,current);
  if(!['WON','LOST'].includes(firstDelta))return null;
- const crossedTimedEnd=timed&&Number(current.clock)>Number(contract.to);
- const crossedHalfEnd=halfScoped&&Number(current.clock)>=45;
+ const crossedTimedEnd=timed&&Number(current.clock)>Number(contract.to)&&
+  Number(oldFrame.clock)<=Number(contract.to);
+ const currentClock=Number(current.clock);
+ const currentFrameSecondHalf=current.phase==='second'||current.phase!=='first'&&currentClock>=46;
+ const crossedHalfEnd=halfScoped&&contract.half===1&&
+  (currentFrameSecondHalf||currentClock>=45);
  if(crossedTimedEnd||crossedHalfEnd){
   if(secondDelta!==null)return null;
   return firstDecision===firstDelta?firstDelta:null;

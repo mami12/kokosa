@@ -70,6 +70,28 @@ export function frozenLiveContract(line,match={},at=Date.now()){
    if(goals.home==null||goals.away==null)return {...contract,entryEvidenceMissing:true};
    return {...contract,baseline:{home:goals.home,away:goals.away}};
   }
+  if(live&&contract.kind==='half-race'){
+   if(!current||current.home==null||current.away==null)
+    return {...contract,entryEvidenceMissing:true};
+   if(contract.half===1){
+    // Before HT the cumulative match counters are exactly the 1H counters.
+    if(clock===null||clock>=45||current.home>=contract.target||current.away>=contract.target)
+     return {...contract,entryEvidenceMissing:true};
+    // The target is the total number of incidents in this half, not
+    // additional incidents after the wager. 1H counters start at zero.
+    return {...contract,baseline:{home:0,away:0}};
+   }
+   const baseline=line.raceHalfBaseline;
+   if(contract.half!==2||!baseline||
+      !['home','away'].every(side=>Number.isSafeInteger(baseline[side])&&baseline[side]>=0)||
+      current.home<baseline.home||current.away<baseline.away)
+    return {...contract,entryEvidenceMissing:true};
+   // A 2H Race starts from separately confirmed HT counters, not full-match totals.
+   if(current.home-baseline.home>=contract.target||
+      current.away-baseline.away>=contract.target)
+    return {...contract,entryEvidenceMissing:true};
+   return {...contract,baseline:{home:baseline.home,away:baseline.away}};
+  }
   if(live&&['sequence','race'].includes(contract.kind)&&
      current?.home!=null&&current?.away!=null)
     return {...contract,baseline:{home:current.home,away:current.away}};
@@ -184,23 +206,42 @@ export function frozenLiveContract(line,match={},at=Date.now()){
  // the first-half LAST outcome stays open until the official HT event.
  // Only second-half variants need an independent HT baseline.
  if(live&&(contract.kind==='half-race'||contract.kind==='half-last-event')){
-  if(contract.half!==1)
-   throw fail('Kërkohet numëruesi i ndarë i pjesës së dytë LIVE.');
   const clockAt=time(match.clock_at),scoreAt=time(match.score_at);
   const phase=norm(match.feed_status??match.phase??'');
-  const firstEnded=/^(?:ht|half time|halftime|break time|2h|2nd half|second half|ft|full time|finished|ended)\b/.test(phase);
-  if(clock===null||clock>=45||clockAt===null||at-clockAt>45000||clockAt-at>5000||
-     firstEnded||contract.event==='goal'&&
-      (scoreAt===null||at-scoreAt>90000||scoreAt-at>5000))
-   throw fail('Pjesa e parë ose ora LIVE nuk është e hapur dhe e konfirmuar.');
+  if(clock===null||clockAt===null||at-clockAt>45000||clockAt-at>5000||
+     contract.event==='goal'&&(scoreAt===null||at-scoreAt>90000||scoreAt-at>5000))
+   throw fail('Pjesa e ndeshjes ose ora LIVE nuk është e hapur dhe e konfirmuar.');
   if(contract.kind==='half-race'){
    if(current?.home==null||current?.away==null)
-    throw fail('Mungojnë numëruesit aktualë për Race to X në pjesën e parë.');
-   if(current.home>=contract.target||current.away>=contract.target)
-    throw Object.assign(new Error('Gara e pjesës së parë ka përfunduar.'),{
+    throw fail('Mungojnë numëruesit aktualë për Race to X.');
+   if(contract.half===1){
+    const firstEnded=/^(?:ht|half time|halftime|break time|2h|2nd half|second half|ft|full time|finished|ended)\b/.test(phase);
+    const confirmedFirstHalf=/^(?:1h|1st half|first half)\b/.test(phase);
+    if(firstEnded||clock>=45&&!confirmedFirstHalf)
+     throw fail('Gara e pjesës së parë nuk është më e hapur ose faza 45+ nuk është konfirmuar.');
+    if(current.home>=contract.target||current.away>=contract.target)
+     throw Object.assign(new Error('Gara e pjesës së parë ka përfunduar.'),{
+      status:400,code:'MARKET_DECIDED'});
+    // The 1H Race target is the half total, so the counter starts at zero.
+    // The current snapshot is used above only to reject an already-decided offer.
+    return {...contract,baseline:{home:0,away:0}};
+   }
+   const baseline=line.raceHalfBaseline;
+   const secondHalf=/^(?:2h|2nd half|second half)\b/.test(phase)||clock>=46;
+   if(contract.half!==2||!secondHalf||!baseline||
+      !['home','away'].every(side=>Number.isSafeInteger(baseline[side])&&baseline[side]>=0)||
+      current.home<baseline.home||current.away<baseline.away)
+    throw fail('Mungon numëruesi i konfirmuar i pushimit për Race to X në pjesën e dytë.');
+   if(current.home-baseline.home>=contract.target||current.away-baseline.away>=contract.target)
+    throw Object.assign(new Error('Gara e pjesës së dytë ka përfunduar.'),{
      status:400,code:'MARKET_DECIDED'});
-   return {...contract,baseline:{home:current.home,away:current.away}};
+   return {...contract,baseline:{home:baseline.home,away:baseline.away}};
   }
+  if(contract.half!==1)
+   throw fail('Kërkohet kronologji e verifikuar e pjesës së dytë për këtë treg.');
+  const firstEnded=/^(?:ht|half time|halftime|break time|2h|2nd half|second half|ft|full time|finished|ended)\b/.test(phase);
+  if(clock>=45||firstEnded)
+   throw fail('Pjesa e parë ose ora LIVE nuk është më e hapur.');
   if(contract.side==='none'){
    if(current?.home==null||current?.away==null)
     throw fail('Mungojnë numëruesit aktualë për opsionin Asnjëra.');

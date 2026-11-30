@@ -45,8 +45,10 @@ export function providerTimeline(matchId,rows,match={}){
     .map(playerName).find(Boolean)??'';
   const identity=identities[index];
   const id=identity.id;
-  events.set(id,{id,sequence:identity.sequence,matchId:String(matchId),type,minute,addedMinute:added,
-   minuteLabel:String(eventTime.minute),providerMinuteLabel:eventTime.label,phase:row.phase??row.period??row.periodName??row.period_name??row.half??eventTime.phase,
+  const providerEventId=row.id==null||String(row.id).trim()===''?null:String(row.id).trim();
+  events.set(id,{id,providerEventId,sequence:identity.sequence,matchId:String(matchId),type,minute,addedMinute:added,
+   seconds:eventTime.seconds,minuteLabel:String(eventTime.minute),providerMinuteLabel:eventTime.label,
+   phase:row.phase??row.period??row.periodName??row.period_name??row.half??eventTime.phase,
    team,text,counterOrdinal,...(player?{player}:{})});
  }
  return [...events.values()].sort((a,b)=>a.minute-b.minute||a.addedMinute-b.addedMinute||a.sequence-b.sequence);
