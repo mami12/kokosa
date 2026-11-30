@@ -144,7 +144,7 @@ export function createZizobetHistoryArchive({database=pool,now=()=>new Date()}={
    await client.query(
     "insert into app_match_event_source_state(match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds,observed_at) "+
     "values($1,'zizobet',$2,$3,$4,$5::text[],$6::timestamptz) "+
-    "on conflict(match_id,provider) do update set timeline_available=excluded.timeline_available, "+
+    "on conflict(match_id,provider) do update set timeline_available=app_match_event_source_state.timeline_available OR excluded.timeline_available, "+
     "timeline_complete=excluded.timeline_complete,timeline_truncated=excluded.timeline_truncated, "+
     "reconciled_kinds=excluded.reconciled_kinds,observed_at=excluded.observed_at "+
     "where excluded.observed_at>=app_match_event_source_state.observed_at",
