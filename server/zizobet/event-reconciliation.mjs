@@ -8,7 +8,8 @@ export function isActiveZizobetEvent(event={}){
  const falseFlags=[
   event.disabled,event.cancelled,event.canceled,event.isCancelled,event.isCanceled,
   event.isDisallowed,event.disallowed,event.isOverturned,event.overturned,
-  event.isDeleted,event.deleted,event.removed,event.isVoid,event.voided
+  event.isDeleted,event.deleted,event.removed,event.isVoid,event.voided,
+  event.isActive===false,event.active===false,event.isValid===false,event.valid===false
  ];
  if(falseFlags.some(value=>value===true||value===1||/^(?:1|true|yes)$/i.test(String(value??''))))return false;
  if([event.isConfirmed,event.confirmed].some(value=>value===false||value===0||/^(?:0|false|no)$/i.test(String(value??''))))return false;
@@ -19,7 +20,8 @@ export function isActiveZizobetEvent(event={}){
 export function isZizobetCornerNotTaken(event={}){
  const type=clean(event.type).replace(/[\s-]+/g,'_');
  if(type!=='corner_kick'&&type!=='corner')return false;
- return event.isTaken===false||event.taken===false||
+ const notTaken=value=>value===false||value===0||/^(?:false|0|no)$/i.test(String(value??''));
+ return notTaken(event.isTaken)||notTaken(event.taken)||
   /^(?:awarded|not[_ -]?taken|unexecuted|not[_ -]?executed)$/i.test(String(event.status??'').trim());
 }
 const sideOf=value=>{
