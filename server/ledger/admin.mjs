@@ -631,7 +631,7 @@ const listTickets = (scoped) =>
         const timelineAttached=new Set();
         for(const ticket of tickets)for(const line of ticket.lines??[]){
           const id=String(line.matchId);
-          line.eventCoverage=byMatch.get(id)??[];
+          line.eventCoverage=byMatch.get(String(line.matchId))??[];
           if(!timelineAttached.has(id)){
             line.eventTimeline=eventsByMatch.get(id)??[];
             timelineAttached.add(id);
