@@ -24,9 +24,9 @@ const lateCorner={id:'corner-90-plus-4',type:'corner_kick',team:1,
  gt:'90',minute:90,clk:'94:06',isTaken:true};
 const lateProjection=providerTimeline(7199001,[lateCorner])[0];
 assert.deepEqual(
- {minute:lateProjection.minute,addedMinute:lateProjection.addedMinute,minuteLabel:lateProjection.minuteLabel},
- {minute:90,addedMinute:4,minuteLabel:'90+4'},
- 'Admin chronology keeps the provider 90+4 incident label'
+ {minute:lateProjection.minute,addedMinute:lateProjection.addedMinute,minuteLabel:lateProjection.minuteLabel,providerMinuteLabel:lateProjection.providerMinuteLabel},
+ {minute:94,addedMinute:4,minuteLabel:'94',providerMinuteLabel:'90+4'},
+ 'Admin chronology displays absolute minute 94 and preserves the provider stoppage label'
 );
 const lateNormalized=normalizeLiveFrame({
  Match:{Score:'3:1',MatchTimeExtended:'94:06',CornersTeam1:1,CornersTeam2:0,EventStatus:40},
@@ -35,9 +35,16 @@ const lateNormalized=normalizeLiveFrame({
 assert.equal(lateNormalized.minute,94,'The event fact uses absolute minute 94');
 assert.equal(lateNormalized.seconds,94*60+6,'The event fact retains exact 94:06 clock');
 assert.equal(lateNormalized.phase,'2nd half','Stoppage event remains in normal second-half scope');
+assert.equal(lateNormalized.minuteLabel,'94','Backend event payload exposes the absolute displayed minute');
+assert.equal(lateNormalized.providerMinuteLabel,'90+4','Backend event payload keeps the provider original label separately');
 const explicitLate=providerTimeline(7199001,[{...lateCorner,gt:'90+4'}])[0];
-assert.equal(explicitLate.minuteLabel,'90+4',
- 'An explicit gt=90+4 takes precedence over a numeric minute=90');
+assert.equal(explicitLate.minute,94,'An explicit gt=90+4 is stored as absolute minute 94');
+assert.equal(explicitLate.minuteLabel,'94','An explicit gt=90+4 displays minute 94');
+assert.equal(explicitLate.providerMinuteLabel,'90+4','The original explicit provider label remains available');
+const firstHalfLate=providerTimeline(7199001,[{id:'first-half-late',type:'goal',team:1,gt:'45+2'}])[0];
+assert.equal(firstHalfLate.minute,47,'First-half added time is stored as absolute minute 47');
+assert.equal(firstHalfLate.minuteLabel,'47','First-half added time displays minute 47');
+assert.equal(firstHalfLate.phase,'1st half','First-half stoppage keeps first-half phase evidence');
 const awarded={id:'awarded',type:'corner_kick',team:1,gt:12,clk:'12:05',status:'awarded'};
 const notTaken={id:'never-taken',type:'corner_kick',team:1,gt:13,clk:'13:05',isTaken:false};
 const taken={id:'taken',type:'corner_kick',team:1,gt:14,clk:'14:05',isTaken:true};
