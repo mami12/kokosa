@@ -110,8 +110,10 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    try{return JSON.parse(previous[key]);}catch{return null;}
   };
   let changed=false;
+  // Clock seconds are retained for the user-facing timer, but they are not
+  // an incident change and must not force a full Timeline refresh every poll.
   if(previous)for(const [key,value] of Object.entries(incoming))
-   if(previous[key]!==JSON.stringify(value)){changed=true;break;}
+   if(key!=='clock'&&previous[key]!==JSON.stringify(value)){changed=true;break;}
   const previousClock=previousValue('clock');
   const next={...(previous??{})};
   for(const [key,value] of Object.entries(incoming))next[key]=JSON.stringify(value);
