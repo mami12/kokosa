@@ -66,7 +66,10 @@ const halftime=await gradeStoredEventContract({
   }]};
  }});
 assert.equal(halftime,null,'50+ stays pending at half-time');
-assert.equal(calls.length,1,'only the Zizobet evidence query is used');
+assert.equal(calls.filter(sql=>sql.startsWith('with covered as')).length,1,
+ 'the primary Zizobet evidence query runs once');
+assert.equal(calls.some(sql=>sql.includes('app_match_event_source_state')),true,
+ 'the primary timeline authority gate is checked after incomplete evidence');
 
 // A later Zizobet timeline proves the second goal occurred inside 50+.
 const later=await gradeStoredEventContract({
@@ -93,9 +96,11 @@ const noPrimary=await gradeStoredEventContract({
   return {rows:[]};
  }});
 assert.equal(noPrimary,null,'No complete verified secondary timeline means the selection remains pending');
-assert.equal(providerQueries.length,2,'the grader checks Zizobet facts and then the separate historical-provider coverage table');
+assert.equal(providerQueries.length,3,
+ 'the grader checks primary facts, primary timeline presence, then historical coverage only when primary timeline is absent');
 assert.match(providerQueries[0],/provider=\$16::text/);
-assert.match(providerQueries[1],/app_match_event_coverage/);
+assert.match(providerQueries[1],/app_match_event_source_state/);
+assert.match(providerQueries[2],/app_match_event_coverage/);
 
 // The legacy event-evidence path is also pinned to Zizobet. A complete
 // secondary timeline is not a settlement source.
