@@ -71,7 +71,7 @@ export function newlyConfirmedHistoryKinds(previous=[],current=[]){
  return [...new Set(Array.isArray(current)?current:[])].filter(kind=>!before.has(kind));
 }
 export {isZizoId};
-export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDefinitions=()=>{},onFixtureDiscovered=()=>{},onHistoryConfirmed=()=>{},selectRows=r=>r,getWatchedIds=()=>[],request=get,connectMqtt=startMqtt,autoStart=true,now=()=>Date.now(),transitionGraceMs=120000,retentionMs=21600000,historyEnabled=autoStart,archiveHistory=archiveZizobetMatchHistory}={}){
+export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDefinitions=()=>{},onFixtureDiscovered=()=>{},onHistoryConfirmed=()=>{},onDashboardObservation=()=>{},selectRows=r=>r,getWatchedIds=()=>[],request=get,connectMqtt=startMqtt,autoStart=true,now=()=>Date.now(),transitionGraceMs=120000,retentionMs=21600000,historyEnabled=autoStart,archiveHistory=archiveZizobetMatchHistory}={}){
  const meta={teams:new Map(),regions:new Map(),champs:new Map(),liveMarkets:new Map(),preMarkets:new Map(),positions:new Map(),statuses:new Map()};
  const footballLiveMarkets=new Map();
  const state={provider:'ZIZOBET',transport:'MQTT cache invalidations + HTTP snapshots',running:false,cycles:0,syncedAt:null,lastError:null,received:0,kept:0,paused:false,pauses:0,resumes:0,watchdogRecoveries:0,lastWatchdogRecoveryAt:null};
@@ -83,11 +83,13 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   if(Number.isFinite(providerStatus))signal.providerStatus=providerStatus;
   if(typeof info.feedStatus==='string'&&info.feedStatus.trim())
    signal.feedStatus=info.feedStatus.trim().toLowerCase();
-  const rawClock=String(game.MatchTimeExtended??'').match(/^(\d{1,3}):([0-5]\d)$/);
+  const rawClock=String(game.MatchTimeExtended??'').match(/^(\\d{1,3}):([0-5]\\d)$/);
   const clockMinute=rawClock?Number(rawClock[1])+Number(rawClock[2])/60:
    game.MatchTime==null?null:Number(game.MatchTime);
-  if(Number.isFinite(clockMinute)&&clockMinute>=0)
+  if(Number.isFinite(clockMinute)&&clockMinute>=0){
+   signal.clock={minute:Math.floor(clockMinute),second:rawClock?Number(rawClock[2]):null};
    signal.half=Math.floor(clockMinute)>=46?'second':'first';
+  }
   if(Number.isSafeInteger(info.homeScore)&&Number.isSafeInteger(info.awayScore))
    signal.score=[info.homeScore,info.awayScore];
   if(Array.isArray(info.periodsScore))
@@ -103,9 +105,14 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
  };
  const observeHeaderEvents=(id,row,game)=>{
   const incoming=headerEventSignal(row,game),previous=headerEventSignals.get(id);
+  const previousValue=key=>{
+   if(!previous||previous[key]==null)return null;
+   try{return JSON.parse(previous[key]);}catch{return null;}
+  };
   let changed=false;
   if(previous)for(const [key,value] of Object.entries(incoming))
    if(previous[key]!==JSON.stringify(value)){changed=true;break;}
+  const previousClock=previousValue('clock');
   const next={...(previous??{})};
   for(const [key,value] of Object.entries(incoming))next[key]=JSON.stringify(value);
   headerEventSignals.delete(id);
@@ -113,10 +120,55 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   if(headerEventSignals.size>3000)headerEventSignals.delete(headerEventSignals.keys().next().value);
   if(previous&&changed){
    eventRefreshIds.add(id);
-   // A new scoreboard/phase delta starts a fresh bounded reconciliation cycle.
    historyMismatchAttempts.delete(id);
    historyPollAt.set(id,0);
   }
+
+  const status=Number(game.EventStatus??game.MatchStatusID);
+  const finished=status===40;
+  const observedClock=incoming.clock??(finished?previousClock:null);
+  const mergeFromRaw=Number(process.env.ZIZO_DASHBOARD_MERGE_FROM_MINUTE??88);
+  const mergeFromMinute=Number.isFinite(mergeFromRaw)?Math.max(0,Math.floor(mergeFromRaw)):88;
+  if(!finished&&(!observedClock||observedClock.minute<mergeFromMinute))return;
+  const changes=[];
+  const pushChange=(kind,team,beforeCount,afterCount,cardColor=null)=>{
+   const before=Number(beforeCount),after=Number(afterCount);
+   if(!Number.isSafeInteger(before)||before<0||!Number.isSafeInteger(after)||after<0||before===after)return;
+   changes.push({kind,team,cardColor,beforeCount:before,afterCount:after,delta:after-before});
+  };
+  const oldScore=previousValue('score'),newScore=incoming.score;
+  if(Array.isArray(oldScore)&&Array.isArray(newScore)){
+   pushChange('goal','home',oldScore[0],newScore[0]);
+   pushChange('goal','away',oldScore[1],newScore[1]);
+  }
+  for(const team of ['home','away']){
+   for(const field of ['corners','yellow','red']){
+    const key='stats:'+team+':'+field;
+    const before=previousValue(key),after=incoming[key];
+    if(after==null||before==null)continue;
+    if(field==='corners')pushChange('corner',team,before,after);
+    else pushChange('card',team,before,after,field==='yellow'?'yellow':'red');
+   }
+  }
+  const pair=prefix=>{
+   const home=incoming['stats:home:'+prefix],away=incoming['stats:away:'+prefix];
+   return Number.isSafeInteger(home)&&Number.isSafeInteger(away)?{home,away}:null;
+  };
+  const score=Array.isArray(incoming.score)?{home:incoming.score[0],away:incoming.score[1]}:null;
+  const yellow=pair('yellow'),red=pair('red'),corners=pair('corners');
+  const card=yellow&&red?{home:yellow.home+red.home,away:yellow.away+red.away}:null;
+  const payload={
+   matchId:Number(row.match_id),source:'zizobet-dashboard',
+   observedAt:new Date(now()).toISOString(),
+   observedClock:observedClock?{minute:observedClock.minute,second:observedClock.second??null}:null,
+   finished,score,counters:{
+    ...(corners?{corner:corners}:{}),...(yellow?{yellow}:{}),
+    ...(red?{red}:{}),...(card?{card}:{})
+   },
+   changes
+  };
+  Promise.resolve().then(()=>onDashboardObservation(payload)).catch(error=>
+   console.warn('[zizobet] Dashboard observation archive:',row.match_id,error?.message));
  };
  const archiveMarketDefinitions=()=>{
   // Prematch definitions come from getprematchmarketsbysport(...,1), an
