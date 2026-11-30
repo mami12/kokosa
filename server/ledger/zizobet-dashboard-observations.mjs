@@ -163,9 +163,9 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
       select fingerprint from app_live_event_frame
       where match_id=$1 order by observed_at desc,id desc limit 1
     ) or not exists(select 1 from app_live_event_frame where match_id=$1)
-      or exists(select 1 from app_live_event_frame
-       where match_id=$1 and observed_at<=$4::timestamptz-interval '45 seconds'
-       order by observed_at desc,id desc limit 1)`,[matchId,fingerprint,JSON.stringify(frame),observed]);
+      or coalesce((select observed_at from app_live_event_frame
+       where match_id=$1 order by observed_at desc,id desc limit 1),
+       '-infinity'::timestamptz)<=$4::timestamptz-interval '45 seconds'`,[matchId,fingerprint,JSON.stringify(frame),observed]);
    frames=saved.rowCount??0;
    await client.query(`insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)
     on conflict(match_id) do update set last_seen_at=excluded.last_seen_at
