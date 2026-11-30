@@ -58,6 +58,11 @@ const afterPoll = store.getById(1);
 check('poll upsert keeps the score', afterPoll.home_score === 2 && afterPoll.away_score === 1, `${afterPoll.home_score}-${afterPoll.away_score}`);
 check('poll upsert keeps the clock + anchor', afterPoll.match_time_ms === 2820000 && afterPoll.clock_at instanceof Date);
 check('poll upsert keeps exact clock-seconds precision', afterPoll.match_time_has_seconds === true);
+const lastExactClockAt=afterPoll.clock_at;
+store.applyInfo({matchId:1,matchTimeMs:2880000,matchTimeHasSeconds:false});
+const minuteOnlyFrame=store.getById(1);
+check('minute-only snapshots do not erase the last exact clock',minuteOnlyFrame.match_time_ms===2820000&&minuteOnlyFrame.clock_at===lastExactClockAt);
+check('seconds stay available after a minute-only partial snapshot',minuteOnlyFrame.match_time_has_seconds===true);
 check('poll upsert keeps stats', afterPoll.stats?.[111]?.corners === 3);
 check('poll upsert keeps score_at', afterPoll.score_at instanceof Date);
 
