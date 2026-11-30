@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import {pool} from '../db.mjs';
 import {normalizeEvents} from './event-evidence.mjs';
-import {zizobetStatisticsEventRows} from '../zizobet/statistics-events-source.mjs';
+import {zizobetStatisticsEventRows,zizobetStatisticsEventSectionPresent} from '../zizobet/statistics-events-source.mjs';
 import {zizobetTimelinePair,reconcileZizobetPair,pairMatchesTimeline} from '../zizobet/event-reconciliation.mjs';
 import {persistVerifiedEventFacts} from './match-event-facts.mjs';
 import {providerResultPair} from '../match-statistics.mjs';
@@ -22,6 +22,7 @@ export function normalizeLiveFrame(data){
  const game=data?.Match??{};
  const finished=Number(game.EventStatus??game.MatchStatusID)===40;
  const timelineRows=zizobetStatisticsEventRows(data);
+ const timelineSectionPresent=zizobetStatisticsEventSectionPresent(data);
  // An authoritative FT status closes the match-wide event feed through stoppage time,
  // even when Zizobet leaves MatchTimeExtended at 90:00 on its final response.
  const clock=finished?130:asClock(game),goals=score(game);
@@ -39,7 +40,7 @@ export function normalizeLiveFrame(data){
   :runningCorners;
  // Period-result fields are usable only when their FT pair agrees with the
  // reconciled match total. Otherwise period markets must use verified events.
- const cornerTimelineConsistent=Array.isArray(timelineRows)
+ const cornerTimelineConsistent=timelineSectionPresent
   ?pairMatchesTimeline(resultFullCorners,timelineCorners)&&pairMatchesTimeline(corners,timelineCorners)
   :pairMatchesTimeline(corners,resultFullCorners);
  const cornerPeriods=resultHalfCorners&&resultFullCorners&&cornerTimelineConsistent&&
@@ -92,7 +93,7 @@ export function normalizeLiveFrame(data){
   },teams:{goal:goals,corner:corners,card:cards,foul:fouls,offside:offsides,
     yellowCard:yellows,redCard:reds},cardColorsVerified,events:events??[],
   coverage,ended:finished,...(cornerPeriods?{cornerPeriods}:{}),
-  eventListAvailable:!!events,rawTimeline,rawTimelineTruncated};
+  eventListAvailable:timelineSectionPresent||Array.isArray(timelineRows),rawTimeline,rawTimelineTruncated};
 }
 export const WATCHED_LIVE_LINES_SQL=
  'select l.id,l.live_contract,t.placed_at,false as is_lab from app_ticket_line l '+
