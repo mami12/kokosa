@@ -9,6 +9,10 @@ import {pairMatchesTimeline} from '../zizobet/event-reconciliation.mjs';
 export const ZIZOBET_MATCH_HISTORY_SQL = [
  "create table if not exists app_zizobet_match_history (match_id bigint primary key, details jsonb not null, timeline_signature text, observed_at timestamptz not null default now());",
  "alter table app_zizobet_match_history add column if not exists evidence_observed_at timestamptz;",
+ "insert into app_match_event_source_state(match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds,observed_at) "+
+  "select match_id,'zizobet',true,false,false,'{}',coalesce(evidence_observed_at,observed_at) "+
+  "from app_zizobet_match_history where timeline_signature is not null "+
+  "on conflict(match_id,provider) do nothing;",
  "create table if not exists app_zizobet_match_incident (match_id bigint not null, kind text not null check(kind in ('goal','corner','card','foul')), provider_event_id text not null, team text not null check(team in ('home','away')), minute integer not null check(minute between 0 and 130), sequence integer, detail jsonb not null, active boolean not null default true, first_observed_at timestamptz not null default now(), observed_at timestamptz not null default now(), primary key(match_id,kind,provider_event_id));",
  "alter table app_zizobet_match_incident add column if not exists sequence integer;",
  "create index if not exists app_zizobet_match_incident_sequence_lookup on app_zizobet_match_incident(match_id,kind,active,minute,sequence);"
