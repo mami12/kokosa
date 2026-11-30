@@ -77,9 +77,9 @@ export function frozenLiveContract(line,match={},at=Date.now()){
     // Before HT the cumulative match counters are exactly the 1H counters.
     if(clock===null||clock>=45||current.home>=contract.target||current.away>=contract.target)
      return {...contract,entryEvidenceMissing:true};
-    // A LIVE 1H race starts from the exact counters at placement, not
-    // from zero: incidents before the ticket was accepted cannot decide it.
-    return {...contract,baseline:{home:current.home,away:current.away}};
+    // The target is the total number of incidents in this half, not
+    // additional incidents after the wager. 1H counters start at zero.
+    return {...contract,baseline:{home:0,away:0}};
    }
    const baseline=line.raceHalfBaseline;
    if(contract.half!==2||!baseline||
@@ -221,9 +221,9 @@ export function frozenLiveContract(line,match={},at=Date.now()){
     if(current.home>=contract.target||current.away>=contract.target)
      throw Object.assign(new Error('Gara e pjesës së parë ka përfunduar.'),{
       status:400,code:'MARKET_DECIDED'});
-    // Match the established LIVE contract rule: only incidents after the
-    // accepted quote count towards this race.
-    return {...contract,baseline:{home:current.home,away:current.away}};
+    // The 1H Race target is the half total, so the counter starts at zero.
+    // The current snapshot is used above only to reject an already-decided offer.
+    return {...contract,baseline:{home:0,away:0}};
    }
    const baseline=line.raceHalfBaseline;
    const secondHalf=/^(?:2h|2nd half|second half)\b/.test(phase)||clock>=45;
