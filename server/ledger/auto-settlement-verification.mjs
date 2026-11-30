@@ -74,7 +74,14 @@ const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex
  */
 const CURRENT_EVIDENCE_SQL=String.raw`
 select l.id,l.ticket_id,l.match_id,l.market_key,l.market_name,l.line,
-       l.outcome_key,l.outcome_name,l.period,l.accepted_contract,l.live_contract,l.builder_legs,
+       l.outcome_key,l.outcome_name,
+        case
+         when l.accepted_contract->>'providerPeriod' is null then 0
+         when l.accepted_contract->>'providerPeriod' in ('0','1','2')
+          then (l.accepted_contract->>'providerPeriod')::integer
+         else null
+        end as period,
+        l.accepted_contract,l.live_contract,l.builder_legs,
        r.source as result_source,r.home_score,r.away_score,r.half_home_score,r.half_away_score,
        r.corners_home,r.corners_away,r.cards_home,r.cards_away,r.statistics,
        c.last_seen_at as source_seen_at,
