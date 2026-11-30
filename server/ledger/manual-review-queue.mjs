@@ -16,6 +16,8 @@ const nowDate=value=>{const n=new Date(value).getTime();return Number.isFinite(n
 export function dedupeFotMobTimelineAgainstPrimary(events=[]){
  if(!Array.isArray(events)||!events.length)return [];
  const keyOf=event=>{
+  // A VAR-cancelled primary incident must not absorb a still-live backup event.
+  if(event?.status==='CANCELLED')return null;
   if(!['goal','corner','card'].includes(String(event?.kind??''))||
      !['home','away'].includes(String(event?.team??'')))return null;
   const minute=Number(event.minute)+Number(event.addedMinute??0);
