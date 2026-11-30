@@ -18,7 +18,7 @@ export function providerTimeline(matchId,rows,match={}){
   }
   const eventTime=zizobetEventTime(row.gt??row.minute??row.time,row.clk??row.clock,row.injury);
   if(!Number.isFinite(eventTime.minute)||eventTime.minute>130)continue;
-  const minute=eventTime.minute-eventTime.added;
+  const minute=eventTime.minute;
   const added=eventTime.added;
   const team=/^(?:home|h|1)$/i.test(String(row.team))?'home':/^(?:away|a|2)$/i.test(String(row.team))?'away':null;
   if(!team)continue;
@@ -46,7 +46,7 @@ export function providerTimeline(matchId,rows,match={}){
   const identity=identities[index];
   const id=identity.id;
   events.set(id,{id,sequence:identity.sequence,matchId:String(matchId),type,minute,addedMinute:added,
-   minuteLabel:eventTime.label,phase:row.phase??row.period??row.periodName??row.period_name??row.half??eventTime.phase,
+   minuteLabel:String(eventTime.minute),providerMinuteLabel:eventTime.label,phase:row.phase??row.period??row.periodName??row.period_name??row.half??eventTime.phase,
    team,text,counterOrdinal,...(player?{player}:{})});
  }
  return [...events.values()].sort((a,b)=>a.minute-b.minute||a.addedMinute-b.addedMinute||a.sequence-b.sequence);
