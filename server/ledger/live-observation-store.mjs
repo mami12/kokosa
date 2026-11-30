@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {pool} from '../db.mjs';
 import {normalizeEvents} from './event-evidence.mjs';
 import {zizobetStatisticsEventRows} from '../zizobet/statistics-events-source.mjs';
+import {zizobetTimelinePair,reconcileZizobetPair,pairMatchesTimeline} from '../zizobet/event-reconciliation.mjs';
 import {persistVerifiedEventFacts} from './match-event-facts.mjs';
 import {providerResultPair} from '../match-statistics.mjs';
 const whole=v=>v==null||v===''||!Number.isInteger(Number(v))||Number(v)<0?null:Number(v);
@@ -29,13 +30,18 @@ export function normalizeLiveFrame(data){
  const runningCorners=providerResultPair(game,'Corners')??{
   home:whole(game.CornersTeam1),away:whole(game.CornersTeam2)
  };
- // The official final corner pair is the authoritative cumulative count when
- // the match has ended. The HT pair is stored separately and never replaces
- // the current live count or the full-time coverage counter.
- // Prefer complete cumulative counters when a finished match has stale RESULT_CORNERFT fields.
- const hasRunningCornerPair=runningCorners?.home!=null&&runningCorners?.away!=null;
- const corners=finished?(hasRunningCornerPair?runningCorners:(resultFullCorners??runningCorners)):runningCorners;
+ // Reconcile the two native pairs against the canonical incident list.
+ // A stale RESULT_CORNERFT must not override a timeline that proves the
+ // cumulative CornersTeam1/2 pair, and vice versa.
+ const timelineCorners=zizobetTimelinePair(timelineRows,'corner');
+ const corners=finished
+  ?reconcileZizobetPair(runningCorners,resultFullCorners,timelineCorners)??runningCorners??resultFullCorners
+  :runningCorners;
+ // Period-result fields are usable only when their FT pair agrees with the
+ // reconciled match total. Otherwise period markets must use verified events.
  const cornerPeriods=resultHalfCorners&&resultFullCorners&&
+  pairMatchesTimeline(resultFullCorners,timelineCorners)&&
+  pairMatchesTimeline(corners,timelineCorners)&&
   resultFullCorners.home>=resultHalfCorners.home&&
   resultFullCorners.away>=resultHalfCorners.away
   ?{firstHalf:resultHalfCorners,
