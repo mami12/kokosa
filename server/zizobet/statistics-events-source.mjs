@@ -4,6 +4,15 @@
  * live/detail responses. Never use the separate Match Events view as fallback:
  * it can lag behind VAR corrections.
  */
+export function zizobetStatisticsEventSectionPresent(data){
+ const roots=[
+  data?.MatchStatisticsAndEvents,data?.MatchStatisticsEvents,data?.StatisticsAndEvents,
+  data?.Match?.MatchStatisticsAndEvents,data?.Match?.MatchStatisticsEvents,
+  data?.Match?.StatisticsAndEvents,data?.statisticsAndEvents
+ ];
+ return roots.some(root=>root!=null)||Array.isArray(data?.TimeLines)||
+  Array.isArray(data?.Match?.TimeLines);
+}
 export function zizobetStatisticsEventRows(data){
  const roots=[
   data?.MatchStatisticsAndEvents,
