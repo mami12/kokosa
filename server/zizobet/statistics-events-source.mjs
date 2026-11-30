@@ -31,5 +31,6 @@ export function zizobetStatisticsEventRows(data){
  if(roots.slice(0,-1).some(root=>root!=null))return undefined;
  // Legacy detail snapshots remain supported only when no dedicated section
  // was returned by the provider.
- return Array.isArray(data?.TimeLines)?data.TimeLines:undefined;
+ return Array.isArray(data?.TimeLines)?data.TimeLines:
+  Array.isArray(data?.Match?.TimeLines)?data.Match.TimeLines:undefined;
 }
