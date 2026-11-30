@@ -154,7 +154,7 @@ export default function MatchDetail() {
     if(!id)return;
     let active=true,sequence=0,busy=false,refreshQueued=false,nextOffset=0,more=false,loadedOnce=false,retryTimer:number|null=null;
     let fullMarketTimer:number|null=null,fullMarketAttempts=0;
-    const controller=new AbortController();
+    let requestController:AbortController|null=null;
     const PAGE=40;
     setMarkets([]);setCategoryLoading(true);setMarketLoadingMore(false);setHasMoreMarkets(false);
     const fetchPage=async(offset:number,first=false,attempt=0)=>{
@@ -163,6 +163,8 @@ export default function MatchDetail() {
       if(offset>0)setMarketLoadingMore(true);
       else if(first)setCategoryLoading(true);
       const requestId=++sequence;
+      const controller=new AbortController();
+      requestController=controller;
       try{
         const res=await apiClient.get(`/matches/${id}`,{
           signal:controller.signal,timeout:12000,
@@ -222,15 +224,31 @@ export default function MatchDetail() {
             timedOut:error?.code==='ECONNABORTED'||error?.code==='ETIMEDOUT'});
         }else console.warn('[match detail] background market page failed',error?.message);
       }finally{
-        busy=false;
-        if(active){
+        // An older request may finish after a manual retry has superseded it.
+        // Only the current request owns the loading/busy state.
+        if(active&&requestId===sequence){
+          busy=false;requestController=null;
           setCategoryLoading(false);setMarketLoadingMore(false);
           if(refreshQueued){refreshQueued=false;void fetchPage(0);}
         }
       }
     };
     const refresh=(force=false)=>{
-      if(force){fullMarketAttempts=0;if(fullMarketTimer!==null){window.clearTimeout(fullMarketTimer);fullMarketTimer=null;}}
+      if(force){
+        // Keep the failed-match panel visible but clearly indicate that a
+        // manual retry is now in flight.
+        setCategoryLoading(true);
+        fullMarketAttempts=0;
+        if(fullMarketTimer!==null){window.clearTimeout(fullMarketTimer);fullMarketTimer=null;}
+        // A second manual Retry must replace a stalled request, not queue behind it.
+        if(busy){
+          sequence++;
+          refreshQueued=false;
+          busy=false;
+          requestController?.abort();
+          requestController=null;
+        }
+      }
       if(busy){refreshQueued=true;return;}
       void fetchPage(0,false);
     };
@@ -239,8 +257,8 @@ export default function MatchDetail() {
     void fetchPage(0,true);
     const timer=window.setInterval(()=>refresh(),20_000);
     return()=>{
-      active=false;refreshRef.current=null;moreMarketsRef.current=null;
-      controller.abort();
+      active=false;sequence++;refreshRef.current=null;moreMarketsRef.current=null;
+      requestController?.abort();requestController=null;
       if(fullMarketTimer!==null)window.clearTimeout(fullMarketTimer);
       if(retryTimer!==null)window.clearTimeout(retryTimer);
       window.clearInterval(timer);
@@ -420,20 +438,30 @@ export default function MatchDetail() {
   // Finished favorites are read-only match reports. No betting widgets or
   // old prices should be rendered after the provider-confirmed final result.
   if(live.status==='ENDED'){
-    const goals=(live.events??[]).filter(e=>e.type==='goal'&&['home','away'].includes(e.team))
+    const events=(live.events??[]).filter(event=>
+      ['goal','corner','yellow_card','red_card'].includes(String(event.type??'').toLowerCase())&&
+      ['home','away'].includes(event.team))
       .sort((a,b)=>a.minute-b.minute);
+    const eventIcon=(event:typeof events[number])=>{
+      const type=String(event.type??'').toLowerCase();
+      if(type==='goal')return '⚽';
+      if(type==='corner')return '⚑';
+      if(type==='red_card')return '🟥';
+      if(type==='yellow_card')return '🟨';
+      return '🟨';
+    };
     return <div className="zshop-detail space-y-2">
       <ZshopScoreboard match={live}/>
       <section className="rounded-lg border border-tertiary bg-secondary p-3 text-sm text-text-secondary">
         <div className="font-bold text-white">{lang==='en'?'Match finished':'Ndeshja ka përfunduar'}</div>
-        {goals.length>0&&<div className="mt-2 space-y-1">
-          <div className="text-xs font-bold">{lang==='en'?'Goal minutes':'Minutat e golave'}</div>
-          {goals.map((goal,index)=><div key={goal.id??index}>
-            ⚽ {goal.team==='home'?live.homeTeam:live.awayTeam} · {goal.minuteLabel??goal.minute}′{goal.player ? ' · ' + goal.player : ''}
+        {events.length>0&&<div className="mt-2 space-y-1">
+          <div className="text-xs font-bold">{lang==='en'?'Match timeline':'Kronologjia e ndeshjes'}</div>
+          {events.map((goal,index)=><div key={goal.id??index}>
+            {eventIcon(goal)} {goal.team==='home'?live.homeTeam:live.awayTeam} · {goal.minuteLabel??goal.minute}′{goal.player ? ' · ' + goal.player : ''}
           </div>)}
         </div>}
-        {goals.length===0&&<div className="mt-2 text-xs">
-          {lang==='en'?'Goal times are not available from the provider.':'Minutat e golave nuk janë të disponueshme nga API-ja.'}
+        {events.length===0&&<div className="mt-2 text-xs">
+          {lang==='en'?'Event times are not available from the provider.':'Minutat e ngjarjeve nuk janë të disponueshme nga API-ja.'}
         </div>}
       </section>
     </div>;
