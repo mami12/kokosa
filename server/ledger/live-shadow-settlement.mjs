@@ -70,6 +70,8 @@ export async function createLiveSettlementPreviews({
    "where app_live_settlement_preview.proposed_status is distinct from excluded.proposed_status "+
    "or app_live_settlement_preview.payload->'contract' is distinct from excluded.payload->'contract' "+
    "or app_live_settlement_preview.payload->'frame'->>'source' is distinct from excluded.payload->'frame'->>'source' "+
+   "or app_live_settlement_preview.payload->'frame'->>'phase' is distinct from excluded.payload->'frame'->>'phase' "+
+   "or app_live_settlement_preview.payload->'frame'->'correctionRevision' is distinct from excluded.payload->'frame'->'correctionRevision' "+
    "or app_live_settlement_preview.payload->'frame'->'teams' is distinct from excluded.payload->'frame'->'teams'",
    [row.line_id,row.match_id,status,JSON.stringify(evidence)]);
   proposed++;
