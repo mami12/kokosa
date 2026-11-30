@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {frozenLiveContract} from '../server/ledger/live-contract-context.mjs';
+import {gradeFromAcceptedCounters} from '../server/ledger/live-contract-rules.mjs';
 const at=Date.parse('2026-11-12T20:00:00Z'),observed=new Date(at).toISOString();
 const live=(minute,goalsHome=0,cornersHome=0,cardsHome=0)=>({
  service:'LIVE',match_id:102,home:'Alpha',away:'Beta',match_time_ms:minute*60000,
@@ -25,8 +26,16 @@ for(const [market,result] of [
  assert.equal(frozenLiveContract(quote(market),live(0),at)?.kind,result,market);
  tests++;
 }
-assert.equal(frozenLiveContract(quote('1st half - Race to 3 Corners'),
- live(18,0,2),at)?.baseline.home,2);
+const firstHalfRace=frozenLiveContract(quote('1st half - Race to 3 Corners'),
+ live(18,0,2),at);
+assert.deepEqual(firstHalfRace?.baseline,{home:0,away:0},
+ '1H Race to X counts the full first-half total from zero');
+assert.equal(gradeFromAcceptedCounters(firstHalfRace,{
+ clock:30,teams:{corner:{home:2,away:0}},ended:false
+ }),null,'The first side has not reached the 1H target yet');
+assert.equal(gradeFromAcceptedCounters(firstHalfRace,{
+ clock:31,teams:{corner:{home:3,away:0}},ended:false
+ }),'WON','The first side to reach 3 first-half corners wins immediately');
 assert.throws(()=>frozenLiveContract(quote('1st half - Race to 3 Corners'),
  live(19,0,3),at),error=>error.code==='MARKET_DECIDED');
 assert.throws(()=>frozenLiveContract(quote('1st half - Race to 3 Cards'),
