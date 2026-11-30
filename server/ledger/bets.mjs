@@ -1348,8 +1348,23 @@ export async function withLines(rows, {runQuery = query, consolidate = true} = {
 }
 
 /** Select one representative per logical ticket; filter its COMPLETE status before LIMIT. */
-export async function listLogicalTickets({userId = null, managerId = null, statuses = null, from = null, to = null, limit = 200, offset = 0} = {}, {runQuery = query} = {}) {
+export async function listLogicalTickets({userId = null, managerId = null, statuses = null, from = null, to = null, limit = 200, offset = 0,
+  includeFinishedMatches = false, excludeFinishedMatches = false} = {}, {runQuery = query} = {}) {
   const params = [], conditions = [], batchConditions = [];
+  const logicalStatus = 'coalesce(b.logical_status,t.status)';
+  const logicalTicketIds = 'coalesce(b.ticket_ids,ARRAY[t.id]::uuid[])';
+  // A final result is persisted only for a fixture that has ended. Keep a
+  // ticket visible in history once EVERY fixture in that logical ticket has
+  // a stored final score, even if a market still awaits verified chronology.
+  // Never infer WON/LOST/VOID here: the ticket's financial status stays PENDING.
+  const hasTicketLines = `exists(select 1 from app_ticket_line finished_line
+    where finished_line.ticket_id=any(${logicalTicketIds}))`;
+  const hasUnfinishedFixture = `exists(select 1 from app_ticket_line unfinished_line
+    left join app_match_result finished_result on finished_result.match_id=unfinished_line.match_id
+    where unfinished_line.ticket_id=any(${logicalTicketIds})
+      and (finished_result.match_id is null or finished_result.home_score is null
+        or finished_result.away_score is null))`;
+  const allFixturesFinished = `${hasTicketLines} and not (${hasUnfinishedFixture})`;
   if (userId) {
     params.push(userId); conditions.push(`t.user_id=$${params.length}`); batchConditions.push(`b.user_id=$${params.length}`);
   }
@@ -1358,7 +1373,17 @@ export async function listLogicalTickets({userId = null, managerId = null, statu
     conditions.push(`t.user_id in(select id from app_user where manager_id=$${params.length})`);
     batchConditions.push(`b.user_id in(select id from app_user where manager_id=$${params.length})`);
   }
-  if (statuses) { params.push(statuses); conditions.push(`coalesce(b.logical_status,t.status)=any($${params.length}::text[])`); }
+  if (statuses) {
+    params.push(statuses);
+    const statusFilter = `${logicalStatus}=any($${params.length}::text[])`;
+    if (includeFinishedMatches) {
+      conditions.push(`(${statusFilter} or (${logicalStatus}='PENDING' and (${allFixturesFinished})))`);
+    } else if (excludeFinishedMatches) {
+      conditions.push(`(${statusFilter} and not (${logicalStatus}='PENDING' and (${allFixturesFinished})))`);
+    } else {
+      conditions.push(statusFilter);
+    }
+  }
   if (from) { params.push(from); conditions.push(`coalesce(b.created_at,t.placed_at)>=$${params.length}::timestamptz`); }
   if (to) { params.push(to); conditions.push(`coalesce(b.created_at,t.placed_at)<=$${params.length}::timestamptz`); }
   // The player's active/history views must not silently truncate a large test run.
@@ -1388,12 +1413,12 @@ export async function listLogicalTickets({userId = null, managerId = null, statu
 
 /** open tickets (My Bets -> active) */
 export async function listActive(userId, options = {}) {
-  return listLogicalTickets({userId,statuses:['PENDING'],limit:10000},options);
+  return listLogicalTickets({userId,statuses:['PENDING'],excludeFinishedMatches:true,limit:10000},options);
 }
 
 /** settled tickets (My Bets -> history): all retained tickets up to the safe response bound */
 export async function listHistory(userId, options = {}) {
-  return listLogicalTickets({userId,statuses:['WON','LOST','VOID','REVERTED','CANCELLED'],limit:10000},options);
+  return listLogicalTickets({userId,statuses:['WON','LOST','VOID','REVERTED','CANCELLED'],includeFinishedMatches:true,limit:10000},options);
 }
 
 /** booking code (public) or a ticket id fragment, as the betslip's search box does */
