@@ -11,7 +11,7 @@ export interface MatchFacts {
   phaseAt?: string | null;
   status?: string;
   currentMinute?: number;
-  currentSecond?: number;
+  currentSecond?: number | null;
   period?: string | null;
   homeScore?: number;
   awayScore?: number;
