@@ -17,6 +17,15 @@ assert.equal(sameMinuteTimeline.length,2,
  'Two distinct corners in one minute remain two incidents after cross-provider deduplication');
 assert.ok(sameMinuteTimeline.every(event=>event.alsoReportedBy?.includes('fotmob')),
  'Each deduplicated primary event records that FotMob reported the same incident');
+
+const backupAfterVar=dedupeFotMobTimelineAgainstPrimary([
+ {id:'var-removed-goal',provider:'zizobet',kind:'goal',team:'home',minute:12,status:'CANCELLED'},
+ {id:'fotmob-current-goal',provider:'fotmob',kind:'goal',team:'home',minute:12}
+]);
+assert.equal(backupAfterVar.length,2,
+ 'A cancelled Zizobet goal must not deduplicate away a still-active FotMob observation');
+assert.ok(backupAfterVar.some(event=>event.provider==='fotmob'),
+ 'The active backup observation remains separately visible after a VAR cancellation');
 const base={line_id:'line-a',ticket_id:'ticket-a',match_id:123,
  market_key:'corner-five',line:'11-15',outcome_key:'Yes',
  market_name:'Corner in minutes 11-15',outcome_name:'Yes',match_name:'Home - Away',
