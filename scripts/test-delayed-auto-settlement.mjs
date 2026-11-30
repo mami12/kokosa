@@ -110,8 +110,13 @@ try{
  await db.query(`update app_match_event_coverage set count_home=0,sample_signature='goal-signature-var-corrected',
   confirmed_at=$2 where match_id=$1 and provider='zizobet' and kind='goal'`,[match,date(correctionAt)]);
  await db.query('update app_live_event_cursor set last_seen_at=$2 where match_id=$1',[match,date(correctionAt)]);
- const changed=await verifyAutomaticSettlementBatch(client,[item(lineIds[0],'LOST'),item(lineIds[1],'WON')],{now:correctionAt});
+ const changed=await verifyAutomaticSettlementBatch(client,[item(lineIds[0],'LOST'),item(lineIds[1],'WON'),item(lineIds[4],'WON')],{now:correctionAt});
  assert.equal(changed.length,0,'a score or VAR timeline correction never settles using the previous confirmation');
+ assert.deepEqual(changed.map(item=>item.lineId),[lineIds[4]],
+  'A goal correction restarts goal, Next Goal and interval-goal holds but does not reset an unrelated corner Race to X hold');
+ const unrelated=(await db.query('select verification_count,ready_at from app_auto_settlement_verification where line_id=$1',[lineIds[4]])).rows[0];
+ assert.equal(unrelated.verification_count,AUTO_SETTLEMENT_REQUIRED_CHECKS);
+ assert.ok(unrelated.ready_at!==null,'unrelated event changes do not restart a market-specific five-minute hold');
  const reset=(await db.query('select proposed_status,verification_count,ready_at,first_seen_at from app_auto_settlement_verification where line_id=$1',[lineIds[0]])).rows[0];
  const varReset=(await db.query('select proposed_status,verification_count,ready_at,first_seen_at from app_auto_settlement_verification where line_id=$1',[lineIds[1]])).rows[0];
  for(const row of [reset,varReset]){
