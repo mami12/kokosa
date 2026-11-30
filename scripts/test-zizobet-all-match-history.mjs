@@ -256,7 +256,7 @@ try{
  // A goal/corner change in the fast live header must bypass the 60-second
  // background-history interval and fetch the full TimeLines snapshot now.
  let at=Date.parse('2026-11-12T13:00:00Z');
- let score='0:0',homeCorners=0,events=[];
+ let score='0:0',homeCorners=0,detailScore='0:0',detailCorners=0,events=[];
  let detailReads=0;
  const publishedInfos=[];
  const liveHeader=()=>({
@@ -274,7 +274,8 @@ try{
   if(url.includes('sport/getheader/en'))return {EN:{Sports:{1:{Regions:{}}}}};
   if(url.includes('live/gamenew/31')){
    detailReads++;
-   return {Match:{...liveHeader(),GameID:31,EventStatus:10},TimeLines:events,gmk:[]};
+   return {Match:{...liveHeader(),GameID:31,EventStatus:10,Score:detailScore,
+    CornersTeam1:detailCorners},TimeLines:events,gmk:[]};
   }
   throw Error('Unexpected event-trigger request '+url);
  };
@@ -296,9 +297,12 @@ try{
   await liveFeed.tick();
   assert.equal(detailReads,2,'A header score/stat change immediately refreshes TimeLines');
   assert.deepEqual(publishedInfos.at(-1).events,[]);
+  assert.deepEqual(publishedInfos.at(-1).eventSync?.kinds,['goal','corner'],
+   'A fresh header ahead of internally consistent gamenew counters remains explicitly out of sync');
   at+=5000;
   await liveFeed.tick();
   assert.equal(detailReads,2,'A mismatch does not cause an unbounded immediate retry');
+  detailScore='1:0';detailCorners=1;
   events=[
    {id:'goal-31',type:'score_change',gt:36,team:1,player_name:'Scorer'},
    {id:'corner-31',type:'corner_kick',gt:37,team:1}
