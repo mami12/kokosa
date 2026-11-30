@@ -53,6 +53,16 @@ alter table app_match_event_fact add column if not exists supplemental_actor_pro
 alter table app_match_event_fact add column if not exists supplemental_verified boolean not null default false;
 create index if not exists app_match_event_fact_lookup
  on app_match_event_fact(match_id,provider,kind,active,minute,seconds);
+create table if not exists app_match_event_source_state (
+ match_id bigint not null,
+ provider text not null,
+ timeline_available boolean not null default false,
+ timeline_complete boolean not null default false,
+ timeline_truncated boolean not null default false,
+ reconciled_kinds text[] not null default '{}',
+ observed_at timestamptz not null default now(),
+ primary key(match_id,provider)
+);
 create table if not exists app_match_event_coverage (
  match_id bigint not null,
  provider text not null,
@@ -1262,6 +1272,14 @@ export async function gradeStoredEventContract(line,result,{execute}={}){
   c.kind==='score-handicap'&&[1,2].includes(c.half));
  if(officialPeriodCorner&&String(result?.source??'').toUpperCase()==='ZIZOBET'&&
     resultStats?.cornerPeriods!=null)return null;
+ // A present Zizobet chronology is authoritative even when incomplete or
+ // contradictory. Never let a secondary timeline settle a market that the
+ // primary frontend chronology cannot prove; secondary feeds are enrichment,
+ // not a replacement chronology.
+ const {rows:primaryTimelineState}=await execute(
+  "select timeline_available from app_match_event_source_state where match_id=$1 and provider='zizobet'",
+  [line.match_id]);
+ if(primaryTimelineState[0]?.timeline_available===true)return null;
  // If Zizobet cannot prove a period/sequence contract from its own event list,
  // the separately verified historical provider timeline may do so. That
  // alternate chronology must independently reconcile to the same FT totals;
