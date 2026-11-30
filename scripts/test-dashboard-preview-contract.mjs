@@ -30,6 +30,49 @@ const frame={
 assert.equal(gradeFromAcceptedCounters(raceContract,frame),'WON');
 assert.equal(gradeFromAcceptedCounters(intervalContract,frame),'WON');
 
+// A market-wide Over is irreversibly WON when the current Dashboard counter
+// crosses the line; an Under is irreversibly LOST. Neither waits for FT.
+const matchOver={version:1,kind:'over',event:'goal',threshold:2.5};
+const matchUnder={version:1,kind:'under',event:'goal',threshold:2.5};
+const scoreFrame={source:'zizobet-dashboard',dashboardObservation:true,clock:72,
+ teams:{goal:{home:2,away:1}},counts:{goal:3},ended:false};
+assert.equal(gradeFromAcceptedCounters(matchOver,scoreFrame),'WON');
+assert.equal(gradeFromAcceptedCounters(matchUnder,scoreFrame),'LOST');
+
+// For a window total, an Over/Under may be decided while the window is open
+// once its threshold is crossed. At closure, a count at/below the line gives
+// the safe Under/Over result; a post-window increase is not misattributed.
+const intervalUnder={version:1,kind:'window-total',event:'corner',from:60,to:70,
+ entryClockMinute:65,entryBaseline:{home:1,away:0},threshold:0.5,choice:'under'};
+const intervalOver={...intervalUnder,choice:'over'};
+const unchangedWindow={source:'zizobet-dashboard',dashboardObservation:true,
+ clock:66,teams:{corner:{home:1,away:0}},ended:false};
+assert.equal(gradeFromAcceptedCounters(intervalUnder,unchangedWindow),null,
+ 'An Under is not called a winner before its interval closes');
+assert.equal(gradeFromAcceptedCounters(intervalUnder,{...unchangedWindow,clock:71}),'WON',
+ 'Under is won after the time window closes with no new events');
+assert.equal(gradeFromAcceptedCounters(intervalOver,{...unchangedWindow,clock:71}),'LOST',
+ 'Over loses after the time window closes with no new events');
+assert.equal(gradeFromAcceptedCounters(intervalOver,{
+ ...unchangedWindow,clock:71,teams:{corner:{home:2,away:0}}
+ }),null,'A count first observed after the interval is not assigned to that interval');
+const intervalOverHit=gradeFromAcceptedCounters(intervalOver,{
+ ...unchangedWindow,clock:66,teams:{corner:{home:2,away:0}}
+});
+assert.equal(intervalOverHit,'WON',
+ 'An Over that crosses its threshold while the interval is live is irreversible');
+
+// A no-event Yes/No interval can only be decided after its close.
+const noEventWindow={version:1,kind:'window',event:'goal',from:60,to:70,
+ entryClockMinute:65,entryBaseline:{home:1,away:0},choice:false};
+assert.equal(gradeFromAcceptedCounters(noEventWindow,{
+ ...unchangedWindow,clock:66,teams:{goal:{home:1,away:0}}
+ }),null);
+assert.equal(gradeFromAcceptedCounters(noEventWindow,{
+ ...unchangedWindow,clock:71,teams:{goal:{home:1,away:0}}
+ }),'WON');
+
+
 const rows=[
  {line_id:'line-race',ticket_id:'ticket-race',match_id:7001,
   live_contract:raceContract,placed_at:placedAt,provider_frame:frame,
