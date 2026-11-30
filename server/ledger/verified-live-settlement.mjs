@@ -108,10 +108,11 @@ export function verifiedSecondLiveDecision(row,{now=Date.now}={}){
  const halfScoped=['half-race','half-next-event'].includes(contract.kind);
  const firstFrameSecondHalf=oldFrame.phase==='second'||
   oldFrame.phase!=='first'&&oldFrame.clock>=46;
+ const oldFrameAmbiguousHalfBoundary=oldFrame.clock>=45&&oldFrame.clock<46&&oldFrame.phase!=='first';
  if(halfScoped&&(!Number.isFinite(oldFrame.clock)||
-    contract.half===1&&firstFrameSecondHalf||
+    contract.half===1&&(firstFrameSecondHalf||oldFrameAmbiguousHalfBoundary)||
     contract.half===2&&!firstFrameSecondHalf))return null;
- if(firstHalfTotal&&firstFrameSecondHalf)return null;
+ if(firstHalfTotal&&(firstFrameSecondHalf||oldFrameAmbiguousHalfBoundary))return null;
 
  const firstDecision=primaryLiveDecision(contract,oldFrame);
  const secondDecision=primaryLiveDecision(contract,current);
@@ -125,7 +126,8 @@ export function verifiedSecondLiveDecision(row,{now=Date.now}={}){
  const secondDelta=gradeFromAcceptedCounters(contract,current);
  if(!['WON','LOST'].includes(firstDelta))return null;
  const crossedTimedEnd=timed&&Number(current.clock)>Number(contract.to);
- const currentFrameSecondHalf=current.phase==='second'||current.phase!=='first'&&Number(current.clock)>=46;
+ const currentClock=Number(current.clock);
+ const currentFrameSecondHalf=current.phase==='second'||current.phase!=='first'&&currentClock>=46;
  const crossedHalfEnd=halfScoped&&contract.half===1&&currentFrameSecondHalf;
  if(crossedTimedEnd||crossedHalfEnd){
   if(secondDelta!==null)return null;
