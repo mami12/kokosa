@@ -42,6 +42,7 @@ type EventCoverage = {
   complete: boolean;
   confirmed?: boolean;
   confirmedAt: string | null;
+  observedAt?: string | null;
   countHome: number;
   countAway: number;
   cardColorsVerified?: boolean;
@@ -351,6 +352,16 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                     <span>deri në {entry.throughMinute}′</span>
                     <span className={entry.complete ? 'text-emerald-300' : 'text-amber-300'}>{entry.complete ? 'E plotë' : 'Pjesore'}</span>
                     <span className={entry.confirmed ? 'text-emerald-300' : 'text-amber-300'}>{entry.confirmed ? 'Konfirmuar' : 'Pakonfirmuar'}</span>
+                    {entry.observedAt && (() => {
+                      const observedAt = new Date(entry.observedAt);
+                      const ageMs = Date.now() - observedAt.getTime();
+                      const stale = Number.isFinite(ageMs) && ageMs > 30000;
+                      return (
+                        <span className={stale ? 'text-rose-300' : 'text-text-secondary'}>
+                          {stale ? 'E vjetër · ' + Math.floor(ageMs / 1000) + 's' : 'Kontrolluar ' + observedAt.toLocaleTimeString('sq-AL')}
+                        </span>
+                      );
+                    })()}
                     {entry.cardColorsVerified !== undefined && (
                       <span className={entry.cardColorsVerified ? 'text-emerald-300' : 'text-amber-300'}>
                         {entry.cardColorsVerified ? 'Ngjyra të verifikuara' : 'Ngjyra të paverifikuara'}
