@@ -46,5 +46,15 @@ assert.throws(()=>frozenLiveContract(quote('1st half - Race to 3 Corners'),
 assert.throws(()=>frozenLiveContract(quote('2nd half - Race to 3 Corners'),
  live(60),at),error=>error.code==='MARKET_EVIDENCE_UNSUPPORTED',
  'No guessed 2H-only baseline from whole-match counter');
+const secondHalfRace=frozenLiveContract({
+ ...quote('2nd half - Race to 3 Corners'),
+ raceHalfBaseline:{home:4,away:2}
+ },{
+ ...live(60,0,6),
+ feed_status:'Second Half',
+ periods_score:[{t1:1,t2:0},{t1:0,t2:0}]
+ },at);
+assert.deepEqual(secondHalfRace?.baseline,{home:4,away:2},
+ 'A LIVE 2H race is accepted only with its confirmed half-time baseline');
 tests+=9;
 console.log('PASS '+tests+' generic 1H LIVE PREMATCH race / first / last goal, corner and card market acceptance checks');
