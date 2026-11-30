@@ -24,6 +24,7 @@ assert.deepEqual([halfRace?.kind,halfRace?.event,halfRace?.half,halfRace?.target
  ['half-race','corner',1,7,'none'],
  'The 1H race is isolated from FT and needs a verified 1H incident chronology');
 const evidence=(event,home,away,reached=null,full=true)=>async(sql,args)=>{
+ if(sql.includes('app_match_event_source_state'))return {rows:[{timeline_available:true}]};
  assert.match(sql,/with covered as/);
  const target=7;
  assert.equal(args[7],target);
