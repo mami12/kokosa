@@ -242,7 +242,7 @@ export function toClientMatch(m) {
     homeScore: num(m.score?.home) ?? 0,
     awayScore: num(m.score?.away) ?? 0,
     currentMinute: num(m.minute) ?? 0,
-    currentSecond: num(m.currentSecond) ?? 0,
+    currentSecond: num(m.currentSecond),
     // Preserve feed-score evidence so synthetic combos cannot rely on placeholders.
     scoreAt: m.scoreAt ?? null,
     clockAt: m.clockAt ?? null,
