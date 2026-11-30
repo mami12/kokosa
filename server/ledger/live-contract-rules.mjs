@@ -860,6 +860,10 @@ export function gradeFromAcceptedCounters(contract,frame={}){
   if([bh,ba,h,a].some(v=>v===null)||h<bh||a<ba)return null;
   const deltaHome=h-bh,deltaAway=a-ba;
   if(contract.kind==='nth-time'){
+   // Dashboard counters can identify the Nth goal only when the observation
+   // itself arrived before the quoted window closed. A later score snapshot
+   // cannot tell whether the goal happened inside or after that window.
+   if(nowClock>to)return null;
    // Goal N means the Nth goal of the entire fixture, never the first goal
    // since this selection. Only the sole new goal from accepted N-1 -> N
    // inside the advertised window can decide without a full event timeline.
