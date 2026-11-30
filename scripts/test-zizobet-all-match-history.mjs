@@ -171,8 +171,15 @@ try{
  summary=(await read('select details from app_zizobet_match_history where match_id=$1')).rows[0].details;
  assert.equal(summary.clockMinute,24);
 
- // Explicitly corrected complete timeline can deactivate a rescinded goal.
+ // Explicitly corrected complete timeline becomes a VAR removal only
+ // after the second stable live observation confirms the corrected event set.
  clock+=60000;
+ await save(id,game('1:0','25:00',[g1]),fixture);
+ rows=(await read('select provider_event_id,active from app_zizobet_match_incident where match_id=$1 order by provider_event_id')).rows;
+ assert.deepEqual(rows.map(r=>[r.provider_event_id,r.active]),
+  [['goal-1',true],['goal-2',true]],
+  'The first corrected live sample remains provisional for audit');
+ clock+=6000;
  await save(id,game('1:0','25:00',[g1]),fixture);
  rows=(await read('select provider_event_id,active from app_zizobet_match_incident where match_id=$1 order by provider_event_id')).rows;
  assert.deepEqual(rows.map(r=>[r.provider_event_id,r.active]),
