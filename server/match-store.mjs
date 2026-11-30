@@ -284,13 +284,15 @@ export function applyInfo(info) {
   if (Array.isArray(info.periodsScore) && info.periodsScore.length) match.periods_score = info.periodsScore;
   if (Number.isFinite(info.enabledOddsCount)) match.odds_count = info.enabledOddsCount;
   if (info.stats && Object.keys(info.stats).length) match.stats = mergeTeamStats(match.stats,info.stats,{observedAt:at});
-  if (hasClock) {
+  const preservePreciseClock=hasClock&&info.matchTimeHasSeconds===false&&
+    match.match_time_has_seconds===true;
+  if (hasClock&&!preservePreciseClock) {
     match.match_time_ms = info.matchTimeMs;
     match.clock_at = info.providerClockAt && Number.isFinite(Date.parse(info.providerClockAt)) ? new Date(info.providerClockAt) : at;
   }
-  if (typeof info.matchTimeHasSeconds === 'boolean') {
-    match.match_time_has_seconds = info.matchTimeHasSeconds;
-  }
+  if (info.matchTimeHasSeconds===true) match.match_time_has_seconds=true;
+  else if(info.matchTimeHasSeconds===false&&match.match_time_has_seconds!==true)
+    match.match_time_has_seconds=false;
   if (typeof info.feedStatus === 'string') {
     match.feed_status = info.feedStatus;
     match.feed_status_at = at;
