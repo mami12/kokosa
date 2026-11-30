@@ -52,11 +52,12 @@ store.upsert([
 check('three matches stored', store.stats().matches === 3, JSON.stringify(store.stats()));
 
 // match-info writes score/clock, then the next poll must not wipe them
-store.applyInfo({ matchId: 1, homeScore: 2, awayScore: 1, matchTimeMs: 2820000, feedStatus: '2nd Half', stats: { 111: { corners: 3 } } });
+store.applyInfo({ matchId: 1, homeScore: 2, awayScore: 1, matchTimeMs: 2820000, matchTimeHasSeconds: true, feedStatus: '2nd Half', stats: { 111: { corners: 3 } } });
 store.upsert([mkRow({ match_id: 1 })]); // fresh poll cycle, regenerated metadata only
 const afterPoll = store.getById(1);
 check('poll upsert keeps the score', afterPoll.home_score === 2 && afterPoll.away_score === 1, `${afterPoll.home_score}-${afterPoll.away_score}`);
 check('poll upsert keeps the clock + anchor', afterPoll.match_time_ms === 2820000 && afterPoll.clock_at instanceof Date);
+check('poll upsert keeps exact clock-seconds precision', afterPoll.match_time_has_seconds === true);
 check('poll upsert keeps stats', afterPoll.stats?.[111]?.corners === 3);
 check('poll upsert keeps score_at', afterPoll.score_at instanceof Date);
 
