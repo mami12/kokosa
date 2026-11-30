@@ -60,13 +60,16 @@ const lateCorners=normalizeLiveFrame({
  Match:{...game('0:0','90:00',[]).Match,MatchStatusID:40,EventStatus:40,
   MatchTimeExtended:'90:00',CornersTeam1:1,CornersTeam2:1},
  TimeLines:[
-  {id:'late-corner-alias',type:'Corner',gt:'92',clk:'92:15',team:1},
+  {id:'late-corner-alias',type:'Corner',gt:'90+2',clk:'92:15',team:1},
   {id:'late-corner-native',type:'corner_kick',gt:'95',clk:'95:44',team:2}
  ]
 });
 assert.deepEqual(lateCorners.events.map(event=>[event.type,event.minute]),
  [['corner',92],['corner',95]],
  'Zizobet corner event types and 92/95-minute incidents enter primary event facts');
+assert.deepEqual(lateCorners.events.map(event=>[event.minuteLabel,event.providerMinuteLabel]),
+ [['92','90+2'],['95','95']],
+ 'Backend history exposes absolute minutes while retaining the provider notation');
 
 assert.equal(lateCorners.coverage.cornerThrough,130,
  'A reconciled FT event list with final 1-1 corner counters covers stoppage time');
@@ -106,6 +109,20 @@ try{
  const save=createZizobetHistoryArchive({database,now:()=>new Date(clock)});
  const id=8000000000007;
  const read=sql=>pg.query(sql,[id]);
+
+ const stoppageId=id+18;
+ const stoppageData=game('0:0','94:00',[
+  {id:'late-corner-90-plus-2',type:'corner_kick',gt:'90+2',clk:'92:15',team:1}
+ ],{CornersTeam1:1});
+ stoppageData.Match={...stoppageData.Match,MatchStatusID:40,EventStatus:40};
+ await save(stoppageId,stoppageData,fixture);
+ const persistedStoppage=(await pg.query(
+  "select minute,detail from app_zizobet_match_incident where match_id=$1 and provider_event_id='late-corner-90-plus-2'",
+  [stoppageId])).rows[0];
+ assert.equal(persistedStoppage.minute,92,
+  'Independent primary history storage keeps the actual 92nd minute');
+ assert.equal(persistedStoppage.detail.minuteLabel,'92');
+ assert.equal(persistedStoppage.detail.providerMinuteLabel,'90+2');
  const initial=await save(id,game('1:0','11:00',[g1]),fixture);
  assert.equal(initial.stored,true);
  assert.equal(initial.confirmedKinds.length,0,'One upstream sample cannot confirm financial evidence');
