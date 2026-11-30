@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {liveContract,gradeLiveContract,gradeFromAcceptedCounters} from '../server/ledger/live-contract-rules.mjs';
 import {frozenLiveContract} from '../server/ledger/live-contract-context.mjs';
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
+import {primaryLiveDecision,verifiedSecondLiveDecision} from '../server/ledger/verified-live-settlement.mjs';
 import {parseAiScoreScorers,enrichPrimaryScorerNames} from '../server/stats-providers/aiscore-scorer-enrichment.mjs';
 import {aiscoreFixtureMatches,selectedInformationEndpoints} from '../server/stats-providers/football-information.mjs';
 
@@ -66,6 +67,93 @@ const c=race('corners','None');
 assert.equal(gradeLiveContract(c,{events:[],clock:90,counts:{corner:0},coverage:{cornerThrough:90}},{ended:true}),'WON');
 assert.equal(gradeFromAcceptedCounters({...c,baseline:{home:0,away:0}},
  {teams:{corner:{home:6,away:5}},ended:true}),'WON');
+
+// LIVE second-half Race to X freezes the official HT counter pair and
+// grades only increments after that baseline, not first-half corners.
+const halfRace2H=liveContract({
+ market_name:'2nd half - Which team wins race to 2 corners',
+ outcome_name:'Home'
+});
+assert.deepEqual([halfRace2H?.kind,halfRace2H?.half,halfRace2H?.target,halfRace2H?.side],
+ ['half-race',2,2,'home']);
+const h2Frame={
+ source:'zizobet-dashboard',dashboardObservation:true,clock:78.5,ended:false,
+ teams:{corner:{home:5,away:3}},counts:{corner:8}
+};
+const h2Contract={...halfRace2H,baseline:{home:3,away:2}};
+assert.equal(gradeFromAcceptedCounters(h2Contract,h2Frame),'WON',
+ 'Second-half Race to X uses post-HT deltas');
+assert.equal(gradeFromAcceptedCounters({...h2Contract,side:'away'},h2Frame),'LOST');
+assert.equal(gradeFromAcceptedCounters(h2Contract,{...h2Frame,clock:44.9}),null,
+ 'A second-half race cannot use counters before 2H begins');
+const firstHalfRace=liveContract({
+ market_name:'1st half - Which team wins race to 2 corners',
+ outcome_name:'Home'
+});
+assert.equal(gradeFromAcceptedCounters({...firstHalfRace,baseline:{home:0,away:0}},
+ {source:'zizobet-dashboard',dashboardObservation:true,clock:44.8,
+  teams:{corner:{home:2,away:1}},ended:false}),'WON',
+ 'First-half race counts the first-half cumulative counters from zero');
+assert.equal(gradeFromAcceptedCounters({...firstHalfRace,baseline:{home:0,away:0}},
+ {source:'zizobet-dashboard',dashboardObservation:true,clock:45,
+  teams:{corner:{home:2,away:1}},ended:false}),null,
+ 'First-half race must not run into 2H counters');
+
+// Freeze a live second-half baseline from the confirmed HT data.
+const h2At='2026-11-08T17:58:00Z';
+const h2Match={
+ service:'LIVE',home:'Home',away:'Away',
+ match_time_ms:58*60000,clock_at:h2At,score_at:h2At,
+ home_score:1,away_score:0,feed_status:'Second Half',
+ raw:{homeTeam:{id:'h1'},awayTeam:{id:'a1'}},
+ stats:{
+  h1:{corners:5,_observedAt:{corners:h2At}},
+  a1:{corners:3,_observedAt:{corners:h2At}}
+ }
+};
+const frozenH2=frozenLiveContract({
+ market_name:'2nd half - Which team wins race to 2 corners',
+ outcome_name:'Home',nativeQuoteVerified:true,
+ raceHalfBaseline:{home:3,away:2}
+},h2Match,Date.parse(h2At));
+assert.deepEqual(frozenH2?.baseline,{home:3,away:2},
+ 'LIVE 2H quote freezes independent first-half totals');
+
+// Dashboard-only Race previews still require two same-source observations,
+// the accepted baseline and unchanged counters. A primary/secondary source
+// swap may not be treated as two confirmations of one decision.
+const dashContract={...h2Contract,baseline:{home:3,away:2}};
+const firstAt='2026-11-30T18:00:01.000Z';
+const previewAt='2026-11-30T18:00:05.000Z';
+const currentAt='2026-11-30T18:00:10.000Z';
+const nowAt='2026-11-30T18:00:15.000Z';
+const dashFrame={
+ source:'zizobet-dashboard',dashboardObservation:true,clock:78.5,ended:false,
+ teams:{corner:{home:5,away:3}},counts:{corner:8},events:[],coverage:{}
+};
+const dashboardDecision=primaryLiveDecision(dashContract,dashFrame);
+assert.equal(dashboardDecision,'WON');
+const verifiedDashboard=verifiedSecondLiveDecision({
+ open_recovery_gap:false,payload:{
+  contract:dashContract,frame:dashFrame,frameAt:firstAt
+ },live_contract:dashContract,provider_frame:{...dashFrame,clock:79},
+ placed_at:'2026-11-30T17:59:00.000Z',
+ preview_at:previewAt,frame_at:currentAt,second_seen_at:'2026-11-30T18:00:12.000Z',
+ proposed_status:'WON'
+},{now:Date.parse(nowAt)});
+assert.equal(verifiedDashboard,'WON',
+ 'Two separate Dashboard polls with the same stable race counters may verify the same result');
+assert.equal(verifiedSecondLiveDecision({
+ open_recovery_gap:false,payload:{
+  contract:dashContract,frame:dashFrame,frameAt:firstAt
+ },live_contract:dashContract,
+ provider_frame:{source:'zizobet',clock:79,ended:false,
+  teams:{corner:{home:5,away:3}},counts:{corner:8},events:[],coverage:{}},
+ placed_at:'2026-11-30T17:59:00.000Z',
+ preview_at:previewAt,frame_at:currentAt,second_seen_at:'2026-11-30T18:00:12.000Z',
+ proposed_status:'WON'
+},{now:Date.parse(nowAt)}),null,
+ 'A Dashboard preview cannot be confirmed by a different source frame');
 
 const payload={data:{match:{id:'abcde1234567',home_team:{name:'Home'},away_team:{name:'Away'}},
  events:[{event_type:'goal',team:'home',minute:'24',player:{id:'p1',name:'Goal Scorer'}},
