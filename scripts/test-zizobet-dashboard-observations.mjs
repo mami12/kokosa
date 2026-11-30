@@ -150,6 +150,26 @@ assert.equal(goal.event_seconds,18);
 assert.equal(goal.provider_event_id,'provider-goal-94');
 assert.equal(goal.player_name,'Player From Timeline');
 
+// A Timeline row without a provider ID still confirms the matching incident,
+// but its internal anonymous fingerprint must never be stored as provider ID.
+await archiveZizobetDashboardObservation({
+ matchId:8805,source:'zizobet-dashboard',observedAt,
+ observedClock:{minute:89,second:12},finished:false,score:{home:1,away:0},counters:{},
+ changes:[{kind:'goal',team:'home',beforeCount:0,afterCount:1}]
+},{database:db});
+const anonymousTimeline=await confirmZizobetDashboardObservationsFromTimeline(8805,[{
+ id:'anonymous:internal-fingerprint',type:'goal',team:'home',minute:88,
+ seconds:5285,player:'Timeline Actor'
+}],{database:db,now:()=>new Date('2026-11-30T18:56:01.000Z')});
+assert.equal(anonymousTimeline.confirmed,1);
+const noProviderId=db.observations.find(row=>row.match_id===8805);
+assert.equal(noProviderId.status,'timeline-confirmed');
+assert.equal(noProviderId.provider_event_id,null,
+ 'A generated anonymous fingerprint is not exposed as a Zizobet provider event ID');
+assert.equal(noProviderId.event_minute,88);
+assert.equal(noProviderId.event_seconds,5285);
+assert.equal(noProviderId.player_name,'Timeline Actor');
+
 // A later Dashboard decrease is preserved as a VAR/correction audit row,
 // not silently deleted or left as a valid provisional goal.
 const reversed=await archiveZizobetDashboardObservation({
