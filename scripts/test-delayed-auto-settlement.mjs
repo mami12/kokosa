@@ -12,7 +12,9 @@ const ticket='10000000-0000-4000-8000-000000000001';
 const lineIds=[
  '20000000-0000-4000-8000-000000000001',
  '20000000-0000-4000-8000-000000000002',
- '20000000-0000-4000-8000-000000000003'
+ '20000000-0000-4000-8000-000000000003',
+ '20000000-0000-4000-8000-000000000004',
+ '20000000-0000-4000-8000-000000000005'
 ];
 const match=88001;
 const start=Date.parse('2026-11-29T12:00:00Z');
@@ -47,15 +49,25 @@ try{
  // Match the production schema: app_ticket_line has no physical period column.
  // The provider period is frozen inside accepted_contract.providerPeriod.
  const marketRows=[
-  [lineIds[0],'Full Time Result','1','Home',0],
-  [lineIds[1],'Next Goal','home','Home',1],
-  [lineIds[2],'Total Goals','2.5','Over',2]
+  [lineIds[0],'Full Time Result','1','Home',0,null],
+  [lineIds[1],'Next Goal','home','Home',1,null],
+  [lineIds[2],'Total Goals','2.5','Over',2,null],
+  [lineIds[3],'Over/Under 46-60 Goals','0.5','Over',0,{
+   version:1,kind:'window-total',event:'goal',from:46,to:60,
+   choice:'over',threshold:0.5,entryBaseline:{home:0,away:0},
+   entryClockMinute:45,entryObservedAt:date(start)
+  }],
+  [lineIds[4],'Race to 3 Corners','3','Home',0,{
+   version:1,kind:'race',event:'corner',target:3,side:'home',
+   baseline:{home:0,away:0}
+  }]
  ];
- for(const [id,name,key,outcome,providerPeriod] of marketRows){
+ for(const [id,name,key,outcome,providerPeriod,liveContract] of marketRows){
   await db.query(`insert into app_ticket_line
-   (id,ticket_id,match_id,status,market_key,market_name,line,outcome_key,outcome_name,accepted_contract)
-   values($1,$2,$3,'PENDING',$4,$5,'',$6,$7,$8::jsonb)`,
-   [id,ticket,match,'market:'+name,name,key,outcome,JSON.stringify({providerPeriod})]);
+   (id,ticket_id,match_id,status,market_key,market_name,line,outcome_key,outcome_name,accepted_contract,live_contract)
+   values($1,$2,$3,'PENDING',$4,$5,'',$6,$7,$8::jsonb,$9::jsonb)`,
+   [id,ticket,match,'market:'+name,name,key,outcome,JSON.stringify({providerPeriod}),
+    liveContract==null?null:JSON.stringify(liveContract)]);
  }
  await db.query(`insert into app_match_result
   (match_id,source,home_score,away_score,corners_home,corners_away,cards_home,cards_away,statistics)
@@ -68,17 +80,17 @@ try{
   (match_id,provider,kind,count_home,count_away,complete,card_colors_verified,sample_signature,confirmed_at)
   values($1,'zizobet','goal',1,0,false,false,'goal-signature-v1',$2)`,[match,date(start)]);
 
- const first=await verifyAutomaticSettlementBatch(client,[item(lineIds[0]),item(lineIds[1]),item(lineIds[2])],{now:start});
+ const first=await verifyAutomaticSettlementBatch(client,lineIds.map(id=>item(id)),{now:start});
  assert.equal(first.length,0,'no market is allowed to settle on the first observation');
  const initial=(await db.query('select verification_count,ready_at from app_auto_settlement_verification order by line_id')).rows;
- assert.equal(initial.length,3,'1X2, Next Goal and Total Goals all enter the same global delay gate');
+ assert.equal(initial.length,5,'1X2, Next Goal, Total Goals, interval Over/Under and Race to X all enter the same global delay gate');
  assert.ok(initial.every(row=>row.verification_count===1&&row.ready_at===null));
 
  for(let check=1;check<AUTO_SETTLEMENT_REQUIRED_CHECKS;check++){
   const at=start+check*AUTO_SETTLEMENT_RECHECK_MS;
   await db.query('update app_live_event_cursor set last_seen_at=$2 where match_id=$1',[match,date(at)]);
   const result=await verifyAutomaticSettlementBatch(client,[item(lineIds[0]),item(lineIds[1]),item(lineIds[2])],{now:at});
-  assert.equal(result.length,check===AUTO_SETTLEMENT_REQUIRED_CHECKS-1?3:0,
+  assert.equal(result.length,check===AUTO_SETTLEMENT_REQUIRED_CHECKS-1?5:0,
    'only after five minutes and all 45-second checks may any market move');
  }
  const checks=(await db.query('select verification_count,ready_at,first_seen_at,last_verified_at from app_auto_settlement_verification')).rows;
