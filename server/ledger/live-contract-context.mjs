@@ -216,8 +216,9 @@ export function frozenLiveContract(line,match={},at=Date.now()){
     throw fail('Mungojnë numëruesit aktualë për Race to X.');
    if(contract.half===1){
     const firstEnded=/^(?:ht|half time|halftime|break time|2h|2nd half|second half|ft|full time|finished|ended)\b/.test(phase);
-    if(clock>=45||firstEnded)
-     throw fail('Gara e pjesës së parë nuk është më e hapur.');
+    const confirmedFirstHalf=/^(?:1h|1st half|first half)\b/.test(phase);
+    if(firstEnded||clock>=45&&!confirmedFirstHalf)
+     throw fail('Gara e pjesës së parë nuk është më e hapur ose faza 45+ nuk është konfirmuar.');
     if(current.home>=contract.target||current.away>=contract.target)
      throw Object.assign(new Error('Gara e pjesës së parë ka përfunduar.'),{
       status:400,code:'MARKET_DECIDED'});
