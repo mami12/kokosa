@@ -79,6 +79,12 @@ const rows=[
   frame_at:firstAt,open_recovery_gaps:0},
  {line_id:'line-interval',ticket_id:'ticket-interval',match_id:7001,
   live_contract:intervalContract,placed_at:placedAt,provider_frame:frame,
+  frame_at:firstAt,open_recovery_gaps:0},
+ {line_id:'line-over',ticket_id:'ticket-over',match_id:7001,
+  live_contract:matchOver,placed_at:placedAt,provider_frame:scoreFrame,
+  frame_at:firstAt,open_recovery_gaps:0},
+ {line_id:'line-under',ticket_id:'ticket-under',match_id:7001,
+  live_contract:matchUnder,placed_at:placedAt,provider_frame:scoreFrame,
   frame_at:firstAt,open_recovery_gaps:0}
 ];
 const saved=new Map();
@@ -93,27 +99,35 @@ const result=await createLiveSettlementPreviews({
   throw new Error('Unexpected SQL in Dashboard preview test: '+sql);
  }
 });
-assert.equal(result.proposed,2);
-assert.equal(saved.size,2);
+assert.equal(result.proposed,4);
+assert.equal(saved.size,4);
 
-for(const [lineId,contract] of [['line-race',raceContract],['line-interval',intervalContract]]){
+for(const [lineId,contract] of [
+ ['line-race',raceContract],['line-interval',intervalContract],
+ ['line-over',matchOver],['line-under',matchUnder]
+]){
  const payload=saved.get(lineId);
  assert.equal(payload.frame.source,'zizobet-dashboard');
  assert.equal(payload.frame.dashboardObservation,true,
   'Preview must preserve the Dashboard marker required by second-poll verification');
- assert.equal(payload.frame.cardColorsVerified,true,
-  'Preview must preserve the separately verified yellow/red counter flag');
- assert.equal(payload.frame.phase,'first',
-  'Preview must preserve the half phase supplied by the Dashboard');
- assert.deepEqual(payload.frame.observedClock,{minute:76,second:14});
+ const isTotal=lineId==='line-over'||lineId==='line-under';
+ if(!isTotal){
+  assert.equal(payload.frame.cardColorsVerified,true,
+   'Preview must preserve the separately verified yellow/red counter flag');
+  assert.equal(payload.frame.phase,'first',
+   'Preview must preserve the half phase supplied by the Dashboard');
+  assert.deepEqual(payload.frame.observedClock,{minute:76,second:14});
+ }
+ const currentFrame=isTotal?{...scoreFrame,clock:72.5,observedAt:secondAt}:
+  {...frame,clock:76.5,observedAt:secondAt};
  const decision=verifiedSecondLiveDecision({
   open_recovery_gap:false,payload,live_contract:contract,
-  provider_frame:{...frame,clock:76.5,observedAt:secondAt},
+  provider_frame:currentFrame,
   placed_at:placedAt,preview_at:firstAt,frame_at:secondAt,
   second_seen_at:secondAt,proposed_status:'WON'
  },{now:Date.parse(nowAt)});
- assert.equal(decision,'WON',
-  'A stable second Dashboard poll verifies the same yellow-card contract');
+ assert.equal(decision,lineId==='line-under'?'LOST':'WON',
+  'A stable second Dashboard poll verifies Race, interval and match-total contracts');
 }
 
 // The 45th minute is not automatically the second half. A 45+ first-half
