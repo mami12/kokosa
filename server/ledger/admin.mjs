@@ -561,7 +561,7 @@ const listTickets = (scoped) =>
             cardColorsVerified:row.card_colors_verified===true
           });
         }
-        // Attach one shared match chronology to every ticket line in the match.
+        // Attach one shared match chronology per match to keep the ticket response compact.
         // Verified financial facts and raw Zizobet observations stay visibly distinct.
         const facts=(await query(`select f.match_id,f.provider,f.provider_event_id,f.kind,f.team,
             f.minute,f.seconds,
