@@ -44,6 +44,22 @@ type EventCoverage = {
   countAway: number;
   cardColorsVerified?: boolean;
 };
+type DashboardObservation = {
+  id: number;
+  kind: 'goal' | 'corner' | 'card' | string;
+  team: 'home' | 'away' | string;
+  cardColor?: string | null;
+  observedAt: string;
+  observedClockMinute: number | null;
+  observedClockSecond: number | null;
+  counterOrdinal: number;
+  eventMinute: number | null;
+  eventSeconds: number | null;
+  providerEventId?: string | null;
+  playerName?: string | null;
+  status: string;
+  confirmationSource?: string | null;
+};
 type ReviewItem = {
   finalCounters?: {
     corners?: Pair | null;
@@ -78,6 +94,7 @@ type ReviewItem = {
   finalStatistics?: Record<string, any> | null;
   eventTimeline?: TimelineEvent[];
   eventCoverage?: EventCoverage[];
+  dashboardObservations?: DashboardObservation[];
   eventTimelineSource?: string;
 };
 type Decision = { status: string; reason: string; source: string };
@@ -289,10 +306,11 @@ function PlacementEvidence({ item }: { item: ReviewItem }) {
   );
 }
 
-function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTeamName' | 'awayTeamName' | 'eventTimeline' | 'eventCoverage' | 'placementSnapshot' | 'liveContract'> }) {
+function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTeamName' | 'awayTeamName' | 'eventTimeline' | 'eventCoverage' | 'dashboardObservations' | 'placementSnapshot' | 'liveContract'> }) {
   const events = item.eventTimeline ?? [];
   const snapshot = item.placementSnapshot ?? (item.liveContract?.acceptedLiveSnapshot as PlacementSnapshot | undefined) ?? null;
   const coverage = item.eventCoverage ?? [];
+  const dashboardObservations = item.dashboardObservations ?? [];
   const coverageLabels: Record<string, string> = { goal: 'Gola', corner: 'Kornera', card: 'Kartona', foul: 'Faulle' };
   const providerLabels: Record<string, string> = { zizobet: 'ZIZOBET · burimi kryesor', fotmob: 'FOTMOB · verifikim alternativ' };
   const providers = [...new Set([
@@ -411,6 +429,72 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
           </p>
         </div>
       )}
+      <section className="rounded-lg border border-tertiary bg-secondary/50 p-3 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-bold text-white">Vëzhgimet e Dashboard-it Zizobet</div>
+          <span className="text-[10px] text-text-secondary">{dashboardObservations.length} regjistrime</span>
+        </div>
+        {dashboardObservations.length > 0 ? (
+          <div className="space-y-2">
+            {dashboardObservations.map(observation => {
+              const labels: Record<string, string> = {
+                provisional: 'E përkohshme · në pritje të Timeline',
+                'timeline-confirmed': 'Konfirmuar nga Timeline',
+                'confirmed-by-final-result': 'Konfirmuar nga RESULT_FT + statistikat finale',
+                reversed: 'U korrigjua / u hoq nga Dashboard',
+                conflict: 'Mospërputhje · kërkon kontroll manual',
+                'manual-review': 'Kontroll manual',
+              };
+              const status = String(observation.status ?? 'provisional');
+              const statusClass = status === 'timeline-confirmed' || status === 'confirmed-by-final-result'
+                ? 'text-emerald-300'
+                : status === 'conflict' || status === 'reversed' || status === 'manual-review'
+                  ? 'text-rose-300' : 'text-amber-300';
+              const kindLabel = observation.kind === 'goal' ? 'Gol'
+                : observation.kind === 'corner' ? 'Korner'
+                  : observation.kind === 'card'
+                    ? (observation.cardColor === 'red' ? 'Kartoni i kuq'
+                      : observation.cardColor === 'yellow' ? 'Kartoni i verdhë' : 'Karton')
+                    : observation.kind;
+              const clockMinute = observation.observedClockMinute;
+              const clockSecond = observation.observedClockSecond;
+              const observedClock = clockMinute == null ? 'Ora nuk u ruajt'
+                : clockSecond == null ? String(clockMinute) + "'"
+                  : String(clockMinute) + ':' + String(clockSecond).padStart(2, '0');
+              const eventTime = observation.eventMinute == null ? null
+                : String(observation.eventMinute) + "'" +
+                  (observation.eventSeconds == null ? '' : ':' + String(Math.floor(observation.eventSeconds) % 60).padStart(2, '0'));
+              return (
+                <div key={observation.id} className="rounded-md border border-tertiary bg-primary/70 px-3 py-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white">
+                      {kindLabel} #{observation.counterOrdinal} · {observation.team === 'home'
+                        ? item.homeTeamName || 'Vendasit' : item.awayTeamName || 'Miqtë'}
+                    </span>
+                    <span className="text-[10px] tabular-nums text-white">
+                      Dashboard: {observedClock}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
+                    <span className={statusClass}>{labels[status] ?? status}</span>
+                    <span className="text-text-secondary">Vërejtur: {formatDateTime(observation.observedAt)}</span>
+                    {eventTime && <span className="text-emerald-200">Minuta nga Timeline: {eventTime}</span>}
+                    {observation.playerName && <span className="text-white">{observation.playerName}</span>}
+                    {observation.providerEventId && <span className="text-text-secondary">ID: {observation.providerEventId}</span>}
+                    {observation.confirmationSource && <span className="text-text-secondary">Burimi: {observation.confirmationSource}</span>}
+                    {observation.eventMinute == null && (status === 'confirmed-by-final-result' || status === 'provisional') &&
+                      <span className="text-text-secondary">Minuta reale e eventit nuk u dha nga Timeline.</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="text-[11px] text-text-secondary">
+            Nuk ka vëzhgime të ruajtura nga Dashboard-i për këtë ndeshje.
+          </p>
+        )}
+      </section>
       <p className="text-[10px] leading-relaxed text-text-secondary">
         ZIZOBET dhe FotMob shfaqen si kronologji të ndara. FotMob përdoret si burim alternativ vetëm kur lista e tij e plotë përputhet me numëruesit finalë; ngjarjet nuk përzihen mes burimeve.
       </p>
@@ -730,6 +814,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                             awayTeamName: matchLine.awayTeamName ?? null,
                             eventTimeline: matchLine.eventTimeline ?? [],
                             eventCoverage: matchLine.eventCoverage ?? [],
+                            dashboardObservations: matchLine.dashboardObservations ?? [],
                           }} />
                         ) : null;
                       })()}
