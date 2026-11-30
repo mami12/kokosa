@@ -1,7 +1,7 @@
 import {isExcludedOfferMarket} from '../market-policy.mjs';
 import {providerResultPair} from '../match-statistics.mjs';
 import {competitionDecision,isSyntheticFootballMatch} from '../football-competitions.mjs';
-import {zizobetStatisticsEventRows} from './statistics-events-source.mjs';
+import {zizobetStatisticsEventRows,zizobetStatisticsEventSectionPresent} from './statistics-events-source.mjs';
 import {zizobetTimelinePair,reconcileZizobetPair,pairMatchesTimeline} from './event-reconciliation.mjs';
 export const OFFSET=8_000_000_000_000;
 export const zId=id=>{if(!Number.isSafeInteger(Number(id))||Number(id)<=0||Number(id)>100000000000)throw Error('Invalid Zizobet ID');return OFFSET+Number(id);};
@@ -229,6 +229,7 @@ export function infoOf(row,game,meta){
  const ftCorners=providerResultPair(game,'RESULT_CORNERFT');
  const isFinished=Number(game.EventStatus??game.MatchStatusID)===40;
  const timelineRows=zizobetStatisticsEventRows({Match:game});
+ const timelineSectionPresent=zizobetStatisticsEventSectionPresent({Match:game});
  const timelineCorners=zizobetTimelinePair(timelineRows,'corner');
  const currentCorners=isFinished
   ?reconcileZizobetPair(runningCorners,ftCorners,timelineCorners)??runningCorners??ftCorners
@@ -236,7 +237,7 @@ export function infoOf(row,game,meta){
  const finalPairMatches=!!currentCorners&&!!ftCorners&&
   Number(currentCorners.home)===Number(ftCorners.home)&&
   Number(currentCorners.away)===Number(ftCorners.away)&&
-  (Array.isArray(timelineRows)?pairMatchesTimeline(ftCorners,timelineCorners):true);
+  (timelineSectionPresent?pairMatchesTimeline(ftCorners,timelineCorners):true);
  for(const [name,field]of[['YellowCards','yellow'],['RedCards','red'],['Fouls','fouls'],['Offsides','offsides'],['Offside','offsides'],['Shots','shots'],['ShotsOnTarget','shotsOnTarget']])for(const [i,side]of[[1,'home'],[2,'away']]){const v=game[name+'Team'+i];if(v!=null&&Number.isInteger(Number(v))&&Number(v)>=0)stats[side][field]=Number(v);}
  for(const [side,key]of[['home','Team1'],['away','Team2']]){
   if(currentCorners?.[side]!=null)stats[side].corners=currentCorners[side];
