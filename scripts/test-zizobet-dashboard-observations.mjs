@@ -31,7 +31,7 @@ function fakeDatabase(){
       row.team===team&&(row.card_color??'')===(color??'')&&row.counter_ordinal===ordinal&&
       ['provisional','confirmed-by-final-result','reversed','conflict'].includes(row.status));
      for(const row of changed){
-      row.status=row.status==='reversed'?'conflict':'timeline-confirmed';
+      row.status=['reversed','conflict'].includes(row.status)?'conflict':'timeline-confirmed';
       row.confirmation_source='ZIZOBET_TIMELINE';
       row.event_minute=minute;row.event_seconds=seconds;row.provider_event_id=eventId;
       row.player_name=player;row.updated_at=updatedAt;
@@ -179,6 +179,12 @@ const reversed=await archiveZizobetDashboardObservation({
 },{database:db});
 assert.equal(reversed.stored,1);
 assert.equal(goal.status,'conflict','A Timeline-confirmed event contradicted by Dashboard reversal must be reviewed');
+const afterCorrectionTimeline=await confirmZizobetDashboardObservationsFromTimeline(8801,[{
+ id:'provider-goal-94',type:'goal',team:'home',minute:94,seconds:18,player:'Player From Timeline'
+}],{database:db,now:()=>new Date('2026-11-30T18:56:06.000Z')});
+assert.equal(afterCorrectionTimeline.conflicts,1);
+assert.equal(goal.status,'conflict',
+ 'A later Timeline refresh must not erase the historical Dashboard/VAR conflict');
 
 // A separate late event without Timeline can be corroborated by FT counters.
 // The final result does not invent its actual event time or provider ID.
