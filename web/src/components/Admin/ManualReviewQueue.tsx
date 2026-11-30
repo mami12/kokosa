@@ -506,26 +506,28 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
 
   const matchTicketGroups = useMemo(() => {
     const term = search.trim().toLowerCase();
-    const groups = new Map<string, { matchName: string; tickets: { ticket: any; lines: any[] }[] }>();
+    const groups = new Map<string, { matchName: string; tickets: { ticket: any; lines: any[] }[]; timelineLine?: any }>();
     for (const ticket of allTickets) {
       const username = String(ticket.user?.username ?? 'guest');
       const ticketMetaMatches = !term || [ticket.id, ticket.bookingCode, username].some(value =>
         String(value ?? '').toLowerCase().includes(term));
-      const byMatch = new Map<string, { matchName: string; lines: any[] }>();
+      const byMatch = new Map<string, { matchName: string; lines: any[]; timelineLine?: any }>();
       for (const line of ticket.lines ?? []) {
         const matchId = String(line.matchId ?? '');
         const matchName = String(line.matchName ?? '').trim() || 'Ndeshje pa emër';
+        const key = matchId || 'name:' + matchName.toLowerCase();
+        const group = byMatch.get(key) ?? { matchName, lines: [] };
+        if (!group.timelineLine && Array.isArray(line.eventTimeline)) group.timelineLine = line;
         const lineMatches = !term || ticketMetaMatches ||
           [matchName, line.marketName, line.marketLine, line.outcomeName].some(value =>
             String(value ?? '').toLowerCase().includes(term));
-        if (!lineMatches) continue;
-        const key = matchId || 'name:' + matchName.toLowerCase();
-        const group = byMatch.get(key) ?? { matchName, lines: [] };
-        group.lines.push(line);
+        if (lineMatches) group.lines.push(line);
         byMatch.set(key, group);
       }
       for (const [key, entry] of byMatch) {
-        const group = groups.get(key) ?? { matchName: entry.matchName, tickets: [] };
+        if (!entry.lines.length) continue;
+        const group = groups.get(key) ?? { matchName: entry.matchName, tickets: [], timelineLine: entry.timelineLine };
+        if (!group.timelineLine && entry.timelineLine) group.timelineLine = entry.timelineLine;
         group.tickets.push({ ticket, lines: entry.lines });
         groups.set(key, group);
       }
@@ -719,7 +721,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                         </div>
                       </section>
                       {(() => {
-                        const matchLine = group.tickets[0]?.lines?.[0];
+                        const matchLine = group.timelineLine ?? group.tickets[0]?.lines?.[0];
                         return matchLine ? (
                           <MatchTimeline item={{
                             matchId: group.key,
