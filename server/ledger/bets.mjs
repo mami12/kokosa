@@ -462,6 +462,38 @@ async function resolveSelectionInternal(selection, {executor = query} = {}) {
           and confirmed_at is not null limit 1`,[matchId])).rows?.[0]??null;
     }catch{raceCardSnapshot=null;}
   }
+  let raceHalfBaseline=null;
+  const halfRaceProbe=parseHalfEventContract({...row,market_name:raceName,
+    outcome_name:'1',outcomeName:'1',outcome_key:'1',outcomeKey:'1'});
+  if(liveMatch&&halfRaceProbe?.kind==='half-race'&&halfRaceProbe.half===2){
+    if(halfRaceProbe.event==='goal'){
+      let periods=match.periods_score;
+      if(typeof periods==='string'){try{periods=JSON.parse(periods);}catch{periods=null;}}
+      const first=Array.isArray(periods)&&periods.length>=2?periods[0]:null;
+      const home=safe(first?.t1),away=safe(first?.t2);
+      if(home!==null&&away!==null)raceHalfBaseline={home,away};
+    }else if(halfRaceProbe.event==='corner'){
+      const home=safe(teams.home?.cornersHT),away=safe(teams.away?.cornersHT);
+      if(home!==null&&away!==null)raceHalfBaseline={home,away};
+    }else if(halfRaceProbe.event==='card'){
+      try{
+        const {rows}=await executor(`select
+          count(f.id) filter(where f.team='home')::int as home,
+          count(f.id) filter(where f.team='away')::int as away
+         from app_match_event_coverage c
+         left join app_match_event_fact f on f.match_id=c.match_id
+          and f.provider=c.provider and f.kind='card' and f.active=true
+          and (f.phase in ('H1','1H','1st half','first half') or
+               (nullif(f.phase,'') is null and f.minute<45))
+         where c.match_id=$1 and c.provider='zizobet' and c.kind='card'
+          and c.confirmed_at is not null and c.through_minute>=45
+         group by c.count_home,c.count_away,c.confirmed_at
+         order by c.confirmed_at desc limit 1`,[matchId]);
+        const home=safe(rows?.[0]?.home),away=safe(rows?.[0]?.away);
+        if(home!==null&&away!==null)raceHalfBaseline={home,away};
+      }catch{raceHalfBaseline=null;}
+    }
+  }
   // Player booking quotes use a real, verified card chronology at the
   // acceptance instant. A missing timeline may not turn a pre-existing card
   // into a wager on a future event.
@@ -546,7 +578,7 @@ async function resolveSelectionInternal(selection, {executor = query} = {}) {
   try {
     contract=frozenLiveContract({...row,market_name:raceName||parsed.marketKey,
       outcome_name:row.outcome_name??parsed.outcomeKey,
-      raceNoneOffered,sequenceNoneOffered,lastNoneOffered,halfNoneOffered,raceCornerSnapshot,raceCardSnapshot,playerCardSnapshot,cornerDrawOffered,
+      raceNoneOffered,sequenceNoneOffered,lastNoneOffered,halfNoneOffered,raceCornerSnapshot,raceCardSnapshot,raceHalfBaseline,playerCardSnapshot,cornerDrawOffered,
       nativeQuoteVerified},match);
     if(correctScoreGrid) contract={version:1,kind:'correct-score-grid',grid:correctScoreGrid};
     if(handicapContract)contract=handicapContract;
