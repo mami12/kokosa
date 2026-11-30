@@ -185,7 +185,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
  if(matchIds.length){
   const eventRows=(await runQuery(`with confirmed as (
     select c.match_id,c.provider as coverage_provider,c.kind as coverage_kind,c.through_minute,c.complete,
-      c.confirmed_at,c.count_home,c.count_away,c.card_colors_verified,
+      c.confirmed_at,c.observed_at as coverage_observed_at,c.count_home,c.count_away,c.card_colors_verified,
       f.provider_event_id,f.kind as event_kind,f.team,f.minute,f.seconds,
       case when f.supplemental_verified then f.supplemental_player_name
         when f.aiscore_verified then f.aiscore_player_name
@@ -212,6 +212,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     coverageByMatch.get(id).set(coverageKey,{
      provider,kind,throughMinute:Number(row.through_minute),complete:row.complete===true,
      confirmed:row.confirmed_at!=null,confirmedAt:row.confirmed_at,
+     observedAt:row.coverage_observed_at,
      countHome:Number(row.count_home),countAway:Number(row.count_away),
      cardColorsVerified:row.card_colors_verified===true
     });
