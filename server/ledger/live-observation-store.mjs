@@ -39,9 +39,10 @@ export function normalizeLiveFrame(data){
   :runningCorners;
  // Period-result fields are usable only when their FT pair agrees with the
  // reconciled match total. Otherwise period markets must use verified events.
- const cornerPeriods=resultHalfCorners&&resultFullCorners&&
-  pairMatchesTimeline(resultFullCorners,timelineCorners)&&
-  pairMatchesTimeline(corners,timelineCorners)&&
+ const cornerTimelineConsistent=Array.isArray(timelineRows)
+  ?pairMatchesTimeline(resultFullCorners,timelineCorners)&&pairMatchesTimeline(corners,timelineCorners)
+  :pairMatchesTimeline(corners,resultFullCorners);
+ const cornerPeriods=resultHalfCorners&&resultFullCorners&&cornerTimelineConsistent&&
   resultFullCorners.home>=resultHalfCorners.home&&
   resultFullCorners.away>=resultHalfCorners.away
   ?{firstHalf:resultHalfCorners,
