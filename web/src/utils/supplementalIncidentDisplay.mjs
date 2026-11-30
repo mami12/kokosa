@@ -20,7 +20,9 @@ const slotOf=event=>{
   let added=countOf(event?.addedMinute??event?.added_minute)??0;
   if(match){
     base=Number(match[1]);
-    added=Number(match[2]??added);
+    // A plain numeric label is already the absolute elapsed minute (47/92).
+    // Only an explicit 45+2/90+2 label carries a separate base+offset pair.
+    added=match[2]===undefined?0:Number(match[2]);
   }
   if(!Number.isSafeInteger(base)||base<0||base>130||!Number.isSafeInteger(added)||added<0||added>30)return null;
   return {key:[base,added].join('+'),base,added};

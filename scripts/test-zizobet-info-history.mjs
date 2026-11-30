@@ -20,17 +20,17 @@ const roundedBoundaryFrame=normalizeLiveFrame({Match:{
  CornersTeam1:0,CornersTeam2:0
 },TimeLines:roundedBoundaryRows});
 assert.deepEqual(roundedBoundaryFrame.events.map(e=>[
- e.minute,e.minuteLabel,e.phase
+ e.minute,e.minuteLabel,e.providerMinuteLabel,e.phase
 ]),[
- [46,'45+1','1st half'],
- [91,'90+1','2nd half']
+ [46,'46','45+1','1st half'],
+ [91,'91','90+1','2nd half']
 ]);
 const roundedBoundaryDisplay=providerTimeline('rounded-boundary',roundedBoundaryRows);
 assert.deepEqual(roundedBoundaryDisplay.map(e=>[
- e.minute,e.addedMinute,e.minuteLabel,e.phase
+ e.minute,e.addedMinute,e.minuteLabel,e.providerMinuteLabel,e.phase
 ]),[
- [45,1,'45+1','1st half'],
- [90,1,'90+1','2nd half']
+ [46,1,'46','45+1','1st half'],
+ [91,1,'91','90+1','2nd half']
 ],'The dashboard and financial parser must share rounded stoppage-time logic');
 
 const raw=Array.from({length:12},(_,i)=>({
@@ -197,8 +197,8 @@ const lateTimeline=[
 const shownLate=providerTimeline('late-match',lateTimeline);
 assert.equal(shownLate.length,17,'All 17 corners must remain in the displayed history');
 assert.deepEqual(shownLate.slice(-2).map(e=>[e.minute,e.addedMinute,e.minuteLabel]),[
- [90,1,'90+1'],[90,4,'90+4']
-],'Display timeline retains base minute, added minute and full stoppage-time label separately');
+ [91,1,'91'],[94,4,'94']
+],'Display timeline retains absolute minute and provider notation separately');
 // A final-result corner pair can lag behind the canonical chronology.
 // The correct pair is whichever native counter pair matches all taken corners.
 // One event ledger must reconcile goals, corners and both card colours.

@@ -60,13 +60,16 @@ const lateCorners=normalizeLiveFrame({
  Match:{...game('0:0','90:00',[]).Match,MatchStatusID:40,EventStatus:40,
   MatchTimeExtended:'90:00',CornersTeam1:1,CornersTeam2:1},
  TimeLines:[
-  {id:'late-corner-alias',type:'Corner',gt:'92',clk:'92:15',team:1},
+  {id:'late-corner-alias',type:'Corner',gt:'90+2',clk:'92:15',team:1},
   {id:'late-corner-native',type:'corner_kick',gt:'95',clk:'95:44',team:2}
  ]
 });
 assert.deepEqual(lateCorners.events.map(event=>[event.type,event.minute]),
  [['corner',92],['corner',95]],
  'Zizobet corner event types and 92/95-minute incidents enter primary event facts');
+assert.deepEqual(lateCorners.events.map(event=>[event.minuteLabel,event.providerMinuteLabel]),
+ [['92','90+2'],['95','95']],
+ 'Backend history exposes absolute minutes while retaining the provider notation');
 
 assert.equal(lateCorners.coverage.cornerThrough,130,
  'A reconciled FT event list with final 1-1 corner counters covers stoppage time');
@@ -106,6 +109,20 @@ try{
  const save=createZizobetHistoryArchive({database,now:()=>new Date(clock)});
  const id=8000000000007;
  const read=sql=>pg.query(sql,[id]);
+
+ const stoppageId=id+18;
+ const stoppageData=game('0:0','94:00',[
+  {id:'late-corner-90-plus-2',type:'corner_kick',gt:'90+2',clk:'92:15',team:1}
+ ],{CornersTeam1:1});
+ stoppageData.Match={...stoppageData.Match,MatchStatusID:40,EventStatus:40};
+ await save(stoppageId,stoppageData,fixture);
+ const persistedStoppage=(await pg.query(
+  "select minute,detail from app_zizobet_match_incident where match_id=$1 and provider_event_id='late-corner-90-plus-2'",
+  [stoppageId])).rows[0];
+ assert.equal(persistedStoppage.minute,92,
+  'Independent primary history storage keeps the actual 92nd minute');
+ assert.equal(persistedStoppage.detail.minuteLabel,'92');
+ assert.equal(persistedStoppage.detail.providerMinuteLabel,'90+2');
  const initial=await save(id,game('1:0','11:00',[g1]),fixture);
  assert.equal(initial.stored,true);
  assert.equal(initial.confirmedKinds.length,0,'One upstream sample cannot confirm financial evidence');
@@ -167,8 +184,8 @@ try{
  // Other matches have no ticket at all, yet they are archived independently.
  clock+=60000;
  await save(id+1,game('0:0','12:00',[]),{...fixture,home:'Other'});
- assert.equal((await pg.query('select count(*)::int as n from app_zizobet_match_history')).rows[0].n,3,
-  'Original, duplicate-corner regression and independent fixture are archived separately');
+ assert.equal((await pg.query('select count(*)::int as n from app_zizobet_match_history')).rows[0].n,4,
+  'Original, stoppage-minute regression, duplicate-corner regression and independent fixture are archived separately');
 }finally{await pg.close();}
 
 // A fixture without a visitor or pending ticket still enters the detail poll.
@@ -330,7 +347,7 @@ try{
   assert.equal(detailReads,3,'confirmed FT does not immediately stop chronology polling');
   assert.ok(archiveCalls[2].raw.TimeLines.some(event=>event.gt==='90+3'),
    'the delayed 90+ incident is passed to the history archive');
-  assert.ok(infos.at(-1).events.some(event=>event.minuteLabel==='90+3'),
+  assert.ok(infos.at(-1).events.some(event=>event.minuteLabel==='93'),
    'the admin-facing match timeline receives the delayed 90+ event');
   now+=11*60_000;
   await feed.tick();
@@ -359,7 +376,7 @@ try{
   const archive=createObservedZizobetTimelineArchive({database:observedDb,now:()=>new Date(observedAt)});
   const matchId=8000000000094;
   const pisilli={id:'pisilli-yellow-94',matchId:String(matchId),type:'yellow_card',
-   minute:94,minuteLabel:'90+4',sequence:12,team:'home',text:'Yellow card',
+   minute:94,minuteLabel:'94',providerMinuteLabel:'90+4',sequence:12,team:'home',text:'Yellow card',
    player:'Niccolo Pisilli',counterOrdinal:2};
   const first=await archive(matchId,[pisilli]);
   assert.equal(first.stored,1,'A live 94th-minute card shown on the frontend is archived immediately');
@@ -369,13 +386,14 @@ try{
   assert.equal(saved.length,1);
   assert.equal(saved[0].kind,'card');
   assert.equal(saved[0].minute,94);
-  assert.equal(saved[0].detail.minuteLabel,'90+4');
+  assert.equal(saved[0].detail.minuteLabel,'94');
+  assert.equal(saved[0].detail.providerMinuteLabel,'90+4');
   assert.equal(saved[0].detail.playerName,'Niccolo Pisilli');
   assert.equal(saved[0].detail.cardColor,'yellow');
   const repeated=await archive(matchId,[pisilli]);
   assert.equal(repeated.reason,'UNCHANGED','Unchanged socket timelines do not cause repeated database transactions');
   const goal={id:'late-goal-95',matchId:String(matchId),type:'goal',
-   minute:95,minuteLabel:'90+5',sequence:13,team:'away',text:'Goal',player:'Away Scorer'};
+   minute:95,minuteLabel:'95',providerMinuteLabel:'90+5',sequence:13,team:'away',text:'Goal',player:'Away Scorer'};
   observedAt+=1000;
   await archive(matchId,[pisilli,goal]);
   observedAt+=1000;

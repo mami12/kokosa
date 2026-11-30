@@ -77,7 +77,8 @@ export function projectZizobetHistory(matchId,data,row={}){
   Number.isInteger(e.minute)&&e.minute>=0&&e.minute<=130&&e.id!=null&&String(e.id)
  ).map(e=>({
   id:String(e.id),kind:e.type,team:e.team,minute:e.minute,sequence:e.sequence??null,
-  minuteLabel:e.minuteLabel??null,seconds:e.seconds??null,phase:e.phase??null,
+  minuteLabel:e.minuteLabel??null,providerMinuteLabel:e.providerMinuteLabel??null,
+  seconds:e.seconds??null,phase:e.phase??null,
   playerName:e.player??null,playerId:e.playerId??null,
   cardColor:e.cardColor??null,ownGoal:e.ownGoal??null
  })):[];
@@ -210,7 +211,8 @@ export function createObservedZizobetTimelineArchive({database=pool,now=()=>new 
    const cardColor=type==='yellow_card'?'yellow':type==='red_card'?'red':
     ['yellow','red'].includes(explicitColor)?explicitColor:null;
    const detail=Object.fromEntries(Object.entries({
-    type,minuteLabel:event?.minuteLabel??null,addedMinute:optionalNumber(event?.addedMinute),
+    type,minuteLabel:event?.minuteLabel??null,providerMinuteLabel:event?.providerMinuteLabel??null,
+    addedMinute:optionalNumber(event?.addedMinute),
     seconds:optionalNumber(event?.seconds),
     phase:event?.phase??null,text:event?.text??null,
     playerName:typeof event?.player==='string'?event.player.trim()||null:
