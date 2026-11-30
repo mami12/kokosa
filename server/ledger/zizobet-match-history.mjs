@@ -3,6 +3,7 @@ import {pool} from '../db.mjs';
 import {normalizeLiveFrame} from './live-observation-store.mjs';
 import {persistVerifiedEventFacts,invalidateContradictedEventCoverage} from './match-event-facts.mjs';
 import {providerResultPair} from '../match-statistics.mjs';
+import {pairMatchesTimeline} from '../zizobet/event-reconciliation.mjs';
 
 /** Independent sporting archive. It never contains prices and never pays bets. */
 export const ZIZOBET_MATCH_HISTORY_SQL = [
@@ -46,8 +47,12 @@ export function projectZizobetHistory(matchId,data,row={}){
  const cornerHT=providerResultPair(game,'RESULT_CORNERHT');
  const cornerFT=providerResultPair(game,'RESULT_CORNERFT');
  const liveCorners=pair(game,'Corners');
- const finalCorners=finished?(cornerFT??liveCorners):liveCorners;
- const cornerPeriods=cornerHT&&cornerFT&&
+ const finalCorners=finished?(frame.teams.corner??cornerFT??liveCorners):liveCorners;
+ const finalPairMatches=!!finalCorners&&!!cornerFT&&
+  Number(finalCorners.home)===Number(cornerFT.home)&&
+  Number(finalCorners.away)===Number(cornerFT.away)&&
+  (!frame.eventListAvailable||frame.coverage.cornerThrough!=null);
+ const cornerPeriods=cornerHT&&cornerFT&&finalPairMatches&&
   cornerFT.home>=cornerHT.home&&cornerFT.away>=cornerHT.away
   ?{firstHalf:cornerHT,secondHalf:{home:cornerFT.home-cornerHT.home,
      away:cornerFT.away-cornerHT.away},fullTime:cornerFT}:null;
@@ -136,6 +141,14 @@ export function createZizobetHistoryArchive({database=pool,now=()=>new Date()}={
    let confirmedKinds=[];
    const frame=normalizeLiveFrame(data);
    await invalidateContradictedEventCoverage(id,frame,client.query.bind(client),observed);
+   await client.query(
+    "insert into app_match_event_source_state(match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds,observed_at) "+
+    "values($1,'zizobet',$2,$3,$4,$5::text[],$6::timestamptz) "+
+    "on conflict(match_id,provider) do update set timeline_available=excluded.timeline_available, "+
+    "timeline_complete=excluded.timeline_complete,timeline_truncated=excluded.timeline_truncated, "+
+    "reconciled_kinds=excluded.reconciled_kinds,observed_at=excluded.observed_at "+
+    "where excluded.observed_at>=app_match_event_source_state.observed_at",
+    [id,frame.eventListAvailable===true,frame.ended===true,frame.rawTimelineTruncated===true,verifiedKinds,observed]);
    if(verifiedKinds.length){
     await persistVerifiedEventFacts(id,frame,client.query.bind(client),observed);
     const {rows}=await client.query(
