@@ -4,7 +4,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {LEDGER_SQL} from '../server/ledger/schema.mjs';
 import {projectZizobetHistory,createZizobetHistoryArchive,createObservedZizobetTimelineArchive} from '../server/ledger/zizobet-match-history.mjs';
 import {normalizeLiveFrame} from '../server/ledger/live-observation-store.mjs';
-import {startZizoFeed,timelineCounterMismatches} from '../server/zizobet-feed.mjs';
+import {startZizoFeed,timelineCounterMismatches,headerTimelineMismatches} from '../server/zizobet-feed.mjs';
 import {providerTimeline,mergeProviderTimeline} from '../server/live-event-timeline.mjs';
 
 const game=(score,clock,events,extra={})=>({
@@ -52,6 +52,17 @@ assert.deepEqual(timelineCounterMismatches({
 assert.deepEqual(timelineCounterMismatches({
  Match:{Score:'0:0',MatchTimeExtended:'32:00',CornersTeam1:0,CornersTeam2:0}
 }),[],'No empty timeline retries endlessly when all provider counters are zero');
+assert.deepEqual(headerTimelineMismatches(
+ {score:'[1,0]','stats:home:corners':'10','stats:away:corners':'1',
+  'stats:home:yellow':'3','stats:away:yellow':'4'},
+ {score:'[1,0]','stats:home:corners':'9','stats:away:corners':'1',
+  'stats:home:yellow':'4','stats:away:yellow':'4'}
+),['corner','card'],
+ 'A detail snapshot behind the current header must hold only the mismatched event categories');
+assert.deepEqual(headerTimelineMismatches(
+ {score:'[1,0]','stats:home:corners':'10','stats:away:corners':'1'},
+ {score:'[1,0]','stats:home:corners':'10','stats:away:corners':'1'}
+),[],'A detail snapshot matching the latest header is eligible for reconciliation');
 assert.equal(projected.events[0].playerName,'First Scorer',
  'The financial/parser path must recognize the same actor fields as the live UI');
 assert.equal(projected.events[0].minute,10);
@@ -258,6 +269,7 @@ try{
   if(url.includes('getheader/teams'))return teams;
   if(url.includes('getlivemarkets'))return {StatusNames:[{it:'1_10',nm:'1st half'}],PositionNames:[],MarketNames:[]};
   if(url.includes('getprematchmarketsbysport'))return [Object.fromEntries(Array.from({length:11},(_,i)=>[i+1,{ID:i+1,Name:'Result'}]))];
+  if(url.includes('headernew/en'))return {Games:[liveHeader()],Teams:teams,Regions:regions,Championats:champs};
   if(url.includes('headerformobilenew'))return {Games:[liveHeader()],Teams:teams,Regions:regions,Championats:champs};
   if(url.includes('sport/getheader/en'))return {EN:{Sports:{1:{Regions:{}}}}};
   if(url.includes('live/gamenew/31')){
