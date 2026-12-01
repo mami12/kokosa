@@ -12,7 +12,7 @@ import {getMatches} from '../matches.mjs';
 import {marketIsEnabled,isAllowedTotalLine} from '../market-catalog.mjs';
 import {refreshMarketCatalog} from './market-catalog-store.mjs';
 import {auditQuotedMarket} from './market-coverage.mjs';
-import {gradeLine,gradeHeldNativeCombo,hasRequiredSettlementEvidence} from './settler.mjs';
+import {gradeLine,gradeHeldNativeCombo,hasRequiredSettlementEvidence,hydrateHeldZizobetScoreGrid} from './settler.mjs';
 import {query} from '../db.mjs';
 
 const MAX_MATCHES=80;
@@ -182,6 +182,11 @@ async function loadPendingAudit(execute,pendingLimit){
    where l.status='PENDING' and t.status='PENDING'
     and not exists(select 1 from app_settlement_override o where o.line_id=l.id)
    order by l.match_id,l.id limit $1`,[pendingLimit]);
+ // Run the same read-only legacy Correct Score grid recovery used by the
+ // settlement worker before classifying pending rows. This query only reads
+ // archived provider definitions and mutates the in-memory audit rows.
+ for(const row of rows)row.accepted_contract=parseJson(row.accepted_contract)??row.accepted_contract;
+ await hydrateHeldZizobetScoreGrid(rows,execute);
  const grouped=new Map(),diagnostics=rows.map(diagnosePendingSettlementLine);
  for(const row of diagnostics){
   const key=[row.marketName,row.outcomeName,row.line,row.period,row.reason,row.hold??''].join('|');
