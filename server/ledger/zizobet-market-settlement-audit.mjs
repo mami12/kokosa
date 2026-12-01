@@ -13,6 +13,7 @@ import {marketIsEnabled,isAllowedTotalLine} from '../market-catalog.mjs';
 import {refreshMarketCatalog} from './market-catalog-store.mjs';
 import {auditQuotedMarket} from './market-coverage.mjs';
 import {gradeLine,gradeHeldNativeCombo,hasRequiredSettlementEvidence,hydrateHeldZizobetScoreGrid} from './settler.mjs';
+import {recoverLegacyZizobetEventContract} from './legacy-zizobet-corner-contract.mjs';
 import {query} from '../db.mjs';
 
 const MAX_MATCHES=80;
@@ -131,6 +132,17 @@ export function diagnosePendingSettlementLine(row){
  const line={...row,period:Number.isInteger(periodValue)?periodValue:0,
   accepted_contract:accepted??row?.accepted_contract??null,
   live_contract:liveContract??row?.live_contract??null};
+ // Mirror settlement's read-only legacy event-contract recovery so the admin
+ // audit identifies interval/race tickets as timeline-dependent, not as a
+ // generic missing final-rule problem. No ticket or balance is modified.
+ if(!line.live_contract){
+  const recovered=recoverLegacyZizobetEventContract(line);
+  if(recovered){
+   line.live_contract=recovered;
+   if(line.accepted_contract&&typeof line.accepted_contract==='object')
+    line.accepted_contract={...line.accepted_contract,settlementHold:null};
+  }
+ }
  const result=row?.result??(row?.result_source?{
   source:row.result_source,home_team:row.result_home_team,away_team:row.result_away_team,
   home_score:row.result_home_score,away_score:row.result_away_score,
