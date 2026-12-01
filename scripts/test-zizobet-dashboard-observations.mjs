@@ -436,6 +436,26 @@ const ambiguousActors=await enrichDashboardActors(8811,'bsd',[
  {kind:'goal',team:'home',minute:60,playerName:'Unknown Order B'}
 ],{execute:async()=>{throw new Error('ambiguous actor order must not write');}});
 assert.equal(ambiguousActors.updated,0);
-console.log('PASS Dashboard actor enrichment: complete team/kind ordinals only, source provenance, ambiguous order rejected');
+
+// Existing primary names keep their ordinal in the complete event group. Only
+// the missing second actor is written, never shifted into the first goal slot.
+const partialWrites=[];
+const partialActors=await enrichDashboardActors(8812,'bsd',[
+ {dashboard_observation_id:121,kind:'goal',team:'home',counter_ordinal:1,
+  player_name:'Primary Timeline Scorer',active:true},
+ {dashboard_observation_id:122,kind:'goal',team:'home',counter_ordinal:2,
+  player_name:null,active:true}
+],[
+ {kind:'goal',team:'home',minute:12,seconds:14,playerName:'Primary Timeline Scorer'},
+ {kind:'goal',team:'home',minute:66,seconds:9,playerName:'Missing Secondary Scorer'}
+],{execute:async(sql,args)=>{
+ partialWrites.push({sql,args});
+ return {rowCount:args[1]===122?1:0,rows:[]};
+}});
+assert.equal(partialActors.updated,1);
+assert.equal(partialWrites.length,1);
+assert.equal(partialWrites[0].args[1],122);
+assert.equal(partialWrites[0].args[6],'Missing Secondary Scorer');
+console.log('PASS Dashboard actor enrichment: complete team/kind ordinals only, source provenance, ambiguous order rejected, primary actors preserved');
 
 console.log('PASS Zizobet Dashboard kickoff snapshots, safe deltas, Timeline reconciliation, VAR audit and FT confirmation');
