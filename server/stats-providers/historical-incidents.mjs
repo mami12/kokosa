@@ -129,19 +129,88 @@ export function apiFootballTimedIncidents(rawEvents,fixture){
   return make(e,index,type,side,minute,injury,type==='card'?colorOf(e.detail):null,e.detail);
  });
 }
-export function bsdTimedIncidents(rawIncidents){
- if(!Array.isArray(rawIncidents))return {cornerEvents:[],cardEvents:[],cornerTimelineAvailable:false,cardTimelineAvailable:false};
- return map(rawIncidents,(e,index)=>{
-  const label=String(e?.type??'').toLowerCase();
-  const type=['corner','corner_kick'].includes(label)?'corner':
-   ['card','yellow_card','red_card','booking'].includes(label)?'card':null;
-  if(!type)return null;
-  const team=e.is_home===true?'home':e.is_home===false?'away':null;
-  const minute=minuteOf(e.minute),injury=Number(e.added_time??0);
-  const color=label==='yellow_card'?'yellow':label==='red_card'?'red':
-   colorOf(e.card_type??e.card_color??e.color);
-  return make(e,index,type,team,minute,injury,color,e.card_type??e.card_color??'');
- });
+export function bsdTimedIncidents(rawIncidents,commentaryPayload=null){
+ const incidents=Array.isArray(rawIncidents)?rawIncidents:[];
+ const commentary=Array.isArray(commentaryPayload?.commentary)?commentaryPayload.commentary:[];
+ const sideOf=e=>e?.team==='home'||e?.team==='away'?e.team:
+  e?.is_home===true?'home':e?.is_home===false?'away':null;
+ const phaseOf=period=>{
+  const value=Number(period);
+  return value===1?'H1':value===2?'H2':Number.isSafeInteger(value)&&value>=3?'ET':null;
+ };
+ const exactSeconds=(event,minute,added)=>{
+  const second=Number(event?.second);
+  return event?.second!=null&&Number.isSafeInteger(second)&&second>=0&&second<=59
+   ?(minute+added)*60+second:null;
+ };
+ const commentaryRows=[];
+ for(let index=0;index<commentary.length;index++){
+  const event=commentary[index]??{},label=String(event.type??'').trim().toLowerCase();
+  const type=label==='corner'?'corner':
+   ['yellow_card','second_yellow_card','red_card'].includes(label)?'card':null;
+  if(!type||event.disabled===true||event.cancelled===true||event.canceled===true)continue;
+  const team=sideOf(event),minute=minuteOf(event.minute);
+  const injury=Number(event.added_time??0);
+  if(!team||!Number.isSafeInteger(minute)||minute<0||minute>130||
+     !Number.isSafeInteger(injury)||injury<0||injury>30)continue;
+  const color=label==='yellow_card'?'yellow':
+   label==='red_card'?'red':
+   label==='second_yellow_card'?null:
+   colorOf(event.card_type??event.card_color??event.color);
+  const row=make({...event,phase:phaseOf(event.period)??event.period},index,type,team,minute,
+   injury,color,event.text??label);
+  row.seconds=exactSeconds(event,minute,injury);
+  row.providerEventId=row.id;
+  commentaryRows.push(row);
+ }
+ const rescindedIds=new Set(incidents.filter(event=>event?.rescinded===true)
+  .map(event=>event?.id??event?.event_id).filter(value=>value!=null).map(String));
+ const incidentCards=[];
+ for(let index=0;index<incidents.length;index++){
+  const event=incidents[index]??{},label=String(event.type??'').trim().toLowerCase();
+  if(label!=='card'||event.rescinded===true||event.disabled===true||event.cancelled===true)continue;
+  const team=sideOf(event),minute=minuteOf(event.minute);
+  const injury=Number(event.added_time??addedOf(event.minute)??0);
+  if(!team||!Number.isSafeInteger(minute)||minute<0||minute>130||
+     !Number.isSafeInteger(injury)||injury<0||injury>30)continue;
+  const cardDetail=event.card_type??event.card_color??event.color??event.detail??event.card??'';
+  const color=colorOf(cardDetail);
+  const row=make({...event,phase:phaseOf(event.period)??event.period},index,'card',team,minute,
+   injury,color,cardDetail);
+  const periodSecond=Number(event.period_second);
+  row.seconds=Number.isSafeInteger(periodSecond)&&periodSecond>=0?periodSecond:null;
+  row.providerEventId=row.id;
+  incidentCards.push(row);
+ }
+ // Commentary carries an explicit yellow/red type, while /incidents/ carries
+ // rescission state and sub-minute ordering. Merge matching IDs/unique actors;
+ // never count the same booking twice because the two endpoints label it differently.
+ const cardEvents=[];
+ for(const candidate of [...commentaryRows.filter(row=>row.type==='card'),...incidentCards]){
+  const sameId=cardEvents.findIndex(row=>String(row.id)===String(candidate.id));
+  const sameIncident=cardEvents.findIndex(row=>row.team===candidate.team&&
+   row.minute===candidate.minute&&row.playerId!=null&&
+   String(row.playerId)===String(candidate.playerId));
+  const match=sameId>=0?sameId:sameIncident;
+  if(match<0){cardEvents.push(candidate);continue;}
+  const prior=cardEvents[match];
+  const preferred=candidate.cardColor?candidate:prior;
+  cardEvents[match]={...prior,...candidate,
+   cardColor:preferred.cardColor??null,
+   seconds:prior.seconds??candidate.seconds??null,
+   playerId:prior.playerId??candidate.playerId??null,
+   playerName:prior.playerName??candidate.playerName??null};
+ }
+ const cornerEvents=commentaryRows.filter(row=>row.type==='corner');
+ return {
+  cornerEvents,cardEvents,
+  // The documentation explicitly says corners need play-by-play coverage.
+  // A partial commentary array must never certify a complete corner timeline.
+  cornerTimelineAvailable:commentaryPayload?.has_play_by_play===true&&Array.isArray(commentaryPayload?.commentary),
+  // /incidents/ is the dedicated complete card/goal incident stream; commentary
+  // still supplies card rows on matches without corner play-by-play coverage.
+  cardTimelineAvailable:Array.isArray(rawIncidents)||Array.isArray(commentaryPayload?.commentary)
+ };
 }
 export function sportApiTimedIncidents(rawEvents){
  if(!Array.isArray(rawEvents))return {cornerEvents:[],cardEvents:[],cornerTimelineAvailable:false,cardTimelineAvailable:false};
