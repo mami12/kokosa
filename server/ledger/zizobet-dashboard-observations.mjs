@@ -366,7 +366,7 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
     r.statistics,r.source
    from app_zizobet_dashboard_observation o
    join app_match_result r on r.match_id=o.match_id and r.source='ZIZOBET'
-   where o.status='provisional'
+   where o.status in ('provisional','manual-review')
    order by o.match_id,o.id`);
   await client.query('begin');
   for(const row of rows){
