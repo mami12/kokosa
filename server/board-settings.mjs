@@ -13,7 +13,7 @@ export function subscribeBoardSettings(fn){listeners.add(fn);return()=>listeners
 export function competitionPriority(row){
  const country=String(row.category_slug??row.tournament?.category?.slug??'');
  const name=row.tournament_name??row.tournament?.name??'';
- const decision=competitionDecision({name,categorySlug:country},{slug:country});
+ const decision=competitionDecision({...row,name,categorySlug:country,tournament:row.tournament??{}},{...(row.category??{}),slug:country});
  return decision.allowed
   ? {priority:decision.rank??100,rank:decision.rank,protected:decision.rank!=null,allowed:true}
   : {priority:100,rank:null,protected:false,allowed:false};
