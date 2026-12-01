@@ -640,10 +640,15 @@ const listTickets = (scoped) =>
           const id=String(row.match_id);
           if(!dashboardByMatch.has(id))dashboardByMatch.set(id,[]);
           dashboardByMatch.get(id).push({
-            id:Number(row.id),kind:String(row.kind),team:String(row.team),
+            id:Number(row.id),observationType:String(row.observation_type??'event'),
+            kind:String(row.kind),team:String(row.team),
             cardColor:row.card_color??null,observedAt:row.observed_at,
             observedClockMinute:row.observed_clock_minute==null?null:Number(row.observed_clock_minute),
             observedClockSecond:row.observed_clock_second==null?null:Number(row.observed_clock_second),
+            beforeCount:Number(row.before_count),afterCount:Number(row.after_count),
+            phase:row.phase??null,displayMinute:row.display_minute==null?null:Number(row.display_minute),
+            minuteSource:row.minute_source??'zizobet_dashboard',
+            retractedAt:row.retracted_at??null,retractionReason:row.retraction_reason??null,
             counterOrdinal:Number(row.counter_ordinal),
             eventMinute:row.event_minute==null?null:Number(row.event_minute),
             eventSeconds:row.event_seconds==null?null:Number(row.event_seconds),
