@@ -5,7 +5,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {pool} from '../server/db.mjs';
 import {SCHEMA_SQL} from '../server/schema.mjs';
 import {LEDGER_SQL} from '../server/ledger/schema.mjs';
-import {settleMatch} from '../server/ledger/settler.mjs';
+import {settleMatch,gradeLine} from '../server/ledger/settler.mjs';
 import {frozenLiveContract} from '../server/ledger/live-contract-context.mjs';
 import {nativeZizobetContractRow} from '../server/ledger/native-zizobet-contract.mjs';
 import {SUPPORTED_FACT_KINDS} from '../server/ledger/match-event-facts.mjs';
@@ -48,6 +48,18 @@ function offer(market,outcome,{line='',period=0,params={},hold=null}={}){
  };
  quotes.push(entry);
  return entry;
+}
+
+// Regression: native Zizobet Correct Score Rest of Match tickets can
+// carry a legacy NATIVE_FINAL_RULE_UNMAPPED hold. The frozen (from 0:0)
+// score and verified final 0:6 must settle as WON, not remain PENDING.
+{
+ const quote=offer('Correct Score Rest of Match (from 0:0)','0:6',{hold:'NATIVE_FINAL_RULE_UNMAPPED'});
+ const line={market_name:quote.market,outcome_name:quote.outcome,outcome_key:quote.outcome,
+  line:quote.line,market_key:quote.marketKey,period:quote.period,
+  accepted_contract:quote.accepted,live_contract:quote.liveContract};
+ const status=gradeLine(line,{home_score:0,away_score:6,source:'ADMIN'});
+ assert.equal(status,'WON','Correct Score Rest of Match from 0:0 settles 0:6 as WON after FT');
 }
 
 const cases=[
