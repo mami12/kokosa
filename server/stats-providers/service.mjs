@@ -790,7 +790,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    try{
     const fixture=await discover(provider,row);
     if(!fixture||!(await finalFixture(provider,fixture)))continue;
-    const evidence=await collect(provider,fixture,0,{includeCommentary:requestedKinds.includes('corner')});
+    const evidence=await collect(provider,fixture,0,{includeCommentary:requestedKinds.some(kind=>kind==='corner'||kind==='card')});
     const validScore=value=>value!=null&&value!==''&&Number.isSafeInteger(Number(value))&&Number(value)>=0&&Number(value)<=99;
     if(evidence.final!==true||evidence.complete!==true||
        !validScore(evidence.homeScore)||!validScore(evidence.awayScore))continue;
