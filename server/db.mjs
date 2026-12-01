@@ -110,7 +110,7 @@ export async function getMatches({ service = null, league = null, tournamentId =
     `select matches.*, (select min(case when matches.service='LIVE' then all_matches.live_first_seen_at else all_matches.prematch_first_seen_at end)
       from matches all_matches where all_matches.sport_id is not distinct from matches.sport_id
         and all_matches.tournament_id is not distinct from matches.tournament_id) as competition_first_seen_at from matches
-      where active and competition_rank is not null
+      where active and ($9::boolean or competition_rank is not null)
         and ($1::text is null or service = upper($1))
         and ($2::text is null or category_slug = $2)
         and ($3::text is null or home ilike '%' || $3 || '%' or away ilike '%' || $3 || '%'
@@ -124,7 +124,7 @@ export async function getMatches({ service = null, league = null, tournamentId =
         case when service='LIVE' then coalesce(live_first_seen_at,first_seen_at) else coalesce(prematch_first_seen_at,first_seen_at) end asc, match_id asc
       limit $4 offset $5`,
     [service, league, q, catalog?null:Math.min(limit, 2000), offset, includeEnded === true,
-      tournamentId == null ? null : String(tournamentId), sportId == null ? null : String(sportId)],
+      tournamentId == null ? null : String(tournamentId), sportId == null ? null : String(sportId), catalog === true],
   );
   return res.rows;
 }
