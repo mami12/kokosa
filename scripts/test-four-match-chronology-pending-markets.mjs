@@ -74,6 +74,9 @@ try{
  const oneMinute=makeQuote(goalMatch,9250,
   '1 minute - total from {from} to {to} (0.5)',{p1:16,p2:16,h:0.5},
   '0.5','Over','NATIVE_PERIOD_GOAL_UNMAPPED');
+ oneMinute.accepted_contract.acceptedLiveSnapshot={isLive:true,
+  clockMilliseconds:15*60000,capturedAt:observed.toISOString(),
+  counters:{goal:{home:0,away:0}}};
  const goalResult={home_score:1,away_score:1,source:'ZIZOBET'};
  const goal=await grade(oneMinute,goalResult);
  assert.deepEqual(
@@ -129,6 +132,9 @@ try{
  const intervalQuote=makeQuote(intervalMatch,9015,
   '10 minutes - Total corners from first value - second value:00 min',
   {p1:21,p2:30,h:0.5},'0.5','Over','NATIVE_INTERVAL_BASELINE_UNVERIFIED');
+ intervalQuote.accepted_contract.acceptedLiveSnapshot={isLive:true,
+  clockMilliseconds:15*60000,capturedAt:observed.toISOString(),
+  counters:{corner:{home:1,away:0}}};
  const interval=await grade(intervalQuote,{home_score:0,away_score:0,corners_home:2,corners_away:1,source:'ZIZOBET'});
  assert.deepEqual({kind:interval.contract.kind,event:interval.contract.event,
   from:interval.contract.from,to:interval.contract.to},
@@ -150,6 +156,9 @@ try{
  const cardIntervalQuote=makeQuote(cardMatch,9020,
   'Total 0.5 bookings in 10 minutes interval 21-30',{},'0.5','Over',
   'NATIVE_STATISTIC_UNMAPPED');
+ cardIntervalQuote.accepted_contract.acceptedLiveSnapshot={isLive:true,
+  clockMilliseconds:15*60000,capturedAt:observed.toISOString(),
+  counters:{card:{home:0,away:0}}};
  const cardInterval=await grade(cardIntervalQuote,cardResult);
  assert.deepEqual({kind:cardInterval.contract.kind,event:cardInterval.contract.event,
   from:cardInterval.contract.from,to:cardInterval.contract.to},
