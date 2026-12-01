@@ -517,7 +517,6 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
               );
             })}
           </div>
-        </div>
         ) : (
           <p className="text-[11px] text-text-secondary">
             Nuk ka vëzhgime të ruajtura nga Dashboard-i për këtë ndeshje.
