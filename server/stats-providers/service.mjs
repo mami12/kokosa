@@ -178,7 +178,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     try{commentary=await get(`/events/${m.id}/commentary/`);}
     catch{commentary={has_play_by_play:false,commentary:null};}
    }
-   return {...normalizeBsd(f,inc,stats,lineups,availability),...bsdTimedIncidents(inc.incidents,commentary),
+   return {...normalizeBsd(f,inc,stats,lineups,availability),...bsdTimedIncidents(inc.incidents,commentary,availability),
      otherIncidents:rawProviderIncidents(provider,inc.incidents),sourcePayload:{incidents:inc,commentary,statistics:stats}};
   }
   if(provider==='goalapi'){
