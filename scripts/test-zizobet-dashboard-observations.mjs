@@ -111,10 +111,15 @@ function fakeDatabase(){
     return {rowCount:row?1:0,rows:[]};
    }
    if(sql.startsWith('insert into app_match_event_coverage')){
-    const [matchId,kind,through,home,away,complete,observedAt,confirmedAt,cardColorsVerified,signature,confirmationSafe]=args;
+    const [matchId,kind,through,home,away,complete,observedAt,confirmedAt,cardColorsVerified,signature,confirmationSafe,
+     dashboardHome,dashboardAway,yellowHome,yellowAway,redHome,redAway,countComplete,countConfirmedAt]=args;
     const row={match_id:Number(matchId),provider:'zizobet-dashboard',kind,through_minute:through,
      count_home:home,count_away:away,complete,observed_at:observedAt,confirmed_at:confirmationSafe?observedAt:null,
-     card_colors_verified:cardColorsVerified,sample_signature:signature};
+     card_colors_verified:cardColorsVerified,sample_signature:signature,
+     dashboard_count_home:dashboardHome,dashboard_count_away:dashboardAway,
+     dashboard_yellow_home:yellowHome,dashboard_yellow_away:yellowAway,
+     dashboard_red_home:redHome,dashboard_red_away:redAway,
+     dashboard_count_complete:countComplete,dashboard_count_confirmed_at:countConfirmedAt};
     const old=coverage.find(item=>item.match_id===Number(matchId)&&item.kind===kind);
     if(old)Object.assign(old,row);else coverage.push(row);
     return {rowCount:1,rows:[]};
@@ -212,6 +217,10 @@ function fakeDatabase(){
     return {rowCount:1,rows:[]};
    }
    if(sql.startsWith('insert into app_live_event_cursor'))return {rowCount:1,rows:[]};
+   if(sql.includes("from app_match_result where match_id=$1 and source='ZIZOBET'")){
+    const row=finals.get(Number(args[0]))??null;
+    return {rowCount:row?1:0,rows:row?[row]:[]};
+   }
    if(sql.includes('from app_zizobet_dashboard_observation o')&&sql.includes('join app_match_result r')){
     const rows=observations.filter(row=>['provisional','confirmed-by-stable-dashboard','manual-review'].includes(row.status)).flatMap(row=>{
      const result=finals.get(row.match_id);
@@ -384,6 +393,29 @@ db.finals.set(8805,{
 });
 await reconcileZizobetDashboardFinalObservations({database:db});
 assert.equal(db.observations.find(row=>row.match_id===8805&&row.kind==='goal').status,'conflict');
+
+// Final Zizobet counters can prove aggregate totals without inventing
+// individual event minutes when Dashboard polls skipped multiple changes.
+await snapshot(8812,90,0,{home:2,away:1},{
+ corner:{home:2,away:1},yellow:{home:1,away:0},red:{home:0,away:1}
+},true);
+db.finals.set(8812,{
+ home_score:2,away_score:1,corners_home:2,corners_away:1,
+ cards_home:3,cards_away:1,source:'ZIZOBET',
+ statistics:{yellow:{home:1,away:0},red:{home:0,away:1},fouls:{home:0,away:0}}
+});
+await reconcileZizobetDashboardFinalObservations({database:db});
+const verifiedCornerCounts=db.coverage.find(row=>row.match_id===8812&&row.kind==='corner');
+assert.equal(verifiedCornerCounts?.dashboard_count_complete,true);
+assert.deepEqual([verifiedCornerCounts.dashboard_count_home,verifiedCornerCounts.dashboard_count_away],[2,1]);
+const verifiedCardCounts=db.coverage.find(row=>row.match_id===8812&&row.kind==='card');
+assert.equal(verifiedCardCounts?.dashboard_count_complete,true);
+assert.deepEqual([
+ verifiedCardCounts.dashboard_yellow_home,verifiedCardCounts.dashboard_yellow_away,
+ verifiedCardCounts.dashboard_red_home,verifiedCardCounts.dashboard_red_away
+],[1,0,0,1]);
+assert.equal(db.facts.filter(row=>row.match_id===8812&&row.kind==='corner'&&row.active).length,0,
+ 'A final aggregate counter proof must not fabricate per-event fact rows');
 
 // 11. A match with no active ticket still has every Dashboard snapshot in durable storage.
 await snapshot(8806,0,0,{home:0,away:0},{corner:{home:0,away:0}});
