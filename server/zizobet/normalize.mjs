@@ -332,11 +332,19 @@ export function oddsOf(row,quotes,meta,live,open=true,diagnostics){
   // Keep the complete raw quote so the provider's original fields survive
   // storage, ticket freezing, and later contract-rule work.
   const nativeQuote=Object.fromEntries(Object.entries(q).filter(([,v])=>v!==undefined));
+  // Freeze Zizobet's complete Correct Score definition, not just outcomes with
+  // visible prices on this particular fixture. "Other" is the complement of
+  // this provider grid, which can vary across matches and quote snapshots.
+  const correctScoreDefinition=/^(?:(?:1st|first|2nd|second) half\\s*[-:.]\\s*)?correct score$/i.test(name);
+  const nativeMarketOutcomes=correctScoreDefinition&&Array.isArray(def.pos)
+   ?[...new Set(def.pos.map(p=>text(p?.nm??p?.name).match(/^(\\d{1,2})\\s*[:\\-]\\s*(\\d{1,2})$/))
+     .filter(Boolean).map(m=>Number(m[1])+':'+Number(m[2])))]
+   :null;
   rows.push({matchId:row.match_id,marketKey:key,marketName:name,line,outcomeKey:'z'+String(nativeOutcomeId),
    outcomeName:label,price:Number.isFinite(price)&&price>1?price:null,suspended,
    providerId:'ZIZOBET',nativeMarketId:String(id),nativeOutcomeId:String(nativeOutcomeId),
    nativeMarketName:String(rawName),nativeOutcomeName:String(position),
-   nativeParameters:params,nativeQuote,isBase:fullResult||fullTotal,
+   nativeParameters:params,nativeQuote,nativeMarketOutcomes,isBase:fullResult||fullTotal,
    column:fullResult?'result':fullTotal?'total':'other',order:Number(def.N??def.n??0),
    period:/\b(?:1st|first) half\b/i.test(name)?1:/\b(?:2nd|second) half\b/i.test(name)?2:0});
   // Canonical result/total keys are needed by existing builder and settlement rules.
