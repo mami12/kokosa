@@ -185,8 +185,10 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
     and status in ('provisional','reversed','conflict','manual-review')`,[matchId,kind])).rows[0];
   const expectedHome=Number(pair.home),expectedAway=Number(pair.away);
   const countsMatch=eventCounts.home===expectedHome&&eventCounts.away===expectedAway;
-  const complete=finished===true&&countsMatch&&Number(aggregateRows?.n??0)===0&&
-   Number(unresolvedRows?.n??0)===0;
+  const noAggregate=Number(aggregateRows?.n??0)===0;
+  const noUnresolved=Number(unresolvedRows?.n??0)===0;
+  const confirmationSafe=countsMatch&&noAggregate&&noUnresolved;
+  const complete=finished===true&&confirmationSafe;
   const colorVerified=kind!=='card'||!!(counters?.yellow&&counters?.red&&
    Number(counts.yellow_home??0)===Number(counters.yellow.home)&&
    Number(counts.yellow_away??0)===Number(counters.yellow.away)&&
