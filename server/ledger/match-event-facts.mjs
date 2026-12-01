@@ -1120,8 +1120,6 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
  }
  if(c.kind==='nth-time'){
   if(!Number.isInteger(c.target)||c.target<1)return null;
-  const isPrematch = (line?.accepted_contract?.acceptedLiveSnapshot == null && c.entryBaseline == null && line?.accepted_contract != null);
-  if(isPrematch && !normalFull) return null;
   if(data.nth_team!=null){
    if(Number(data.nth_same_time)>1)return null;
    // A fixed "Who scores goal N in minutes A-B" three-way quote uses
@@ -1137,6 +1135,12 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
    if(c.choice!=='range')return null;
    return decision(inside);
   }
+  // A confirmed Nth goal is positive evidence even for a prematch ticket:
+  // once that goal is observed outside the quoted band, the selected team
+  // has already lost. Only a missing Nth goal needs full-time proof for a
+  // prematch ticket because the fixture may not have started at acceptance.
+  const isPrematch = (line?.accepted_contract?.acceptedLiveSnapshot == null && c.entryBaseline == null && line?.accepted_contract != null);
+  if(isPrematch && !normalFull) return null;
   // No positive evidence yet — wait for coverage window to elapse before
   // declaring LOST (goal N did not happen within range).
   const scopeClosed=normalFull||(Number.isInteger(c.to)&&through>c.to);
