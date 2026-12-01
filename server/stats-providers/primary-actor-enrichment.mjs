@@ -71,8 +71,7 @@ export async function enrichDashboardActors(matchId,source,dashboardFacts,events
   if(!['goal','card'].includes(fact?.kind)||!['home','away'].includes(fact.team)||
      !Number.isSafeInteger(Number(fact.counter_ordinal??fact.counterOrdinal))||
      Number(fact.counter_ordinal??fact.counterOrdinal)<1||
-     fact.active===false||fact.player_name||fact.supplemental_verified===true||
-     actorName(fact.supplemental_player_name))continue;
+     fact.active===false)continue;
   if(fact.kind==='card'&&!['yellow','red'].includes(fact.card_color))continue;
   const key=dashboardGroup(fact);
   if(!factsByGroup.has(key))factsByGroup.set(key,[]);
@@ -82,6 +81,7 @@ export async function enrichDashboardActors(matchId,source,dashboardFacts,events
   const kind=event?.kind??event?.type;
   if(!['goal','card'].includes(kind)||!['home','away'].includes(event.team))continue;
   if(kind==='card'&&!['yellow','red'].includes(event.cardColor??event.card_color))continue;
+  if(kind==='goal'&&(event.ownGoal===true||event.own===true))continue;
   const minute=Number(event.minute);
   if(!Number.isSafeInteger(minute)||minute<0||minute>130)continue;
   const seconds=event.seconds==null?null:Number(event.seconds);
@@ -122,7 +122,8 @@ export async function enrichDashboardActors(matchId,source,dashboardFacts,events
     where match_id=$1 and provider='zizobet-dashboard'
      and dashboard_observation_id=$2 and kind=$3 and team=$4
      and card_color is not distinct from $5 and counter_ordinal=$6
-     and active=true and coalesce(supplemental_verified,false)=false
+     and active=true and player_name is null
+     and coalesce(supplemental_verified,false)=false
      and supplemental_player_name is null`,
    [id,Number(fact.dashboard_observation_id),fact.kind,fact.team,
     fact.card_color??null,index+1,candidate.actor,String(source).toLowerCase()]);
