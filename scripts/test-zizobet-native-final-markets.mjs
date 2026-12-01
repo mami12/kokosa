@@ -1,6 +1,6 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
-import {gradeLine,hasRequiredSettlementEvidence,gradeHeldNativeCombo} from '../server/ledger/settler.mjs';
+import {gradeLine,hasRequiredSettlementEvidence,gradeHeldNativeCombo,hydrateHeldZizobetScoreGrid} from '../server/ledger/settler.mjs';
 import {liveContract} from '../server/ledger/live-contract-rules.mjs';
 import {nativeZizobetContractRow} from '../server/ledger/native-zizobet-contract.mjs';
 import {gradeWinningMethod} from '../server/ledger/winning-method.mjs';
@@ -92,6 +92,33 @@ assert.equal(hasRequiredSettlementEvidence(heldNativeCards,result),true,
  'verified Zizobet card counters are enough for a supported aggregate total');
 assert.equal(gradeHeldNativeCombo(heldNativeCards,result),'WON',
  'NATIVE_STATISTIC_UNMAPPED must be allowed into the existing statistic recovery path');
+
+// Legacy Correct Score Other tickets can recover their missing grid from
+// the exact archived Zizobet football definition. Conflicting definitions
+// are deliberately not guessed.
+const legacyOtherScore=held('Correct Score','Other home win','',{
+ settlementHold:'NATIVE_SCORE_GRID_UNAVAILABLE',
+ nativeMarketId:'472',nativeMarketName:'Correct score'
+});
+const definitionRows=[{
+ native_market_id:'472',native_market_name:'Correct score',scope:'PREMATCH',
+ definition:{pos:[{id:1,nm:'0:0'},{id:2,nm:'1:0'},{id:3,nm:'2:1'},{id:4,nm:'Any other score'}]}
+}];
+assert.equal(await hydrateHeldZizobetScoreGrid([legacyOtherScore],
+ async()=>({rows:definitionRows})),1,'one exact archived dictionary definition hydrates one legacy ticket');
+assert.deepEqual(legacyOtherScore.accepted_contract.nativeMarketOutcomes,['0:0','1:0','2:1']);
+assert.equal(gradeHeldNativeCombo(legacyOtherScore,{...result,home_score:3,away_score:1}),'WON',
+ 'a legacy Other home win settles from the frozen/recovered provider grid');
+const ambiguousOtherScore=held('Correct Score','Other home win','',{
+ settlementHold:'NATIVE_SCORE_GRID_UNAVAILABLE',
+ nativeMarketId:'472',nativeMarketName:'Correct score'
+});
+assert.equal(await hydrateHeldZizobetScoreGrid([ambiguousOtherScore],async()=>({rows:[
+ ...definitionRows,
+ {native_market_id:'472',native_market_name:'Correct score',scope:'LIVE',
+  definition:{pos:[{id:1,nm:'0:0'},{id:2,nm:'1:0'},{id:3,nm:'3:1'},{id:4,nm:'Any other score'}]}}
+]})),0,'conflicting LIVE/PREMATCH grids do not rewrite a legacy wager');
+assert.equal(ambiguousOtherScore.accepted_contract.nativeMarketOutcomes,undefined);
 
 const heldMultiscore=held('Multiscores','Other home win','',{
  nativeMarketOutcomes:['1:0','2:0','2:1','0:1','0:2']
