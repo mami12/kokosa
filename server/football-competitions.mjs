@@ -174,7 +174,7 @@ export function competitionDecision(tournament = {}, category = {}) {
   const sportValue=tournament.sport_name??tournament.sportName??tournament.sport?.name??
     tournament.sport?.slug??category.sport_name??category.sportName??category.sport?.name??'';
   const sport=normalizeCompetition(sportValue);
-  if(sport&&!/\\b(?:football|soccer)\\b/.test(sport))
+  if(sport&&!/\b(?:football|soccer)\b/.test(sport))
     return { allowed: false, reason: 'not-football', country, rank: null, tier: null };
   const rule = rules.find(item => (!item.scope || item.scope.has(country)) && nameMatches(name, item.names));
   // Temporary broad football coverage: accept every real football competition,
