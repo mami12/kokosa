@@ -233,7 +233,7 @@ export async function saveOdds(rows) {
         row.nativeMarketOutcomes ?? row.native_market_outcomes ?? null,
         row.nativeQuote ?? row.native_quote ?? null,
       );
-      return `(${Array.from({length:22},(_,n)=>'
+      return `(${Array.from({length:22},(_,n)=>`${base+n+1}`).join(',')}, now())`;
     });
 
     await query(
