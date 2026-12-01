@@ -1,6 +1,6 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
-import {gradeLine,hasRequiredSettlementEvidence} from '../server/ledger/settler.mjs';
+import {gradeLine,hasRequiredSettlementEvidence,gradeHeldNativeCombo} from '../server/ledger/settler.mjs';
 import {liveContract} from '../server/ledger/live-contract-rules.mjs';
 import {nativeZizobetContractRow} from '../server/ledger/native-zizobet-contract.mjs';
 import {gradeWinningMethod} from '../server/ledger/winning-method.mjs';
@@ -74,6 +74,23 @@ assert.equal(starredAwayCorners.market_name,'* Total Corners awayteam',
  'The user-facing ticket title remains unchanged');
 assert.equal(starredAwayCorners.accepted_contract.providerMarketName,'* Total Corners awayteam',
  'The immutable accepted Zizobet quote remains unchanged');
+
+// A statistic hold must reach the existing exact-statistic recovery branch.
+// Previously its code existed below, but the top-level reason allowlist rejected
+// it first, leaving verified Zizobet final card totals permanently PENDING.
+const heldNativeCards=quote('Total cards','Over',{
+ line:'1.5',market_key:'zizobet:total-cards',outcome_key:'Over',
+ accepted_contract:{
+  sourceProviderId:'ZIZOBET',settlementHold:'NATIVE_STATISTIC_UNMAPPED',
+  providerMarketName:'Total cards',providerOutcomeName:'Over',
+  providerMarketKey:'zizobet:total-cards',providerOutcomeKey:'Over',
+  line:'1.5',providerPeriod:0
+ }
+});
+assert.equal(hasRequiredSettlementEvidence(heldNativeCards,result),true,
+ 'verified Zizobet card counters are enough for a supported aggregate total');
+assert.equal(gradeHeldNativeCombo(heldNativeCards,result),'WON',
+ 'NATIVE_STATISTIC_UNMAPPED must be allowed into the existing statistic recovery path');
 
 const heldMultiscore=held('Multiscores','Other home win','',{
  nativeMarketOutcomes:['1:0','2:0','2:1','0:1','0:2']
