@@ -81,7 +81,18 @@ type DashboardObservation = {
   finalConfirmation?: string | null;
   finalConfirmedAt?: string | null;
 };
+type PenaltyShootoutResult = {
+  homeTeam: string;
+  awayTeam: string;
+  homeScore: number;
+  awayScore: number;
+  baseHomeScore?: number | null;
+  baseAwayScore?: number | null;
+  source: string;
+  recordedAt?: string | null;
+};
 type ReviewItem = {
+  penaltyShootoutResult?: PenaltyShootoutResult | null;
   finalCounters?: {
     corners?: Pair | null;
     cards?: Pair | null;
@@ -322,7 +333,7 @@ function PlacementEvidence({ item }: { item: ReviewItem }) {
   );
 }
 
-function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTeamName' | 'awayTeamName' | 'eventTimeline' | 'eventCoverage' | 'dashboardObservations' | 'placementSnapshot' | 'liveContract'> }) {
+function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTeamName' | 'awayTeamName' | 'eventTimeline' | 'eventCoverage' | 'dashboardObservations' | 'penaltyShootoutResult' | 'placementSnapshot' | 'liveContract'> }) {
   const events = item.eventTimeline ?? [];
   const snapshot = item.placementSnapshot ?? (item.liveContract?.acceptedLiveSnapshot as PlacementSnapshot | undefined) ?? null;
   const coverage = item.eventCoverage ?? [];
@@ -444,6 +455,21 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
             Kjo nuk provon se nuk pati ngjarje. Pa një kronologji të verifikuar, tregjet që varen nga renditja mbeten në pritje.
           </p>
         </div>
+      )}
+      {item.penaltyShootoutResult && (
+        <section className="rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 space-y-2">
+          <div className="text-xs font-bold text-white">Rezultati i serisë së penalltive</div>
+          <div className="text-lg font-black tabular-nums text-white">
+            {item.penaltyShootoutResult.homeTeam} {item.penaltyShootoutResult.homeScore} – {item.penaltyShootoutResult.awayScore} {item.penaltyShootoutResult.awayTeam}
+          </div>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-text-secondary">
+            {item.penaltyShootoutResult.baseHomeScore != null && item.penaltyShootoutResult.baseAwayScore != null && (
+              <span>Rezultati para penalltive: {item.penaltyShootoutResult.baseHomeScore}–{item.penaltyShootoutResult.baseAwayScore}</span>
+            )}
+            <span>Burimi: {item.penaltyShootoutResult.source}</span>
+            {item.penaltyShootoutResult.recordedAt && <span>Regjistruar: {formatDateTime(item.penaltyShootoutResult.recordedAt)}</span>}
+          </div>
+        </section>
       )}
       <section className="rounded-lg border border-tertiary bg-secondary/50 p-3 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
