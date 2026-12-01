@@ -809,7 +809,7 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
    from app_zizobet_dashboard_observation o
    join app_match_result r on r.match_id=o.match_id and r.source='ZIZOBET'
    left join app_match_penalty_result p on p.match_id=o.match_id
-   where o.status in ('provisional','confirmed-by-stable-dashboard','manual-review')
+   where o.status in ('provisional','confirmed-by-stable-dashboard','confirmed-by-final-result','manual-review')
    order by o.match_id,o.id`);
   await client.query('begin');
   for(const row of rows){
@@ -859,7 +859,7 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
        confirmation_source='RESULT_FT+ZIZOBET_FINAL_STATS',
        final_confirmation='RESULT_FT+ZIZOBET_FINAL_STATS',
        final_confirmed_at=coalesce(final_confirmed_at,now()),updated_at=now()
-      where id=$1 and status in ('provisional','confirmed-by-stable-dashboard','manual-review')`,[row.id]);
+      where id=$1 and status in ('provisional','confirmed-by-stable-dashboard','confirmed-by-final-result','manual-review')`,[row.id]);
     confirmed+=result.rowCount??0;
    }else{
     const result=await client.query(`update app_zizobet_dashboard_observation
