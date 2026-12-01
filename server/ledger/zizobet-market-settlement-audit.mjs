@@ -9,7 +9,7 @@
 import {CACHE,META,get,decode} from '../zizobet/transport.mjs';
 import {oddsOf,OFFSET} from '../zizobet/normalize.mjs';
 import {getMatches} from '../matches.mjs';
-import {marketIsEnabled} from '../market-catalog.mjs';
+import {marketIsEnabled,isAllowedTotalLine} from '../market-catalog.mjs';
 import {refreshMarketCatalog} from './market-catalog-store.mjs';
 import {auditQuotedMarket} from './market-coverage.mjs';
 import {gradeLine,gradeHeldNativeCombo,hasRequiredSettlementEvidence} from './settler.mjs';
@@ -203,7 +203,7 @@ async function loadPendingAudit(execute,pendingLimit){
 
 export async function runZizobetMarketSettlementAudit({
  request=get,readMatches=getMatches,execute=query,refreshCatalog=refreshMarketCatalog,
- isEnabled=marketIsEnabled,sampleLimit=24,pendingLimit=MAX_PENDING,
+ isEnabled=marketIsEnabled,isAllowedLine=isAllowedTotalLine,sampleLimit=24,pendingLimit=MAX_PENDING,
  now=()=>new Date()
 }={}){
  const matchLimit=Math.max(10,Math.min(MAX_MATCHES,Math.floor(Number(sampleLimit)||24)));
@@ -241,7 +241,7 @@ export async function runZizobetMarketSettlementAudit({
     if(Number.isSafeInteger(marketId)&&marketId>0)meta.liveMarkets.set(marketId,market);
    }
    const normalized=oddsOf(row,Array.isArray(detail.gmk)?detail.gmk:[],meta,true,true);
-   return normalized.filter(quote=>isEnabled(quote,row)).map(quote=>({scope:'LIVE',quote,matchId:String(row.match_id)}));
+   return normalized.filter(quote=>isAllowedLine(quote)&&isEnabled(quote,row)).map(quote=>({scope:'LIVE',quote,matchId:String(row.match_id)}));
   }catch(error){errors.push({matchId:String(row.match_id),scope:'LIVE',error:String(error?.message??error)});return [];}
  });
  offers.push(...liveResults.flat());
