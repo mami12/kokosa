@@ -9,10 +9,11 @@ const fail = message => { throw Object.assign(new Error(message), { status: 400 
 const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export const PLAYER_BET_STATUSES = Object.freeze({
-  ALL: null,
+  // This endpoint is a financial history, not the open-bets list.
+  // Pending tickets are exposed only by /bets/active.
+  ALL: ['WON', 'LOST', 'CANCELLED', 'REVERTED', 'VOID'],
   WON: ['WON'],
   LOST: ['LOST'],
-  PENDING: ['PENDING'],
   CANCELLED: ['CANCELLED', 'REVERTED', 'VOID'],
   REJECTED: [],
 });

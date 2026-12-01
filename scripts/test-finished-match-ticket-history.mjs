@@ -2,6 +2,12 @@ import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {listActive,listHistory} from '../server/ledger/bets.mjs';
+import {playerBetStatuses} from '../server/ledger/bet-history.mjs';
+
+assert.deepEqual(playerBetStatuses('ALL').statuses,['WON','LOST','CANCELLED','REVERTED','VOID'],
+ 'transaction bet history must exclude PENDING tickets');
+assert.throws(()=>playerBetStatuses('PENDING'),/Filtër i pavlefshëm/,
+ 'pending tickets belong to the dedicated Active Bets view, not transaction history');
 
 const db=new PGlite();
 const user='10000000-0000-4000-8000-000000000001';

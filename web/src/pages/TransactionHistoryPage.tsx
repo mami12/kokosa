@@ -29,7 +29,7 @@ interface TransactionSummary {
   net: number;
 }
 
-type BetFilter = 'ALL' | 'WON' | 'LOST' | 'PENDING' | 'CANCELLED' | 'REJECTED';
+type BetFilter = 'ALL' | 'WON' | 'LOST' | 'CANCELLED' | 'REJECTED';
 type TransactionCategory = 'ALL' | 'SPORT' | 'CASINO' | 'TRANSFERS';
 type RejectedAttempt = {
   kind: 'REJECTED';
@@ -46,7 +46,6 @@ const BET_FILTER_LABELS: Record<BetFilter, string> = {
   ALL: 'Të gjitha',
   WON: 'Fituese',
   LOST: 'Humbëse',
-  PENDING: 'Në pritje',
   CANCELLED: 'Të anulluara',
   REJECTED: 'Të refuzuara',
 };
