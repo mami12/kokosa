@@ -58,7 +58,14 @@ const source=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 assert.match(source('web/src/components/Betslip/TicketReceipt.tsx'),/createPortal\(/);
 assert.match(source('web/src/components/Betslip/TicketReceipt.tsx'),/overscroll-contain/);
 assert.match(source('web/src/index.css'),/\.ticket-print-panel\s*\{\s*position: static !important;/);
-assert.match(source('web/src/components/Sports/MatchDetail.tsx'),/goal\.player/);
+const matchDetailSource=source('web/src/components/Sports/MatchDetail.tsx');
+assert.match(matchDetailSource,/playerName: event\.player \?\? event\.playerName/);
+assert.match(matchDetailSource,/\{event\.playerName \? <span>\{event\.playerName\}<\/span> : null\}/,
+ 'Public match chronology renders scorer/player names');
+assert.match(matchDetailSource,/canonicalEventId/,
+ 'Timeline and Dashboard events are linked by canonical identity');
+assert.doesNotMatch(matchDetailSource,/event\.minute === Number\(observation\.eventMinute\)/,
+ 'Same-minute incidents must not be merged by minute alone');
 assert.doesNotMatch(source('web/src/components/Tracker/PitchTracker.tsx'),/\.slice\(0,8\)/);
 assert.match(source('server/ledger/routes.mjs'),/const board = true;/);
 console.log('PASS historical FT parsing, ticket evidence display, scoped quote delivery and long receipt layout');

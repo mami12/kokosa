@@ -297,7 +297,10 @@ export function backupIncidents(evidence={}){
   return [{
    kind,team:e.team,minute:minute!==null&&minute<=130?minute:null,
    addedMinute:injury!==null&&injury<=30?injury:null,
-   ownGoal:kind==='goal'?(e.own===true||e.ownGoal===true):null,
+   ownGoal:kind==='goal'
+    ?typeof e.own==='boolean'?e.own:
+     typeof e.ownGoal==='boolean'?e.ownGoal:null:null,
+   penalty:kind==='goal'&&typeof e.penalty==='boolean'?e.penalty:null,
    playerId:e.playerId??e.player_id??null,
    playerName:nameOf(e.player??e.playerName),
    providerEventId:eventId('backup',kind,i,e),cardColor:e.cardColor??null,

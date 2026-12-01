@@ -46,6 +46,7 @@ export interface Match {
   isHidden?: boolean;
   events?:MatchEvent[];
   supplementalEvents?:MatchEvent[];
+  dashboardObservations?:DashboardObservation[];
   id: string;
   displayOrder?: number;
   listingPriority?:number;
@@ -222,6 +223,38 @@ export interface PitchState {
   awayStats: { possession: number|null; shots: number|null; shotsOnTarget: number|null; fouls:number|null; corners: number|null; yellow: number|null; red: number|null };
 }
 
+export interface DashboardObservation {
+  id: number;
+  observationType?: 'event' | 'aggregate_dashboard_correction' | string;
+  kind: 'goal' | 'corner' | 'card' | 'foul' | string;
+  team: 'home' | 'away' | string;
+  cardColor?: 'yellow' | 'red' | null;
+  observedAt: string;
+  observedClockMinute: number | null;
+  observedClockSecond: number | null;
+  phase?: string | null;
+  displayMinute?: number | null;
+  minuteSource?: string | null;
+  eventMinute: number | null;
+  eventSeconds: number | null;
+  providerEventId?: string | null;
+  playerName?: string | null;
+  counterOrdinal: number;
+  status: string;
+  confirmationSource?: string | null;
+  primarySource?: string | null;
+  canonicalEventId?: string | null;
+  finalConfirmation?: string | null;
+  finalConfirmedAt?: string | null;
+  supplementalOwnGoal?: boolean | null;
+  supplementalPenalty?: boolean | null;
+  supplementalMethodProvider?: string | null;
+  supplementalMethodVerified?: boolean;
+  supplementalMethodConflict?: boolean;
+  retractedAt?: string | null;
+  retractionReason?: string | null;
+}
+
 export interface MatchEvent {
   id?:string;
   /** Verified scorer from the provider or a matched supplementary feed. */
@@ -229,6 +262,11 @@ export interface MatchEvent {
   source?: string;
   onTarget?: boolean;
   minuteLabel?:string;
+  seconds?:number|null;
+  phase?:string|null;
+  cardColor?:string|null;
+  ownGoal?:boolean|null;
+  verified?:boolean;
   matchId: string;
   type: string;
   minute: number;

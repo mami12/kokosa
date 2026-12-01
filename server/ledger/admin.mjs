@@ -633,7 +633,10 @@ const listTickets = (scoped) =>
             o.observed_clock_minute,o.observed_clock_second,o.before_count,o.after_count,o.counter_ordinal,
             o.phase,o.display_minute,o.minute_source,o.event_minute,o.event_seconds,o.retracted_at,o.retraction_reason,
             o.provider_event_id,o.player_name,o.status,o.confirmation_source,
-            f.supplemental_player_name,f.supplemental_actor_provider,f.supplemental_verified
+            o.primary_source,o.canonical_event_id,o.final_confirmation,o.final_confirmed_at,
+            f.supplemental_player_name,f.supplemental_actor_provider,f.supplemental_verified,
+            f.supplemental_own_goal,f.supplemental_penalty,f.supplemental_method_provider,
+            f.supplemental_method_verified,f.supplemental_method_conflict
           from app_zizobet_dashboard_observation o
           left join app_match_event_fact f on f.match_id=o.match_id
             and f.provider='zizobet-dashboard' and f.dashboard_observation_id=o.id
@@ -660,7 +663,14 @@ const listTickets = (scoped) =>
             supplementalPlayerName:row.supplemental_player_name??null,
             supplementalActorProvider:row.supplemental_actor_provider??null,
             supplementalVerified:row.supplemental_verified===true,
-            status:String(row.status),confirmationSource:row.confirmation_source??null
+            supplementalOwnGoal:typeof row.supplemental_own_goal==='boolean'?row.supplemental_own_goal:null,
+            supplementalPenalty:typeof row.supplemental_penalty==='boolean'?row.supplemental_penalty:null,
+            supplementalMethodProvider:row.supplemental_method_provider??null,
+            supplementalMethodVerified:row.supplemental_method_verified===true,
+            supplementalMethodConflict:row.supplemental_method_conflict===true,
+            status:String(row.status),confirmationSource:row.confirmation_source??null,
+            primarySource:row.primary_source??null,canonicalEventId:row.canonical_event_id??null,
+            finalConfirmation:row.final_confirmation??null,finalConfirmedAt:row.final_confirmed_at??null
           });
         }
         const timelineAttached=new Set();

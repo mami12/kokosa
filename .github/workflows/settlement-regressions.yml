@@ -75,6 +75,8 @@ jobs:
       - run: node scripts/test-prematch-market-catalog.mjs
       - run: node scripts/test-finished-favorites.mjs && npm run test:match-detail
       - run: node scripts/test-zizobet-statistics-events-source.mjs && node scripts/test-zizobet-all-match-history.mjs && node scripts/test-provider-timeline-retention.mjs
+      # Verify Dashboard archive, canonical Timeline deduplication and added-time formatting.
+      - run: node scripts/test-zizobet-dashboard-observations.mjs && node scripts/test-match-minute-format.mjs
       - run: npm ci --prefix web
       - run: npm run build:web
       - run: npm run test:auth-refresh

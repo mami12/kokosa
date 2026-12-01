@@ -27,6 +27,8 @@ import {marketRank} from '../../../../server/market-catalog.mjs';
 import { useFavorites } from '../../context/FavoritesContext';
 import { isComboMarket } from '../../utils/comboPolicy';
 import {retainEventPlayerNames} from '../../utils/eventPlayers';
+import {formatMatchMinute} from '../../utils/matchMinute.mjs';
+import type {DashboardObservation, MatchEvent} from '../../types';
 
 // MatchDetail keeps its original tab IDs, but uses the same canonical
 // classification and localized labels as MarketPanel.
@@ -41,6 +43,178 @@ const getGroupCategory = (market: Market): string => {
 const categoryLabel = (category: string, lang: MarketLanguage): string =>
   marketCategoryLabel(CATEGORY_KEY[category] ?? 'other', lang);
 const CATEGORY_ORDER = ['Popular', 'Goals', 'Mixed', 'Halves', 'Corners', 'Cards', 'Other'];
+
+function incidentKind(event: MatchEvent | any): string | null {
+  const type = String(event?.type ?? event?.kind ?? '').toLowerCase();
+  if (type === 'goal') return 'goal';
+  if (type === 'corner') return 'corner';
+  if (type === 'yellow_card' || type === 'red_card' || type === 'card') return 'card';
+  if (type === 'foul') return 'foul';
+  return null;
+}
+
+function incidentIcon(kind: string, color?: string | null) {
+  if (kind === 'goal') return '⚽';
+  if (kind === 'corner') return '⚑';
+  if (kind === 'card') return color === 'red' ? '🟥' : '🟨';
+  if (kind === 'foul') return '⚠️';
+  return '•';
+}
+
+function supplementalGoalMethodLabel(observation?: DashboardObservation | null, lang='sq') {
+  if (!observation?.supplementalMethodVerified) return null;
+  const provider = String(observation.supplementalMethodProvider ?? 'API').toUpperCase();
+  if (observation.supplementalMethodConflict) {
+    return lang === 'en'
+      ? `${provider} method conflicts with Zizobet`
+      : `${provider}: metoda bie ndesh me Zizobet`;
+  }
+  if (observation.supplementalOwnGoal === true) return lang === 'en'
+    ? `Own goal · ${provider}` : `Autogol · ${provider}`;
+  if (observation.supplementalPenalty === true) return lang === 'en'
+    ? `Penalty goal · ${provider}` : `Gol nga penalltia · ${provider}`;
+  return null;
+}
+
+/** Public chronology combines the primary Timeline with Dashboard observations.
+ * Provisional Dashboard rows are visibly marked as observations, not official
+ * event times. Reversed/conflicted rows are never presented as live incidents.
+ */
+function MatchIncidentTimeline({match, observations, lang}: {
+  match: Match;
+  observations: DashboardObservation[];
+  lang: string;
+}) {
+  const primaryRaw = (match.events ?? []).flatMap((event:any, index) => {
+    const kind = incidentKind(event);
+    const minute = Number(event.minute);
+    if (!kind || !['home','away'].includes(event.team) ||
+        !Number.isSafeInteger(minute) || minute < 0 || minute > 130) return [];
+    const color = event.cardColor ?? event.card_color ??
+      (String(event.type).toLowerCase() === 'red_card' ? 'red' :
+       String(event.type).toLowerCase() === 'yellow_card' ? 'yellow' : null);
+    const seconds = event.seconds == null ? null : Math.floor(Number(event.seconds) % 60);
+    return [{
+      id: String(event.id ?? 'timeline:' + index),
+      kind, team: event.team as 'home'|'away', minute,
+      minuteLabel: String(event.minuteLabel ?? formatMatchMinute(minute, event.phase)),
+      second: Number.isFinite(seconds as number) ? seconds : null,
+      cardColor: color,
+      playerName: event.player ?? event.playerName ?? event.player_name ?? null,
+      sourceLabel: String(event.provider ?? event.source ?? 'ZIZOBET Timeline').toUpperCase(),
+      statusLabel: event.verified === true ? (lang === 'en' ? 'Confirmed' : 'E konfirmuar') : '',
+      methodLabel: null,
+      ordinal: undefined,
+      providerEventId: event.providerEventId ?? event.provider_event_id ?? event.id ?? null,
+      sequence: Number.isSafeInteger(Number(event.sequence)) ? Number(event.sequence) : null,
+      sourceOrder: index,
+    }];
+  });
+
+  // Recreate the same per-kind/team/color ordering key used by the backend.
+  // Minute-only matching is unsafe when a team scores twice in the same minute.
+  const primaryOrdinals = new Map<string, number>();
+  const primary = [...primaryRaw].sort((a,b) =>
+    a.minute - b.minute ||
+    (a.second == null ? Infinity : a.second) - (b.second == null ? Infinity : b.second) ||
+    (a.sequence == null ? Infinity : a.sequence) - (b.sequence == null ? Infinity : b.sequence) ||
+    a.sourceOrder - b.sourceOrder
+  ).map(event => {
+    const colorKey = event.kind === 'card' ? (event.cardColor ?? '') : '';
+    const groupKey = [event.kind,event.team,colorKey].join('|');
+    const ordinal = (primaryOrdinals.get(groupKey) ?? 0) + 1;
+    primaryOrdinals.set(groupKey,ordinal);
+    const canonicalEventId = `zizobet:${match.id}:${event.kind}:${event.team}:${colorKey || 'none'}:${ordinal}`;
+    const methodObservation = event.kind === 'goal'
+      ? (observations ?? []).find(observation =>
+        observation.kind === 'goal' && observation.team === event.team &&
+        (observation.canonicalEventId === canonicalEventId ||
+         (observation.providerEventId != null &&
+          String(observation.providerEventId) === String(event.providerEventId))))
+      : null;
+    return {
+      ...event, ordinal, canonicalEventId,
+      methodLabel: supplementalGoalMethodLabel(methodObservation,lang),
+    };
+  });
+
+  const dashboard = (observations ?? []).flatMap(observation => {
+    if (observation.observationType === 'aggregate_dashboard_correction' ||
+        !['goal','corner','card','foul'].includes(observation.kind) ||
+        !['home','away'].includes(observation.team) ||
+        ['reversed','conflict','manual-review'].includes(observation.status)) return [];
+    const minute = Number(observation.eventMinute ?? observation.displayMinute ?? observation.observedClockMinute);
+    if (!Number.isSafeInteger(minute) || minute < 0 || minute > 130) return [];
+    const color = observation.cardColor ?? null;
+    const kind = observation.kind;
+    const exactPrimaryMatch = primary.some(event =>
+      event.kind === kind && event.team === observation.team &&
+      (kind !== 'card' || (event.cardColor ?? null) === color) &&
+      ((observation.canonicalEventId != null &&
+        event.canonicalEventId === observation.canonicalEventId) ||
+       (observation.providerEventId != null &&
+        String(event.providerEventId) === String(observation.providerEventId)))
+    );
+    if (observation.status === 'timeline-confirmed' && exactPrimaryMatch) return [];
+    const secondValue = observation.eventSeconds != null
+      ? Number(observation.eventSeconds) % 60
+      : observation.observedClockSecond;
+    const statusLabel = observation.status === 'provisional'
+      ? (lang === 'en' ? 'Dashboard · verifying' : 'Dashboard · në verifikim')
+      : observation.status === 'confirmed-by-stable-dashboard'
+        ? (lang === 'en' ? 'Dashboard · stable' : 'Dashboard · konfirmuar')
+        : observation.status === 'confirmed-by-final-result'
+          ? (lang === 'en' ? 'Final result confirmed' : 'Konfirmuar nga rezultati final')
+          : (lang === 'en' ? 'Timeline confirmed' : 'Konfirmuar nga Timeline');
+    const sourceLabel = observation.eventMinute != null
+      ? 'ZIZOBET Timeline'
+      : (lang === 'en' ? 'Dashboard observation' : 'Vëzhgim nga Dashboard');
+    return [{
+      id: 'dashboard:' + observation.id,
+      kind, team: observation.team as 'home'|'away', minute,
+      minuteLabel: formatMatchMinute(minute, observation.phase),
+      second: secondValue == null || !Number.isFinite(Number(secondValue))
+        ? null : Math.floor(Number(secondValue)),
+      cardColor: color,
+      playerName: observation.playerName ?? null,
+      sourceLabel,
+      statusLabel,
+      methodLabel: supplementalGoalMethodLabel(observation, lang),
+      ordinal: observation.counterOrdinal,
+    }];
+  });
+
+  const entries = [...primary, ...dashboard]
+    .sort((a,b) => a.minute - b.minute ||
+      (a.second == null ? 1 : b.second == null ? -1 : a.second - b.second) ||
+      a.id.localeCompare(b.id));
+  const title = lang === 'en' ? 'Match timeline' : 'Kronologjia e ndeshjes';
+  const empty = lang === 'en' ? 'No goal, corner or card events have been archived yet.' :
+    'Ende nuk ka gola, kornera ose kartona të arkivuar.';
+  return (
+    <section className="rounded-lg border border-tertiary bg-secondary p-3 text-sm text-text-secondary">
+      <div className="font-bold text-white">{title}</div>
+      {entries.length > 0 ? (
+        <div className="mt-2 space-y-1.5">
+          {entries.map(event => (
+            <div key={event.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>{incidentIcon(event.kind, event.cardColor)}</span>
+              <span className="text-white">{event.team === 'home' ? match.homeTeam : match.awayTeam}</span>
+              <span className="font-semibold tabular-nums text-white">
+                {event.minuteLabel}′{event.second == null ? '' : ':' + String(event.second).padStart(2,'0')}
+              </span>
+              {event.ordinal ? <span className="text-text-secondary">#{event.ordinal}</span> : null}
+              {event.playerName ? <span>{event.playerName}</span> : null}
+              {event.methodLabel ? <span className="text-[10px] text-sky-200">{event.methodLabel}</span> : null}
+              <span className="text-[10px] text-text-secondary">{event.sourceLabel}</span>
+              {event.statusLabel ? <span className="text-[10px] text-amber-300">{event.statusLabel}</span> : null}
+            </div>
+          ))}
+        </div>
+      ) : <div className="mt-2 text-xs">{empty}</div>}
+    </section>
+  );
+}
 
 const getCategoryIcon = (catId: string) => {
   switch (catId) {
@@ -116,6 +290,7 @@ export default function MatchDetail() {
   const navigate = useNavigate();
   const { t, lang } = useLanguage();
   const [match, setMatch] = useState<Match | null>(null);
+  const [dashboardObservations, setDashboardObservations] = useState<DashboardObservation[]>([]);
   const [markets, setMarkets] = useState<Market[]>([]);
   const [activeTab, setActiveTab] = useState<string>('all');
   const [requestSearch,setRequestSearch]=useState('');
@@ -129,7 +304,7 @@ export default function MatchDetail() {
   const requestedCategory=requestSearch||activeTab==='favorites'?'all':activeTab;
   const [marketSearch, setMarketSearch] = useState<string>('');
   useEffect(()=>{
-    setMatch(null);setMarkets([]);setCategoryTotals({});setCollapsedGroups({});setRequestError(null);
+    setMatch(null);setDashboardObservations([]);setMarkets([]);setCategoryTotals({});setCollapsedGroups({});setRequestError(null);
     setActiveTab('all');setMarketSearch('');setRequestSearch('');
   },[id]);
   useEffect(()=>{const timer=setTimeout(()=>setRequestSearch(marketSearch.trim()),250);return()=>clearTimeout(timer);},[marketSearch]);
@@ -274,10 +449,11 @@ export default function MatchDetail() {
     };
   },[id,requestedCategory,requestSearch,acceptMatches]);
 
-  // Fetch source-verified actor names and supplemental incidents separately.
-  // Local database latency must never block opening Corners/Goals categories.
+  // Load Dashboard observations for both LIVE and ENDED details. This is
+  // independent from market pages and keeps the public chronology alive when
+  // the provider Timeline omits late events.
   useEffect(()=>{
-    if(!id||match?.status!=='LIVE')return;
+    if(!id||!['LIVE','ENDED'].includes(String(match?.status??'')))return;
     let active=true,busy=false;
     const controller=new AbortController();
     const enrich=async()=>{
@@ -290,6 +466,9 @@ export default function MatchDetail() {
         if(!active||String(response.data?.id)!==id)return;
         const confirmed=Array.isArray(response.data.events)?response.data.events:[];
         const supplemental=Array.isArray(response.data.supplementalEvents)?response.data.supplementalEvents:[];
+        const dashboard=Array.isArray(response.data.dashboardObservations)
+          ? response.data.dashboardObservations as DashboardObservation[] : [];
+        setDashboardObservations(dashboard);
         setMatch(previous=>{
           if(!previous||String(previous.id)!==id)return previous;
           return {...previous,
@@ -302,7 +481,8 @@ export default function MatchDetail() {
       }finally{busy=false;}
     };
     void enrich();
-    const timer=window.setInterval(()=>void enrich(),45000);
+    const pollMs=match?.status==='LIVE'?20000:60000;
+    const timer=window.setInterval(()=>void enrich(),pollMs);
     return()=>{active=false;controller.abort();window.clearInterval(timer);};
   },[id,match?.status]);
 
@@ -447,32 +627,9 @@ export default function MatchDetail() {
   // Finished favorites are read-only match reports. No betting widgets or
   // old prices should be rendered after the provider-confirmed final result.
   if(live.status==='ENDED'){
-    const events=(live.events??[]).filter(event=>
-      ['goal','corner','yellow_card','red_card'].includes(String(event.type??'').toLowerCase())&&
-      ['home','away'].includes(event.team))
-      .sort((a,b)=>a.minute-b.minute);
-    const eventIcon=(event:typeof events[number])=>{
-      const type=String(event.type??'').toLowerCase();
-      if(type==='goal')return '⚽';
-      if(type==='corner')return '⚑';
-      if(type==='red_card')return '🟥';
-      if(type==='yellow_card')return '🟨';
-      return '🟨';
-    };
     return <div className="zshop-detail space-y-2">
       <ZshopScoreboard match={scoreboardMatch ?? live}/>
-      <section className="rounded-lg border border-tertiary bg-secondary p-3 text-sm text-text-secondary">
-        <div className="font-bold text-white">{lang==='en'?'Match finished':'Ndeshja ka përfunduar'}</div>
-        {events.length>0&&<div className="mt-2 space-y-1">
-          <div className="text-xs font-bold">{lang==='en'?'Match timeline':'Kronologjia e ndeshjes'}</div>
-          {events.map((goal,index)=><div key={goal.id??index}>
-            {eventIcon(goal)} {goal.team==='home'?live.homeTeam:live.awayTeam} · {goal.minuteLabel??goal.minute}′{goal.player ? ' · ' + goal.player : ''}
-          </div>)}
-        </div>}
-        {events.length===0&&<div className="mt-2 text-xs">
-          {lang==='en'?'Event times are not available from the provider.':'Minutat e ngjarjeve nuk janë të disponueshme nga API-ja.'}
-        </div>}
-      </section>
+      <MatchIncidentTimeline match={live} observations={dashboardObservations} lang={lang}/>
     </div>;
   }
 
@@ -490,6 +647,7 @@ export default function MatchDetail() {
   return (
     <div className="zshop-detail space-y-2">
       <ZshopScoreboard match={scoreboardMatch ?? live}/>
+      {isLive&&<MatchIncidentTimeline match={live} observations={dashboardObservations} lang={lang}/>}
       {match?.fullMarketsReady === false && <div role="status" className="rounded-lg border border-tertiary bg-secondary px-3 py-2 text-xs text-text-secondary">
         {lang==='en'?'Loading the remaining markets for this match…':'Po ngarkohen tregjet e tjera të kësaj ndeshjeje…'}
       </div>}
