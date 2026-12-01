@@ -485,8 +485,14 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
     returning id,status`,[id,event.kind,event.team,event.color,event.ordinal,event.minute,
      event.seconds,event.eventId,event.player,event.phase??null,now()]);
    for(const row of result.rows){
-    if(row.status==='timeline-confirmed')confirmed++;
-    else conflicts++;
+    if(row.status==='timeline-confirmed'){
+     confirmed++;
+     await client.query(
+      "update app_match_event_fact set minute=$2,seconds=coalesce($3,seconds),"+
+      "phase=coalesce($4,phase),player_name=coalesce($5,player_name),"+
+      "minute_source='zizobet_timeline',observed_at=$6 where dashboard_observation_id=$1",
+      [row.id,event.minute,event.seconds,event.phase,event.player,now()]);
+    }else conflicts++;
    }
   }
   await client.query('commit');
@@ -538,6 +544,23 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
      if(result.rows?.length)await client.query(
       'update app_match_event_fact set active=false,observed_at=now() where dashboard_observation_id=$1',[row.id]);
    }
+  }
+  for(const matchId of [...new Set(rows.map(row=>Number(row.match_id))) ]){
+   const snapshot=(await client.query(
+    'select * from app_zizobet_dashboard_snapshot where match_id=$1 order by observed_at desc,id desc limit 1',
+    [matchId])).rows[0];
+   if(!snapshot)continue;
+   let snapshotPayload=snapshot.payload;
+   if(typeof snapshotPayload==='string'){try{snapshotPayload=JSON.parse(snapshotPayload);}catch{snapshotPayload={};}}
+   const pair=value=>validPair(value)?{home:Number(value.home),away:Number(value.away)}:null;
+   await syncConfirmedDashboardFacts(client,matchId,{
+    observedAt:snapshot.observed_at,clockMinute:asInt(snapshot.observed_clock_minute),
+    finished:true,counters:{
+     score:pair(snapshotPayload?.score),corner:pair(snapshotPayload?.counters?.corner),
+     yellow:pair(snapshotPayload?.counters?.yellow),red:pair(snapshotPayload?.counters?.red),
+     foul:pair(snapshotPayload?.counters?.foul)
+    },phase:snapshot.phase
+   });
   }
   await client.query('commit');
   return {examined,confirmed,conflicts};
