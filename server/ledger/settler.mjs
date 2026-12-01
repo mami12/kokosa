@@ -2143,7 +2143,11 @@ export async function settleMatch(matchId) {
     // score. They must never use the regular 90/120-minute result or timeline goals.
     if(isPenaltyShootoutWinningMarginMarket(line)){
       const source=String(penaltyShootout?.source??'').toUpperCase();
-      const status=['ZIZOBET','ADMIN'].includes(source)
+      const baselineMatches=source!=='ZIZOBET'||
+        (penaltyShootout?.base_home_score!=null&&penaltyShootout?.base_away_score!=null&&
+         Number(penaltyShootout.base_home_score)===Number(result.home_score)&&
+         Number(penaltyShootout.base_away_score)===Number(result.away_score));
+      const status=['ZIZOBET','ADMIN'].includes(source)&&baselineMatches
         ?gradePenaltyShootoutWinningMargin(line,penaltyShootout):null;
       if(!['WON','LOST'].includes(status)){
         unresolved.push({line,result});
@@ -2152,7 +2156,9 @@ export async function settleMatch(matchId) {
       const auditResult={...result,penaltyShootout:{
         homeTeam:penaltyShootout.home_team,awayTeam:penaltyShootout.away_team,
         homeScore:Number(penaltyShootout.home_score),awayScore:Number(penaltyShootout.away_score),
-        source:penaltyShootout.source,recordedAt:penaltyShootout.recorded_at
+        source:penaltyShootout.source,recordedAt:penaltyShootout.recorded_at,
+        baseHomeScore:penaltyShootout.base_home_score??null,
+        baseAwayScore:penaltyShootout.base_away_score??null
       }};
       proposals.push({lineId:line.id,ticketId:line.ticket_id,status,
         settledOdds:null,line,result:auditResult,
