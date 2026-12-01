@@ -188,7 +188,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    const home=incoming['stats:home:'+prefix],away=incoming['stats:away:'+prefix];
    return Number.isSafeInteger(home)&&Number.isSafeInteger(away)?{home,away}:null;
   };
-  const score=Array.isArray(incoming.score)?{home:incoming.score[0],away:incoming.score[1]}:null;
+  const score=Array.isArray(incoming.score)?{home:incoming.score[0],away:incoming.score[1]}:incoming.score&&['home','away'].every(side=>Number.isSafeInteger(incoming.score[side]))?{home:incoming.score.home,away:incoming.score.away}:null;
   const yellow=pair('yellow'),red=pair('red'),corners=pair('corners'),fouls=pair('fouls');
   const card=yellow&&red?{home:yellow.home+red.home,away:yellow.away+red.away}:null;
   const payload={
