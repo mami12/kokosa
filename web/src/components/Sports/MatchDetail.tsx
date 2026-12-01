@@ -61,6 +61,21 @@ function incidentIcon(kind: string, color?: string | null) {
   return '•';
 }
 
+function supplementalGoalMethodLabel(observation?: DashboardObservation | null, lang='sq') {
+  if (!observation?.supplementalMethodVerified) return null;
+  const provider = String(observation.supplementalMethodProvider ?? 'API').toUpperCase();
+  if (observation.supplementalMethodConflict) {
+    return lang === 'en'
+      ? `${provider} method conflicts with Zizobet`
+      : `${provider}: metoda bie ndesh me Zizobet`;
+  }
+  if (observation.supplementalOwnGoal === true) return lang === 'en'
+    ? `Own goal · ${provider}` : `Autogol · ${provider}`;
+  if (observation.supplementalPenalty === true) return lang === 'en'
+    ? `Penalty goal · ${provider}` : `Gol nga penalltia · ${provider}`;
+  return null;
+}
+
 /** Public chronology combines the primary Timeline with Dashboard observations.
  * Provisional Dashboard rows are visibly marked as observations, not official
  * event times. Reversed/conflicted rows are never presented as live incidents.
@@ -79,6 +94,12 @@ function MatchIncidentTimeline({match, observations, lang}: {
       (String(event.type).toLowerCase() === 'red_card' ? 'red' :
        String(event.type).toLowerCase() === 'yellow_card' ? 'yellow' : null);
     const seconds = event.seconds == null ? null : Math.floor(Number(event.seconds) % 60);
+    const methodObservation = kind === 'goal'
+      ? (observations ?? []).find(observation =>
+        observation.kind === 'goal' && observation.team === event.team &&
+        ((observation.providerEventId && String(observation.providerEventId) === String(event.id)) ||
+         (observation.eventMinute != null && Number(observation.eventMinute) === minute)))
+      : null;
     return [{
       id: String(event.id ?? 'timeline:' + index),
       kind, team: event.team as 'home'|'away', minute,
@@ -88,6 +109,7 @@ function MatchIncidentTimeline({match, observations, lang}: {
       playerName: event.player ?? event.playerName ?? event.player_name ?? null,
       sourceLabel: String(event.provider ?? event.source ?? 'ZIZOBET Timeline').toUpperCase(),
       statusLabel: event.verified === true ? (lang === 'en' ? 'Confirmed' : 'E konfirmuar') : '',
+      methodLabel: supplementalGoalMethodLabel(methodObservation, lang),
       ordinal: undefined,
     }];
   });
@@ -131,6 +153,7 @@ function MatchIncidentTimeline({match, observations, lang}: {
       playerName: observation.playerName ?? null,
       sourceLabel,
       statusLabel,
+      methodLabel: supplementalGoalMethodLabel(observation, lang),
       ordinal: observation.counterOrdinal,
     }];
   });
@@ -156,6 +179,7 @@ function MatchIncidentTimeline({match, observations, lang}: {
               </span>
               {event.ordinal ? <span className="text-text-secondary">#{event.ordinal}</span> : null}
               {event.playerName ? <span>{event.playerName}</span> : null}
+              {event.methodLabel ? <span className="text-[10px] text-sky-200">{event.methodLabel}</span> : null}
               <span className="text-[10px] text-text-secondary">{event.sourceLabel}</span>
               {event.statusLabel ? <span className="text-[10px] text-amber-300">{event.statusLabel}</span> : null}
             </div>
