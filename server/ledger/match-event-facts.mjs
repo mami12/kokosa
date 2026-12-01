@@ -97,7 +97,7 @@ const validKind = new Set(['goal','corner','card','foul','offside']);
 const persistedFactKinds = new Set(['goal','corner','card','foul']);
 const validSide = new Set(['home','away']);
 // A complete, fixture-matched historical timeline may fill a missing Zizobet event chronology.
-const HISTORICAL_TIMED_EVENT_PROVIDERS = new Set(['fotmob','apifootball','sportapi','goalapi','bsd','worldcup26','zizobet-dashboard']);
+const HISTORICAL_TIMED_EVENT_PROVIDERS = new Set(['fotmob','apifootball','sportapi','goalapi','bsd','worldcup26']);
 /**
  * A newer contradictory Zizobet counter/timeline suspends a previous proof.
  * Keep the last good incident rows for audit, but never sell their old
