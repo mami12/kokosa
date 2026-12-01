@@ -107,6 +107,7 @@ function MatchIncidentTimeline({match, observations, lang}: {
       ordinal: undefined,
       providerEventId: event.providerEventId ?? event.provider_event_id ?? event.id ?? null,
       sequence: Number.isSafeInteger(Number(event.sequence)) ? Number(event.sequence) : null,
+      sourceOrder: index,
     }];
   });
 
@@ -117,7 +118,7 @@ function MatchIncidentTimeline({match, observations, lang}: {
     a.minute - b.minute ||
     (a.second == null ? Infinity : a.second) - (b.second == null ? Infinity : b.second) ||
     (a.sequence == null ? Infinity : a.sequence) - (b.sequence == null ? Infinity : b.sequence) ||
-    a.id.localeCompare(b.id)
+    a.sourceOrder - b.sourceOrder
   ).map(event => {
     const colorKey = event.kind === 'card' ? (event.cardColor ?? '') : '';
     const groupKey = [event.kind,event.team,colorKey].join('|');
