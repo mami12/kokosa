@@ -50,6 +50,41 @@ function offer(market,outcome,{line='',period=0,params={},hold=null}={}){
  return entry;
 }
 
+// Legacy holds from the old fail-closed admission path must not block
+// ordinary final-result markets after a matching rule/evidence is available.
+{
+ const result={home_team:home,away_team:away,home_score:2,away_score:1,
+  half_home_score:1,half_away_score:0,corners_home:6,corners_away:4,
+  cards_home:2,cards_away:1,source:'ADMIN',
+  statistics:{cards:{home:2,away:1},yellow:{home:2,away:1},red:{home:0,away:0}}};
+ const heldCases=[
+  ['Full Time Result','1','NATIVE_FINAL_RULE_UNMAPPED','WON'],
+  ['Full Time Total Goals','Over','NATIVE_FINAL_RULE_UNMAPPED','WON','2.5'],
+  ['Both Teams To Score','Yes','NATIVE_FINAL_RULE_UNMAPPED','WON'],
+  ['Total Corners','Over','NATIVE_FINAL_RULE_UNMAPPED','WON','8.5'],
+  ['Total Cards','Over','NATIVE_STATISTIC_UNMAPPED','WON','2.5'],
+  ['Correct Score','2:1','NATIVE_FINAL_RULE_UNMAPPED','WON']
+ ];
+ for(const [market,outcome,hold,expected,lineValue=''] of heldCases){
+  const quote=offer(market,outcome,{line:lineValue,hold});
+  const line={market_name:quote.market,outcome_name:quote.outcome,outcome_key:quote.outcome,
+   line:quote.line,market_key:quote.marketKey,period:quote.period,
+   accepted_contract:quote.accepted,live_contract:quote.liveContract};
+  assert.equal(gradeLine(line,result),expected,
+   'A verified legacy '+hold+' hold must be retried through the exact final-rule grader: '+market);
+ }
+ const mismatch=offer('Full Time Total Goals','Over',{line:'2.5',hold:'NATIVE_FINAL_RULE_UNMAPPED'});
+ const altered={market_name:mismatch.market,outcome_name:'Under',outcome_key:'Under',line:'2.5',
+  market_key:mismatch.marketKey,period:0,accepted_contract:mismatch.accepted};
+ assert.equal(gradeLine(altered,result),null,
+  'A changed selection must never be graded from the original accepted quote');
+ const unknown=offer('Unknown Compound Special','A + B',{hold:'NATIVE_FINAL_RULE_UNMAPPED'});
+ const unknownLine={market_name:unknown.market,outcome_name:unknown.outcome,outcome_key:unknown.outcome,
+  line:unknown.line,market_key:unknown.marketKey,period:0,accepted_contract:unknown.accepted};
+ assert.equal(gradeLine(unknownLine,result),null,
+  'An unknown native composite must remain pending rather than being guessed');
+}
+
 // Regression: native Zizobet Correct Score Rest of Match tickets can
 // carry a legacy NATIVE_FINAL_RULE_UNMAPPED hold. The frozen (from 0:0)
 // score and verified final 0:6 must settle as WON, not remain PENDING.
