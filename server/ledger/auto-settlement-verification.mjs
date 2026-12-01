@@ -130,6 +130,8 @@ function evidenceSignature(row,status){
  const contract=parseJson(row.live_contract)??accepted.liveContract??accepted.contract??null;
  const event=contract?.event;
  const cardColor=contract?.cardColor;
+ const penaltyMarket=/\bpenalt(?:y|ies)\s+shootout\b/i.test(String(row.market_name??''))&&
+  /\bwinning\s+margins?\b/i.test(String(row.market_name??''));
  const scoped=['goal','corner','card','foul'].includes(event);
  const allCoverage=parseJson(row.coverage)??[];
  const allFacts=parseJson(row.event_facts)??[];
@@ -166,8 +168,7 @@ function evidenceSignature(row,status){
  // Penalty markets are held against their own result scope. Include the
  // validated pre-shootout baseline so a later correction of the regular FT
  // score restarts verification instead of paying from stale shootout evidence.
- if(/\\bpenalt(?:y|ies)\\s+shootout\\b/i.test(String(row.market_name??''))&&
-    /\\bwinning\\s+margins?\\b/i.test(String(row.market_name??''))){
+ if(penaltyMarket){
   result={regularScore:{source:row.result_source??null,
     home:row.home_score??null,away:row.away_score??null,
     finishedAt:row.result_finished_at??null},
@@ -195,7 +196,10 @@ function evidenceSignature(row,status){
    acceptedContract:accepted,liveContract:contract,
    builderLegs:parseJson(row.builder_legs)
   },
-  result,coverage,eventFacts,liveFrame
+  result,
+  coverage:penaltyMarket?[]:coverage,
+  eventFacts:penaltyMarket?[]:eventFacts,
+  liveFrame:penaltyMarket?{}:liveFrame
  });
 }
 
