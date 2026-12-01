@@ -390,7 +390,7 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
    }else{
     const result=await client.query(`update app_zizobet_dashboard_observation
       set status='conflict',confirmation_source='RESULT_FT_DASHBOARD_MISMATCH',
-       updated_at=now() where id=$1 and status='provisional'`,[row.id]);
+       updated_at=now() where id=$1 and status in ('provisional','manual-review')`,[row.id]);
     conflicts+=result.rowCount??0;
    }
   }
