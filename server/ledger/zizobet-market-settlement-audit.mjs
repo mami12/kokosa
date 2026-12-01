@@ -127,7 +127,9 @@ export function summarizeAllowedZizobetOffers(offers=[]){
 export function diagnosePendingSettlementLine(row){
  const accepted=parseJson(row?.accepted_contract);
  const liveContract=parseJson(row?.live_contract);
- const line={...row,accepted_contract:accepted??row?.accepted_contract??null,
+ const periodValue=Number(row?.period??accepted?.providerPeriod??0);
+ const line={...row,period:Number.isInteger(periodValue)?periodValue:0,
+  accepted_contract:accepted??row?.accepted_contract??null,
   live_contract:liveContract??row?.live_contract??null};
  const result=row?.result??(row?.result_source?{
   source:row.result_source,home_team:row.result_home_team,away_team:row.result_away_team,
@@ -169,7 +171,128 @@ export function diagnosePendingSettlementLine(row){
 }
 
 async function loadPendingAudit(execute,pendingLimit){
- const {rows}=await execute(`select l.match_id,l.market_name,l.outcome_name,l.line,l.period,
+ const {rows}=await execute(`select l.match_id,l.market_name,l.outcome_name,l.line,
+    case when l.accepted_contract->>'providerPeriod' ~ '^-?[0-9]+    mr.source as result_source,mr.home_team as result_home_team,mr.away_team as result_away_team,
+    mr.home_score as result_home_score,mr.away_score as result_away_score,
+    mr.half_home_score as result_half_home_score,mr.half_away_score as result_half_away_score,
+    mr.corners_home as result_corners_home,mr.corners_away as result_corners_away,
+    mr.cards_home as result_cards_home,mr.cards_away as result_cards_away,
+    mr.statistics as result_statistics
+   from app_ticket_line l join app_ticket t on t.id=l.ticket_id
+   left join app_match_result mr on mr.match_id=l.match_id
+   where l.status='PENDING' and t.status='PENDING'
+    and not exists(select 1 from app_settlement_override o where o.line_id=l.id)
+   order by l.match_id,l.id limit $1`,[pendingLimit]);
+ // Run the same read-only legacy Correct Score grid recovery used by the
+ // settlement worker before classifying pending rows. This query only reads
+ // archived provider definitions and mutates the in-memory audit rows.
+ for(const row of rows)row.accepted_contract=parseJson(row.accepted_contract)??row.accepted_contract;
+ await hydrateHeldZizobetScoreGrid(rows,execute);
+ const grouped=new Map(),diagnostics=rows.map(diagnosePendingSettlementLine);
+ for(const row of diagnostics){
+  const key=[row.marketName,row.outcomeName,row.line,row.period,row.reason,row.hold??''].join('|');
+  let group=grouped.get(key);
+  if(!group){group={marketName:row.marketName,outcomeName:row.outcomeName,line:row.line,
+   period:row.period,reason:row.reason,hold:row.hold,count:0,matchIds:[],settlementReasons:[]};grouped.set(key,group);}
+  group.count++;
+  if(group.matchIds.length<6&&!group.matchIds.includes(row.matchId))group.matchIds.push(row.matchId);
+  if(row.settlementReason&&!group.settlementReasons.includes(row.settlementReason)&&group.settlementReasons.length<3)
+   group.settlementReasons.push(row.settlementReason);
+ }
+ const pending=[...grouped.values()].sort((a,b)=>
+  (a.reason==='READY_TO_SETTLE'?-1:0)-(b.reason==='READY_TO_SETTLE'?-1:0)||
+  b.count-a.count||a.marketName.localeCompare(b.marketName));
+ return {totalRows:rows.length,truncated:rows.length>=pendingLimit,
+  readyToSettleRows:diagnostics.filter(row=>row.reason==='READY_TO_SETTLE').length,
+  groups:pending.slice(0,200)};
+}
+
+export async function runZizobetMarketSettlementAudit({
+ request=get,readMatches=getMatches,execute=query,refreshCatalog=refreshMarketCatalog,
+ isEnabled=marketIsEnabled,isAllowedLine=isAllowedTotalLine,sampleLimit=24,pendingLimit=MAX_PENDING,
+ now=()=>new Date()
+}={}){
+ const matchLimit=Math.max(10,Math.min(MAX_MATCHES,Math.floor(Number(sampleLimit)||24)));
+ const pendingCap=Math.max(100,Math.min(MAX_PENDING,Math.floor(Number(pendingLimit)||MAX_PENDING)));
+ const requestedAt=now().toISOString();
+ await refreshCatalog();
+ const [teams,live,pre]=await Promise.all([
+  request(META+'sport/getheader/teams/en'),
+  request(META+'sport/getlivemarkets/en'),
+  request(META+'prematch/getprematchmarketsbysport/en/,1,')
+ ]);
+ const meta=metadataShape(teams,live,pre);
+ const listed=await readMatches({includeEnded:false,limit:2000});
+ const football=(listed??[]).filter(row=>Number(row.sport_id??row.sportId)===1&&
+  ['LIVE','PREMATCH'].includes(String(row.service??'').toUpperCase())&&nativeIdOf(row));
+ const liveRows=football.filter(row=>String(row.service).toUpperCase()==='LIVE');
+ const preRows=football.filter(row=>String(row.service).toUpperCase()==='PREMATCH');
+ const liveCount=Math.min(liveRows.length,Math.ceil(matchLimit/2));
+ const preCount=Math.min(preRows.length,matchLimit-liveCount);
+ const selected=[...liveRows.slice(0,liveCount),...preRows.slice(0,preCount)];
+ if(selected.length<matchLimit){
+  const used=new Set(selected.map(row=>Number(row.match_id)));
+  selected.push(...football.filter(row=>!used.has(Number(row.match_id))).slice(0,matchLimit-selected.length));
+ }
+ const liveSelected=selected.filter(row=>String(row.service).toUpperCase()==='LIVE');
+ const preSelected=selected.filter(row=>String(row.service).toUpperCase()==='PREMATCH');
+ const errors=[],offers=[];
+ const liveResults=await mapLimit(liveSelected,5,async row=>{
+  const id=nativeIdOf(row);
+  try{
+   const detail=await request(CACHE+'live/gamenew/'+id);
+   if(Number(detail?.Match?.GameID)!==id)throw Error('Zizobet live match identity mismatch');
+   for(const market of detail.mk??[]){
+    const marketId=Number(market.ID);
+    if(Number.isSafeInteger(marketId)&&marketId>0)meta.liveMarkets.set(marketId,market);
+   }
+   const normalized=oddsOf(row,Array.isArray(detail.gmk)?detail.gmk:[],meta,true,true);
+   return normalized.filter(quote=>isAllowedLine(quote)&&isEnabled(quote,row)).map(quote=>({scope:'LIVE',quote,matchId:String(row.match_id)}));
+  }catch(error){errors.push({matchId:String(row.match_id),scope:'LIVE',error:String(error?.message??error)});return [];}
+ });
+ offers.push(...liveResults.flat());
+ if(preSelected.length){
+  const results=await mapLimit(preSelected,4,async row=>{
+   const id=nativeIdOf(row);
+   try{
+    // The board endpoint only returns the compact main-market set. The
+    // full-detail endpoint is the same one used when Kokosa opens a match's
+    // complete PREMATCH odds tree, so it exposes the allowed market variants
+    // this audit is meant to validate.
+    const response=await request(META+'prematch/getprematchgamefull/319/'+id);
+    const game=decode(response?.game);
+    if(Number(game?.id)!==id)throw Error('Zizobet PREMATCH full-game identity mismatch');
+    const disabled=new Set((Array.isArray(response?.disableMarkets)?response.disableMarkets:[]).map(Number));
+    const quotes=flattenPrematchQuotes(game).filter(quote=>
+     !disabled.has(Number(quote.mid??quote.marketId??quote.market_id)));
+    const normalized=oddsOf(row,quotes,meta,false,true);
+    return {rows:normalized.filter(quote=>isAllowedLine(quote)&&isEnabled(quote,row))
+     .map(quote=>({scope:'PREMATCH',quote,matchId:String(row.match_id)}))};
+   }catch(error){
+    return {rows:[],error:{matchId:String(row.match_id),scope:'PREMATCH',
+     error:String(error?.message??error)}};
+   }
+  });
+  for(const result of results){
+   offers.push(...result.rows);
+   if(result.error)errors.push(result.error);
+  }
+ }
+ const marketAudit=summarizeAllowedZizobetOffers(offers);
+ const pending=await loadPendingAudit(execute,pendingCap);
+ return {
+  requestedAt,source:'LIVE_ZIZOBET_API',
+  sampledMatches:{total:selected.length,live:liveSelected.length,prematch:preSelected.length},
+  apiMarketDefinitions:{live:live.MarketNames.length,prematch:meta.preMarkets.size},
+  summary:{...marketAudit.summary,apiErrors:errors.length,
+   pendingRows:pending.totalRows,readyToSettlePendingRows:pending.readyToSettleRows},
+  markets:marketAudit.markets,pending:pending.groups,errors:errors.slice(0,30),
+  pendingTruncated:pending.truncated,
+  note:'Market mapping is only a rule-presence check. Pending rows are separately diagnosed against their saved quote and latest stored final-result evidence; this endpoint does not settle or change tickets.'
+ };
+}
+
+      then (l.accepted_contract->>'providerPeriod')::int else 0 end as period,
     l.settlement_reason,l.accepted_contract,l.live_contract,
     mr.source as result_source,mr.home_team as result_home_team,mr.away_team as result_away_team,
     mr.home_score as result_home_score,mr.away_score as result_away_score,
