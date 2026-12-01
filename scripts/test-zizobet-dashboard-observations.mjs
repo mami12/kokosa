@@ -2,6 +2,7 @@ import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
 import {enrichDashboardActors} from '../server/stats-providers/primary-actor-enrichment.mjs';
 import {backupIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
+import {infoOf} from '../server/zizobet/normalize.mjs';
 import {
  archiveZizobetDashboardObservation,
  confirmZizobetDashboardObservationsFromTimeline,
@@ -730,6 +731,21 @@ assert.equal(partialFactWrites[0].args[1],122);
 assert.equal(partialFactWrites[0].args[6],'Missing Secondary Scorer');
 console.log('PASS Dashboard actor enrichment: complete team/kind ordinals only, source provenance, ambiguous order rejected, primary actors preserved');
 
+const awaitingPenaltyInfo=infoOf({match_id:8899,service:'LIVE'},
+ {EventStatus:40,Score:[4,4]},
+ {statuses:new Map([['1_40','Awaiting Penalty']])},{penaltyPhase:true});
+assert.equal(awaitingPenaltyInfo.feedStatus,'Awaiting Penalty',
+ 'an unfinished penalty phase must not be relabelled as a completed match');
+assert.equal(awaitingPenaltyInfo.homeScore,4);
+assert.equal(awaitingPenaltyInfo.awayScore,4);
+const completedPenaltyInfo=infoOf({match_id:8899,service:'LIVE'},
+ {EventStatus:40,Score:[8,7]},
+ {statuses:new Map([['1_40','Penalty Shootout']])},{penaltyPhase:true});
+assert.equal(completedPenaltyInfo.feedStatus,'After Penalties',
+ 'a completed shootout must publish a final status accepted by result archival');
+assert.deepEqual(completedPenaltyInfo.penaltyShootoutScore,{home:8,away:7});
+assert.equal(completedPenaltyInfo.homeScore,undefined,
+ 'shootout score must never overwrite the regular 90/120-minute result');
 const penaltyBase={source:'ZIZOBET',home_team:'CE Europa',away_team:'Rayo Vallecano',home_score:4,away_score:4};
 const penaltySnapshot={
  match_id:8899,observed_at:at(840),finished:true,phase:'penalties',
