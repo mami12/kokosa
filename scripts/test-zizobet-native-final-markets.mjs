@@ -1,9 +1,10 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
-import {gradeLine,hasRequiredSettlementEvidence} from '../server/ledger/settler.mjs';
+import {gradeLine,hasRequiredSettlementEvidence,gradeHeldNativeCombo,hydrateHeldZizobetScoreGrid} from '../server/ledger/settler.mjs';
 import {liveContract} from '../server/ledger/live-contract-rules.mjs';
 import {nativeZizobetContractRow} from '../server/ledger/native-zizobet-contract.mjs';
 import {gradeWinningMethod} from '../server/ledger/winning-method.mjs';
+import {oddsOf} from '../server/zizobet/normalize.mjs';
 
 const result={
  home_team:'Chelsea Women',away_team:'Paris Saint-Germain Women',
@@ -74,6 +75,50 @@ assert.equal(starredAwayCorners.market_name,'* Total Corners awayteam',
  'The user-facing ticket title remains unchanged');
 assert.equal(starredAwayCorners.accepted_contract.providerMarketName,'* Total Corners awayteam',
  'The immutable accepted Zizobet quote remains unchanged');
+
+// A statistic hold must reach the existing exact-statistic recovery branch.
+// Previously its code existed below, but the top-level reason allowlist rejected
+// it first, leaving verified Zizobet final card totals permanently PENDING.
+const heldNativeCards=quote('Total cards','Over',{
+ line:'1.5',market_key:'zizobet:total-cards',outcome_key:'Over',
+ accepted_contract:{
+  sourceProviderId:'ZIZOBET',settlementHold:'NATIVE_STATISTIC_UNMAPPED',
+  providerMarketName:'Total cards',providerOutcomeName:'Over',
+  providerMarketKey:'zizobet:total-cards',providerOutcomeKey:'Over',
+  line:'1.5',providerPeriod:0
+ }
+});
+assert.equal(hasRequiredSettlementEvidence(heldNativeCards,result),true,
+ 'verified Zizobet card counters are enough for a supported aggregate total');
+assert.equal(gradeHeldNativeCombo(heldNativeCards,result),'WON',
+ 'NATIVE_STATISTIC_UNMAPPED must be allowed into the existing statistic recovery path');
+
+// Legacy Correct Score Other tickets can recover their missing grid from
+// the exact archived Zizobet football definition. Conflicting definitions
+// are deliberately not guessed.
+const legacyOtherScore=held('Correct Score','Other home win','',{
+ settlementHold:'NATIVE_SCORE_GRID_UNAVAILABLE',
+ nativeMarketId:'472',nativeMarketName:'Correct score'
+});
+const definitionRows=[{
+ native_market_id:'472',native_market_name:'Correct score',scope:'PREMATCH',
+ definition:{pos:[{id:1,nm:'0:0'},{id:2,nm:'1:0'},{id:3,nm:'2:1'},{id:4,nm:'Any other score'}]}
+}];
+assert.equal(await hydrateHeldZizobetScoreGrid([legacyOtherScore],
+ async()=>({rows:definitionRows})),1,'one exact archived dictionary definition hydrates one legacy ticket');
+assert.deepEqual(legacyOtherScore.accepted_contract.nativeMarketOutcomes,['0:0','1:0','2:1']);
+assert.equal(gradeHeldNativeCombo(legacyOtherScore,{...result,home_score:3,away_score:1}),'WON',
+ 'a legacy Other home win settles from the frozen/recovered provider grid');
+const ambiguousOtherScore=held('Correct Score','Other home win','',{
+ settlementHold:'NATIVE_SCORE_GRID_UNAVAILABLE',
+ nativeMarketId:'472',nativeMarketName:'Correct score'
+});
+assert.equal(await hydrateHeldZizobetScoreGrid([ambiguousOtherScore],async()=>({rows:[
+ ...definitionRows,
+ {native_market_id:'472',native_market_name:'Correct score',scope:'LIVE',
+  definition:{pos:[{id:1,nm:'0:0'},{id:2,nm:'1:0'},{id:3,nm:'3:1'},{id:4,nm:'Any other score'}]}}
+]})),0,'conflicting LIVE/PREMATCH grids do not rewrite a legacy wager');
+assert.equal(ambiguousOtherScore.accepted_contract.nativeMarketOutcomes,undefined);
 
 const heldMultiscore=held('Multiscores','Other home win','',{
  nativeMarketOutcomes:['1:0','2:0','2:1','0:1','0:2']
@@ -147,6 +192,44 @@ for(const [selection,choice] of [['Over','over'],['Under','under']]) {
 assert.equal(liveContract(quote(
  'Goal in first 10 min. (00:00 - 09:59) (0.5)','Over',{line:'1.5'}
 )),null);
+
+// Zizobet's full PREMATCH dictionary, not the currently visible sibling
+// quotes, defines the complete exact-score grid used by "Any other score".
+const providerScoreDefinition={
+ ID:472,Name:'Correct score',pos:[
+  {id:1,nm:'0:0'},{id:2,nm:'1:0'},{id:3,nm:'Any other score'},{id:4,nm:'2:1'}
+ ]
+};
+const scoreRows=oddsOf(
+ {match_id:77,home:'Chelsea Women',away:'Paris Saint-Germain Women'},
+ [
+  {id:'score-00',mid:472,pos:1,coef:3.2,lock:0,res:0},
+  {id:'score-other',mid:472,pos:3,coef:5.8,lock:0,res:0}
+ ],
+ {preMarkets:new Map([[472,providerScoreDefinition]]),liveMarkets:new Map(),positions:new Map()},
+ false
+);
+assert.equal(scoreRows.length,2,'both currently quoted Correct Score selections are retained');
+assert.deepEqual(scoreRows[0].nativeMarketOutcomes,['0:0','1:0','2:1'],
+ 'the whole native score definition is attached even when only some sibling odds are visible');
+const otherScoreRow=scoreRows.find(row=>row.outcomeName==='Any other score');
+assert.deepEqual(otherScoreRow?.nativeMarketOutcomes,['0:0','1:0','2:1']);
+assert.equal(gradeLine({
+ market_name:otherScoreRow.marketName,outcome_name:otherScoreRow.outcomeName,
+ outcome_key:otherScoreRow.outcomeKey,live_contract:{
+  version:1,kind:'correct-score-grid',
+  grid:otherScoreRow.nativeMarketOutcomes.map(value=>value.split(':').map(Number))
+ }
+},{...result,home_score:0,away_score:3}),'WON',
+ 'an exact final score outside the provider-defined grid wins Any other score');
+assert.equal(gradeLine({
+ market_name:otherScoreRow.marketName,outcome_name:otherScoreRow.outcomeName,
+ outcome_key:otherScoreRow.outcomeKey,live_contract:{
+  version:1,kind:'correct-score-grid',
+  grid:otherScoreRow.nativeMarketOutcomes.map(value=>value.split(':').map(Number))
+ }
+},{...result,home_score:2,away_score:1}),'LOST',
+ 'an exact final score inside the provider-defined grid loses Any other score');
 
 // Native placeholders are decoded with fixture names supplied by the server.
 const nativeOffer=(id,title,params,outcome='1:1')=>({
