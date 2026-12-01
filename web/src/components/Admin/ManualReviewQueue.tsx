@@ -502,9 +502,11 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                       : observation.cardColor === 'yellow' ? 'Kartoni i verdhë' : 'Karton')
                     : observation.kind;
               const aggregateCorrection = observation.observationType === 'aggregate_dashboard_correction';
-              const eventLabel = aggregateCorrection
-                ? 'Korrigjim agregat · ' + kindLabel
-                : kindLabel + ' #' + observation.counterOrdinal;
+              const eventLabel = observation.kind === 'goal' && observation.phase === 'penalties'
+                ? 'Penallti #' + observation.counterOrdinal
+                : aggregateCorrection
+                  ? 'Korrigjim agregat · ' + kindLabel
+                  : kindLabel + ' #' + observation.counterOrdinal;
               const clockMinute = observation.observedClockMinute;
               const clockSecond = observation.observedClockSecond;
               const observedClock = clockMinute == null ? 'Ora nuk u ruajt'
