@@ -7,6 +7,7 @@ import {gradePlayerGoalSpecial} from './player-goal-specials.mjs';
 import {gradeHalfExactFacts} from './half-exact-markets.mjs';
 import {gradeHalfCombination} from './half-combinations.mjs';
 import {gradePeriodGoalTotal} from './period-goal-totals.mjs';
+import {canonicalZizobetEventId} from './canonical-event-id.mjs';
 /**
  * Persistent PRIMARY-feed football incidents. Provider IDs and player names are
  * preserved verbatim. Only an incident list reconciled with the same provider's
@@ -60,6 +61,23 @@ alter table app_match_event_fact add column if not exists fotmob_verified boolea
 alter table app_match_event_fact add column if not exists supplemental_player_name text;
 alter table app_match_event_fact add column if not exists supplemental_actor_provider text;
 alter table app_match_event_fact add column if not exists supplemental_verified boolean not null default false;
+alter table app_match_event_fact add column if not exists canonical_event_id text;
+create index if not exists app_match_event_fact_canonical_idx
+ on app_match_event_fact(match_id,canonical_event_id)
+ where canonical_event_id is not null;
+with ranked as (
+ select ctid,row_number() over(
+   partition by match_id,kind,team,coalesce(card_color,'')
+   order by minute,seconds nulls last,sequence nulls last,provider_event_id
+ ) as ordinal,match_id,kind,team,card_color
+ from app_match_event_fact
+ where provider='zizobet' and canonical_event_id is null and active=true
+)
+update app_match_event_fact f
+ set counter_ordinal=r.ordinal,
+     canonical_event_id='zizobet:'||r.match_id||':'||r.kind||':'||r.team||':'||
+       coalesce(r.card_color,'none')||':'||r.ordinal
+ from ranked r where f.ctid=r.ctid;
 create index if not exists app_match_event_fact_lookup
  on app_match_event_fact(match_id,provider,kind,active,minute,seconds);
 create table if not exists app_match_event_source_state (
@@ -169,11 +187,25 @@ export async function persistVerifiedEventFacts(matchId, frame, execute, observe
    events:relevant.map(e=>[String(e.id),e.team,e.minute,e.seconds??null,e.sequence??null,e.cardColor??null,e.ownGoal??null,e.playerId??null,e.player??null])
      .sort((a,b)=>a[0].localeCompare(b[0]))
   })).digest('hex');
-  const facts=relevant.map(e=>({id:String(e.id),team:e.team,minute:e.minute,seconds:e.seconds??null,sequence:Number.isSafeInteger(e.sequence)?e.sequence:null,
-   playerId:e.playerId==null?null:String(e.playerId),
-   playerName:typeof e.player==='string'?e.player:null,
-   ownGoal:typeof e.ownGoal==='boolean'?e.ownGoal:null,
-   cardColor:kind==='card'?e.cardColor??null:null,phase:e.phase??null}));
+  const ordinalCounts=new Map();
+  const orderedRelevant=[...relevant].sort((a,b)=>Number(a.minute)-Number(b.minute)||
+   Number(a.seconds??0)-Number(b.seconds??0)||
+   Number(a.sequence??0)-Number(b.sequence??0));
+  const facts=orderedRelevant.map(e=>{
+   const cardColor=kind==='card'?e.cardColor??e.card_color??null:null;
+   const ordinalKey=[e.team,cardColor??''].join('|');
+   const counterOrdinal=(ordinalCounts.get(ordinalKey)??0)+1;
+   ordinalCounts.set(ordinalKey,counterOrdinal);
+   return {
+    id:String(e.id),team:e.team,minute:e.minute,seconds:e.seconds??null,
+    sequence:Number.isSafeInteger(e.sequence)?e.sequence:null,
+    playerId:e.playerId==null?null:String(e.playerId),
+    playerName:typeof e.player==='string'?e.player:null,
+    ownGoal:typeof e.ownGoal==='boolean'?e.ownGoal:null,
+    cardColor,phase:e.phase??null,counterOrdinal,
+    canonicalEventId:canonicalZizobetEventId(matchId,kind,e.team,cardColor,counterOrdinal)
+   };
+  });
   // The source event set is content-addressed. A second identical poll
   // MUST advance evidence confirmation but MUST NOT rewrite every incident.
   // This matters with hundreds of fixtures and a small PostgreSQL server.
@@ -185,12 +217,13 @@ export async function persistVerifiedEventFacts(matchId, frame, execute, observe
      and not(provider_event_id=any($3::text[]))`,[matchId,kind,identifiers]);
   if(facts.length)await execute(`insert into app_match_event_fact
     (match_id,provider,provider_event_id,kind,team,minute,seconds,sequence,player_id,
-     player_name,card_color,own_goal,phase,active)
+     player_name,card_color,own_goal,phase,active,counter_ordinal,canonical_event_id,minute_source)
     select $1,'zizobet',f.id,$2,f.team,f.minute,f.seconds,f.sequence,f.player_id,
-     f.player_name,f.card_color,f.own_goal,f.phase,true
+     f.player_name,f.card_color,f.own_goal,f.phase,true,f.counter_ordinal,f.canonical_event_id,'zizobet_timeline'
     from jsonb_to_recordset($3::jsonb)
      as f(id text,team text,minute integer,seconds numeric,sequence integer,player_id text,
-       player_name text,card_color text,own_goal boolean,phase text)
+       player_name text,card_color text,own_goal boolean,phase text,counter_ordinal integer,
+       canonical_event_id text)
     on conflict(match_id,provider,provider_event_id,kind) do update
     set team=excluded.team,minute=excluded.minute,seconds=excluded.seconds,sequence=excluded.sequence,
         player_id=excluded.player_id,player_name=excluded.player_name,
@@ -238,10 +271,13 @@ export async function persistVerifiedEventFacts(matchId, frame, execute, observe
           and (excluded.player_name is null or app_match_event_fact.supplemental_player_name is null
                or lower(excluded.player_name)=lower(app_match_event_fact.supplemental_player_name))
           then app_match_event_fact.supplemental_actor_provider else null end,
-        phase=excluded.phase,active=true,observed_at=now()`,
+        phase=excluded.phase,counter_ordinal=excluded.counter_ordinal,
+        canonical_event_id=excluded.canonical_event_id,minute_source=excluded.minute_source,
+        active=true,observed_at=now()`,
    [matchId,kind,JSON.stringify(facts.map(f=>({
     id:f.id,team:f.team,minute:f.minute,seconds:f.seconds,sequence:f.sequence,player_id:f.playerId,
-    player_name:f.playerName,card_color:f.cardColor,own_goal:f.ownGoal,phase:f.phase})))]);
+    player_name:f.playerName,card_color:f.cardColor,own_goal:f.ownGoal,phase:f.phase,
+    counter_ordinal:f.counterOrdinal,canonical_event_id:f.canonicalEventId})))]);
   }
   await execute(`insert into app_match_event_coverage
     (match_id,provider,kind,through_minute,count_home,count_away,complete,
