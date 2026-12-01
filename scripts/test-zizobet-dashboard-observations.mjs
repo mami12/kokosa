@@ -6,6 +6,7 @@ import {
  archiveZizobetDashboardObservation,
  confirmZizobetDashboardObservationsFromTimeline,
  reconcileZizobetDashboardFinalObservations,
+ dashboardPenaltyResultCandidate,
  listZizobetDashboardObservations
 } from '../server/ledger/zizobet-dashboard-observations.mjs';
 
@@ -727,5 +728,25 @@ assert.equal(partialAuditWrites.length,1);
 assert.equal(partialFactWrites[0].args[1],122);
 assert.equal(partialFactWrites[0].args[6],'Missing Secondary Scorer');
 console.log('PASS Dashboard actor enrichment: complete team/kind ordinals only, source provenance, ambiguous order rejected, primary actors preserved');
+
+const penaltyBase={source:'ZIZOBET',home_team:'CE Europa',away_team:'Rayo Vallecano',home_score:4,away_score:4};
+const penaltySnapshot={
+ match_id:8899,observed_at:at(840),finished:true,phase:'penalties',
+ payload:{finished:true,phase:'penalties',score:{home:4,away:4},
+  penaltyBaseScore:{home:4,away:4},penaltyScore:{home:4,away:3}}
+};
+const penaltyCandidate=dashboardPenaltyResultCandidate(penaltySnapshot,penaltyBase);
+assert.deepEqual(penaltyCandidate,{
+ homeTeam:'CE Europa',awayTeam:'Rayo Vallecano',homeScore:4,awayScore:3,
+ baseHomeScore:4,baseAwayScore:4,source:'ZIZOBET',recordedAt:at(840)
+});
+assert.equal(dashboardPenaltyResultCandidate(penaltySnapshot,{...penaltyBase,home_score:3}),null,
+ 'a shootout snapshot must match the independently archived regular score');
+assert.equal(dashboardPenaltyResultCandidate({...penaltySnapshot,finished:false},penaltyBase),null,
+ 'an in-progress shootout cannot be persisted as final');
+assert.equal(dashboardPenaltyResultCandidate({...penaltySnapshot,
+ payload:{...penaltySnapshot.payload,penaltyScore:{home:4,away:4}}},penaltyBase),null,
+ 'a tied shootout result is not decisive');
+console.log('PASS separate Dashboard penalty score: finished phase, exact regular-score baseline and decisive shootout result required');
 
 console.log('PASS Zizobet Dashboard kickoff snapshots, safe deltas, Timeline reconciliation, VAR audit and FT confirmation');
