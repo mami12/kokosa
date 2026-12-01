@@ -200,9 +200,11 @@ export function infoOf(row,game,meta,{penaltyPhase=false}={}){
  const hasOpenOdds=row.service==='LIVE'
   ? liveOpen===undefined?undefined:liveOpen&&status!==40
   : prematchOpen;
+ const finalAfterPenalty=status===40&&isPenaltyPhase&&!awaitingPenalty;
  const info={matchId:row.match_id,
-  feedStatus:phaseIsPenalty?(phaseLabel|| (status===40?'After Penalties':'Awaiting Penalty')):
-   penaltyPhase&&status===40?'After Penalties':
+  feedStatus:finalAfterPenalty?'After Penalties':
+   phaseIsPenalty?(phaseLabel||'Awaiting Penalty'):
+   penaltyPhase&&status===40&&!awaitingPenalty?'After Penalties':
    status===40&&score?'Finished':status===40?'Result Pending':
    phase==='1st half'?'First Half':phase==='2nd half'?'Second Half':phase??(row.service==='LIVE'?'Live':'Not Started'),
   ...(hasOpenOdds===undefined?{}:{hasOpenOdds})};
