@@ -688,7 +688,17 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
       'update app_match_event_fact set active=false,observed_at=now() where dashboard_observation_id=$1',[row.id]);
    }
   }
-  for(const matchId of [...new Set(rows.map(row=>Number(row.match_id))) ]){
+  const snapshotFinalResults=(await client.query(`select distinct on(s.match_id)
+     s.match_id,r.home_score,r.away_score,r.corners_home,r.corners_away,r.statistics,r.source
+    from app_zizobet_dashboard_snapshot s
+    join app_match_result r on r.match_id=s.match_id and r.source='ZIZOBET'
+    where s.finished=true
+    order by s.match_id,s.observed_at desc,s.id desc`)).rows;
+  const finalResultsByMatch=new Map(snapshotFinalResults.map(row=>[Number(row.match_id),row]));
+  const matchIds=[...new Set([
+   ...rows.map(row=>Number(row.match_id)),...snapshotFinalResults.map(row=>Number(row.match_id))
+  ])];
+  for(const matchId of matchIds){
    const snapshot=(await client.query(
     'select * from app_zizobet_dashboard_snapshot where match_id=$1 order by observed_at desc,id desc limit 1',
     [matchId])).rows[0];
@@ -696,12 +706,7 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
    let snapshotPayload=snapshot.payload;
    if(typeof snapshotPayload==='string'){try{snapshotPayload=JSON.parse(snapshotPayload);}catch{snapshotPayload={};}}
    const pair=value=>validPair(value)?{home:Number(value.home),away:Number(value.away)}:null;
-   const finalObservation=rows.find(row=>Number(row.match_id)===matchId);
-   const dashboardFinalResult=finalObservation?{
-    home_score:finalObservation.home_score,away_score:finalObservation.away_score,
-    corners_home:finalObservation.corners_home,corners_away:finalObservation.corners_away,
-    statistics:finalObservation.statistics,source:finalObservation.source
-   }:null;
+   const dashboardFinalResult=finalResultsByMatch.get(matchId)??null;
    await syncConfirmedDashboardFacts(client,matchId,{
     observedAt:snapshot.observed_at,clockMinute:asInt(snapshot.observed_clock_minute),
     finished:true,counters:{
@@ -710,6 +715,7 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
      foul:pair(snapshotPayload?.counters?.foul)
     },phase:snapshot.phase,finalResult:dashboardFinalResult
    });
+  }
   }
   await client.query('commit');
   return {examined,confirmed,conflicts};
