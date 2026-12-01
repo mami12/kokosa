@@ -65,6 +65,9 @@ type DashboardObservation = {
   eventSeconds: number | null;
   providerEventId?: string | null;
   playerName?: string | null;
+  supplementalPlayerName?: string | null;
+  supplementalActorProvider?: string | null;
+  supplementalVerified?: boolean;
   status: string;
   confirmationSource?: string | null;
 };
@@ -507,7 +510,16 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                     {observation.retractedAt && (
                       <span className="text-text-secondary">U tërhoq: {formatDateTime(observation.retractedAt)}</span>
                     )}
-                    {observation.playerName && <span className="text-white">{observation.playerName}</span>}
+                    {(observation.playerName || observation.supplementalPlayerName) && (
+                      <span className="text-white">
+                        {observation.playerName || observation.supplementalPlayerName}
+                        {!observation.playerName && observation.supplementalPlayerName && (
+                          <span className="ml-1 text-text-secondary">
+                            ({observation.supplementalActorProvider?.toUpperCase() || 'API'} · emër ndihmës)
+                          </span>
+                        )}
+                      </span>
+                    )}
                     {observation.providerEventId && <span className="text-text-secondary">ID: {observation.providerEventId}</span>}
                     {observation.confirmationSource && <span className="text-text-secondary">Burimi: {observation.confirmationSource}</span>}
                     {observation.eventMinute == null && (status === 'confirmed-by-final-result' || status === 'provisional') &&
