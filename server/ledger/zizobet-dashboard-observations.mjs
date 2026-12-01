@@ -450,7 +450,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
   }
 
   const dashboardFinalResult=payload.finished===true?(await client.query(
-   "select home_score,away_score,corners_home,corners_away,statistics,source from app_match_result where match_id=$1 and source='ZIZOBET' order by observed_at desc limit 1",
+   "select home_score,away_score,corners_home,corners_away,statistics,source from app_match_result where match_id=$1 and source='ZIZOBET' order by finished_at desc limit 1",
    [matchId])).rows[0]??null:null;
   await syncConfirmedDashboardFacts(client,matchId,{
    observedAt:observed,clockMinute,finished:payload.finished===true,
@@ -628,7 +628,7 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
    }
    const confirmedAt=now();
    const dashboardFinalResult=snapshot.finished===true?(await client.query(
-    "select home_score,away_score,corners_home,corners_away,statistics,source from app_match_result where match_id=$1 and source='ZIZOBET' order by observed_at desc limit 1",
+    "select home_score,away_score,corners_home,corners_away,statistics,source from app_match_result where match_id=$1 and source='ZIZOBET' order by finished_at desc limit 1",
     [id])).rows[0]??null:null;
    await syncConfirmedDashboardFacts(client,id,{
     observedAt:confirmedAt,clockMinute:asInt(snapshot.observed_clock_minute),
