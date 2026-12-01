@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {LEDGER_SQL} from '../server/ledger/schema.mjs';
 import {normalizeLiveFrame} from '../server/ledger/live-observation-store.mjs';
-import {gradeStoredEventContract,persistVerifiedEventFacts} from '../server/ledger/match-event-facts.mjs';
+import {MATCH_EVENT_FACT_SQL,gradeStoredEventContract,persistVerifiedEventFacts} from '../server/ledger/match-event-facts.mjs';
 import {providerTimeline} from '../server/live-event-timeline.mjs';
 import {parseHalfTotal} from '../server/ledger/live-contract-rules.mjs';
 import {parseParityMarket} from '../server/ledger/parity-markets.mjs';
@@ -59,6 +59,7 @@ assert.equal(conflicting.coverage.cornerThrough,undefined,
 const db=new PGlite();
 try{
  await db.exec(LEDGER_SQL);
+ await db.exec(MATCH_EVENT_FACT_SQL);
  const run=(sql,params=[])=>db.query(sql,params);
 
  // The primary DB fact ledger must persist the absolute event minute, not
@@ -104,6 +105,45 @@ try{
   'An available but unreconciled Zizobet chronology leaves the market pending');
  assert.equal(historicalFallbackQueries,0,
   'Secondary event timelines cannot override a present primary chronology');
+
+ // Dashboard-only observations are eligible for reconciled FT count markets,
+ // but their observation clock is never substituted for a real event minute
+ // in races, windows, or interval contracts.
+ const dashboardMatch=blockedMatch+1;
+ const dashboardAt=new Date('2026-11-25T11:30:00.000Z');
+ await run(`insert into app_match_event_fact
+  (match_id,provider,provider_event_id,kind,team,minute,phase,active,
+   dashboard_observation_id,counter_ordinal,minute_source,source_clock_minute,source_clock_second)
+  values($1,'zizobet-dashboard','dashboard-corner-1','corner','home',82,'2nd half',true,
+   9001,1,'zizobet_dashboard',82,17)`,[dashboardMatch]);
+ await run(`insert into app_match_event_coverage
+  (match_id,provider,kind,through_minute,count_home,count_away,complete,observed_at,
+   confirmed_at,card_colors_verified)
+  values($1,'zizobet-dashboard','corner',91,1,0,true,$2,$2,false)`,
+  [dashboardMatch,dashboardAt]);
+ const dashboardResult={home_score:0,away_score:0,corners_home:1,corners_away:0,
+  cards_home:0,cards_away:0,source:'ZIZOBET'};
+ const dashboardCount=await gradeStoredEventContract({
+  id:'00000000-0000-4000-8000-000000000071',match_id:dashboardMatch,
+  market_name:'Total Corners',outcome_name:'Over',
+  live_contract:{version:1,kind:'over',event:'corner',side:null,threshold:0.5}
+ },dashboardResult,{execute:run});
+ assert.equal(dashboardCount,'WON',
+  'A complete Dashboard count can settle a full-time aggregate over market');
+ const dashboardWindow=await gradeStoredEventContract({
+  id:'00000000-0000-4000-8000-000000000072',match_id:dashboardMatch,
+  market_name:'Corners 80-90',outcome_name:'Over',
+  live_contract:{version:1,kind:'window-total',event:'corner',from:80,to:90,choice:'over',threshold:0.5}
+ },dashboardResult,{execute:run});
+ assert.equal(dashboardWindow,null,
+  'Dashboard observation minute is not proof that the corner occurred in 80-90');
+ const dashboardRace=await gradeStoredEventContract({
+  id:'00000000-0000-4000-8000-000000000073',match_id:dashboardMatch,
+  market_name:'Race to 2 Corners',outcome_name:'Home',
+  live_contract:{version:1,kind:'race',event:'corner',target:2,side:'home'}
+ },dashboardResult,{execute:run});
+ assert.equal(dashboardRace,null,
+  'Dashboard facts do not establish event order for Race to X');
 
  // Repeated provider IDs at the same clock are distinct ordered incidents.
  const sequenceMatch=7199977;
