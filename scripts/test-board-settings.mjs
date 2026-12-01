@@ -10,7 +10,7 @@ const row=(id,country,name,service='PREMATCH',start='2026-11-27T18:00:00+01:00')
    start_at:start,home:'Home',away:'Away',sport_id:18};
 };
 
-// The exact user list is the only public board whitelist.
+// Curated competitions keep their priority; all other real football leagues are also public.
 const fixtures=[
  row(1,'england','League One'),
  row(2,'sweden','Superettan'),
@@ -26,15 +26,17 @@ const fixtures=[
  row(12,'england','League Two','LIVE'),
 ];
 assert.ok(fixtures.slice(0,9).every(r=>competitionPriority(r).rank!==null));
-assert.equal(competitionPriority(fixtures[9]).rank,null,'unlisted Italian cup excluded');
-assert.equal(competitionPriority(fixtures[11]).rank,null,'unlisted LIVE league excluded');
+assert.equal(competitionPriority(fixtures[9]).allowed,true,'unlisted Italian cup is visible');
+assert.equal(competitionPriority(fixtures[9]).rank,null,'unlisted Italian cup has no invented rank');
+assert.equal(competitionPriority(fixtures[11]).allowed,true,'unlisted LIVE league is visible');
+assert.equal(competitionPriority(fixtures[11]).rank,null,'unlisted LIVE league has no invented rank');
 
 const selected=selectPublishedMatches(fixtures,{prematchLimit:0});
-assert.deepEqual(selected.rows.map(r=>r.match_id),[11,8,3,1,5,6,4,7,9,2],
+assert.deepEqual(selected.rows.map(r=>r.match_id),[11,12,8,3,1,5,6,4,7,9,2,10],
  'LIVE first; then exact competition order; kickoff date and provider arrival must not move higher-ranked competitions');
-assert.equal(selected.summary.live,1);
-assert.equal(selected.summary.availablePrematch,9);
-assert.equal(selected.summary.visiblePrematch,9);
+assert.equal(selected.summary.live,2);
+assert.equal(selected.summary.availablePrematch,10);
+assert.equal(selected.summary.visiblePrematch,10);
 assert.equal(fixtures[0].listing_priority,undefined,'presentation sorting does not mutate feed facts');
 
 const reversed=selectPublishedMatches([...fixtures].reverse(),{prematchLimit:0});
@@ -58,17 +60,17 @@ const dateOrder=selectPublishedMatches([
 ],{prematchLimit:0});
 assert.deepEqual(dateOrder.rows.map(r=>r.match_id),[32,31,30]);
 
-// In-memory endpoint, league totals and feed subscriptions contain only the whitelist.
+// In-memory endpoint, league totals and feed subscriptions retain unlisted real football.
 store.clear();
 store.upsert(fixtures);
-assert.deepEqual(store.getMatches({catalog:true}).map(r=>r.match_id),[11,8,3,1,5,6,4,7,9,2]);
+assert.deepEqual(store.getMatches({catalog:true}).map(r=>r.match_id),[11,12,8,3,1,5,6,4,7,9,2,10]);
 assert.ok(store.getLeagues().every(r=>r.slug!=='italy'||r.live+r.prematch>0));
-assert.equal(store.getMatches({catalog:true}).some(r=>r.match_id===12),false);
-assert.equal(store.getSubscriptionIds({liveLimit:0,prematchLimit:0}).live.includes(12),false);
-assert.equal(store.getCounts().live,1);
+assert.equal(store.getMatches({catalog:true}).some(r=>r.match_id===12),true);
+assert.equal(store.getSubscriptionIds({liveLimit:0,prematchLimit:0}).live.includes(12),true);
+assert.equal(store.getCounts().live,2);
 const plan=filterBoardSubscriptionPlan({live:[11,12],prematch:[1,2,3,4,5,6,7,8,9,10],prematchSoon:[],prematchLater:[],unpriced:[]},selected.rows);
 assert.deepEqual(plan.live,[11,12],'subscription helper preserves LIVE IDs; getSubscriptionIds excludes unlisted LIVE fixtures');
-assert.equal(plan.prematch.includes(10),false);
+assert.equal(plan.prematch.includes(10),true);
 store.clear();
 
-console.log('PASS strict LIVE + PREMATCH competition whitelist, stable 100-item priority, leagues, counts and subscription filters');
+console.log('PASS all real LIVE + PREMATCH football leagues, curated priority, leagues, counts and subscription filters');
