@@ -39,7 +39,6 @@ export const isFinished = (row) => {
    return false;
   // Collector expiry and kickoff extrapolation also set status='ended'!
   // Only a provider-delivered FT signal proves the final score.
-  const feed = String(row.feed_status ?? '').trim().toLowerCase();
   return /^(?:ft|full.?time|finished|ended|after (?:match|penalt(?:y|ies)))(?:\b|$)/.test(feed);
 };
 
