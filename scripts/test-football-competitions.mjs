@@ -51,7 +51,8 @@ const policy = buildCompetitionPolicy(
   new Map([[1,{slug:'england'}],[2,{slug:'japan'}]]),
 );
 assert.equal(policy.get(101).rank, 24);
-assert.equal(policy.get(102).allowed, false);
+assert.equal(policy.get(102).allowed, true,'unlisted real football competitions are temporarily allowed');
+assert.equal(policy.get(102).rank, null);
 assert.equal(policy.get(103).rank, 94);
 
 // E-sports are excluded across provider naming variants, not just one league.
