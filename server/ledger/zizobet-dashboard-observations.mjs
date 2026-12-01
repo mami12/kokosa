@@ -692,7 +692,7 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
      s.match_id,r.home_score,r.away_score,r.corners_home,r.corners_away,r.statistics,r.source
     from app_zizobet_dashboard_snapshot s
     join app_match_result r on r.match_id=s.match_id and r.source='ZIZOBET'
-    where s.finished=true
+    where s.finished=true and r.finished_at>now()-interval '24 hours'
     order by s.match_id,s.observed_at desc,s.id desc`)).rows;
   const finalResultsByMatch=new Map(snapshotFinalResults.map(row=>[Number(row.match_id),row]));
   const matchIds=[...new Set([
