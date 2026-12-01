@@ -615,7 +615,7 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
     confirmed++;
     await client.query(
      `update app_match_event_fact set minute=$2,seconds=coalesce($3,seconds),
-       phase=coalesce($4,phase),player_name=coalesce($5,player),
+       phase=coalesce($4,phase),player_name=coalesce($5,player_name),
        minute_source='zizobet_timeline',active=true,observed_at=$6
       where dashboard_observation_id=$1`,
      [row.id,event.minute,event.seconds,event.phase,event.player,now()]);
