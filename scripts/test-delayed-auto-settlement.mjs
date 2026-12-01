@@ -30,7 +30,7 @@ try{
    accepted_contract jsonb,live_contract jsonb,builder_legs jsonb);
   create table app_match_result(
    match_id bigint primary key,source text,home_score integer,away_score integer,
-   half_home_score integer,half_away_score integer,corners_home integer,corners_away integer,
+   finished_at timestamptz default now(),half_home_score integer,half_away_score integer,corners_home integer,corners_away integer,
    cards_home integer,cards_away integer,statistics jsonb);
   create table app_live_event_cursor(match_id bigint primary key,last_seen_at timestamptz not null);
   create table app_match_event_coverage(
@@ -145,7 +145,30 @@ try{
  assert.equal(stale.ready,false);
  assert.equal(stale.reason,'PRIMARY_OBSERVATION_MISSING_OR_STALE');
 
- console.log('PASS global 5-minute settlement hold, 45-second fresh Zizobet confirmations, and correction reset across 1X2/Next Goal/Totals');
+ // A confirmed final result remains settleable after Zizobet removes the
+ // fixture from the live dashboard. Repeated DB reads must still observe the
+ // exact same score/statistics/event signature for the full five-minute hold.
+ const ticket2='10000000-0000-4000-8000-000000000002';
+ const line2='20000000-0000-4000-8000-000000000006';
+ const match2=88002;
+ await db.query('insert into app_ticket(id,status) values($1,$2)',[ticket2,'PENDING']);
+ await db.query(`insert into app_ticket_line
+  (id,ticket_id,match_id,status,market_key,market_name,line,outcome_key,outcome_name,accepted_contract)
+  values($1,$2,$3,'PENDING','market:Full Time Result','Full Time Result','','1','Home',$4::jsonb)`,
+  [line2,ticket2,match2,JSON.stringify({providerPeriod:0})]);
+ await db.query(`insert into app_match_result
+  (match_id,source,home_score,away_score,finished_at,statistics)
+  values($1,'ZIZOBET',1,0,$2,'{}'::jsonb)`,[match2,date(start-600_000)]);
+ // Deliberately no live cursor: the finished match is no longer polled.
+ const persistedFirst=await verifyAutomaticSettlementBatch(client,[{lineId:line2,ticketId:ticket2,status:'WON'}],{now:start});
+ assert.equal(persistedFirst.length,0,'persisted FT evidence still observes the five-minute hold');
+ for(let check=1;check<AUTO_SETTLEMENT_REQUIRED_CHECKS;check++){
+  const at=start+check*AUTO_SETTLEMENT_RECHECK_MS;
+  const matured=await verifyAutomaticSettlementBatch(client,[{lineId:line2,ticketId:ticket2,status:'WON'}],{now:at});
+  assert.equal(matured.length,check===AUTO_SETTLEMENT_REQUIRED_CHECKS-1?1:0,
+   'a finished fixture without fresh dashboard polls must mature from stable persisted final evidence');
+ }
+ console.log('PASS global 5-minute settlement hold, 45-second fresh Zizobet confirmations plus persisted FT rechecks, and correction reset across 1X2/Next Goal/Totals');
 }finally{
  await db.close();
 }
