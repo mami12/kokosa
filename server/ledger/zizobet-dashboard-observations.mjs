@@ -449,9 +449,12 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    }
   }
 
+  const dashboardFinalResult=payload.finished===true?(await client.query(
+   "select home_score,away_score,corners_home,corners_away,statistics,source from app_match_result where match_id=$1 and source='ZIZOBET' order by observed_at desc limit 1",
+   [matchId])).rows[0]??null:null;
   await syncConfirmedDashboardFacts(client,matchId,{
    observedAt:observed,clockMinute,finished:payload.finished===true,
-   counters:{score,corner:corners,yellow,red,foul:fouls},phase
+   counters:{score,corner:corners,yellow,red,foul:fouls},phase,finalResult:dashboardFinalResult
   });
 
   // Financial verification frames remain restricted to matches with pending
@@ -624,12 +627,15 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
      }),now()]);
    }
    const confirmedAt=now();
+   const dashboardFinalResult=snapshot.finished===true?(await client.query(
+    "select home_score,away_score,corners_home,corners_away,statistics,source from app_match_result where match_id=$1 and source='ZIZOBET' order by observed_at desc limit 1",
+    [id])).rows[0]??null:null;
    await syncConfirmedDashboardFacts(client,id,{
     observedAt:confirmedAt,clockMinute:asInt(snapshot.observed_clock_minute),
     finished:snapshot.finished===true,counters:{
      score:pairs.goal,corner:pairs.corner,yellow:pairs.yellow,red:pairs.red,
      foul:pair(snapshotPayload?.counters?.foul)
-    },phase:snapshot.phase
+    },phase:snapshot.phase,finalResult:dashboardFinalResult
    });
   }
   await client.query('commit');
@@ -690,13 +696,19 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
    let snapshotPayload=snapshot.payload;
    if(typeof snapshotPayload==='string'){try{snapshotPayload=JSON.parse(snapshotPayload);}catch{snapshotPayload={};}}
    const pair=value=>validPair(value)?{home:Number(value.home),away:Number(value.away)}:null;
+   const finalObservation=rows.find(row=>Number(row.match_id)===matchId);
+   const dashboardFinalResult=finalObservation?{
+    home_score:finalObservation.home_score,away_score:finalObservation.away_score,
+    corners_home:finalObservation.corners_home,corners_away:finalObservation.corners_away,
+    statistics:finalObservation.statistics,source:finalObservation.source
+   }:null;
    await syncConfirmedDashboardFacts(client,matchId,{
     observedAt:snapshot.observed_at,clockMinute:asInt(snapshot.observed_clock_minute),
     finished:true,counters:{
      score:pair(snapshotPayload?.score),corner:pair(snapshotPayload?.counters?.corner),
      yellow:pair(snapshotPayload?.counters?.yellow),red:pair(snapshotPayload?.counters?.red),
      foul:pair(snapshotPayload?.counters?.foul)
-    },phase:snapshot.phase
+    },phase:snapshot.phase,finalResult:dashboardFinalResult
    });
   }
   await client.query('commit');
