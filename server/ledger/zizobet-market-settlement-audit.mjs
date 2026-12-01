@@ -12,7 +12,7 @@ import {getMatches} from '../matches.mjs';
 import {marketIsEnabled} from '../market-catalog.mjs';
 import {refreshMarketCatalog} from './market-catalog-store.mjs';
 import {auditQuotedMarket} from './market-coverage.mjs';
-import {gradeLine,hasRequiredSettlementEvidence} from './settler.mjs';
+import {gradeLine,gradeHeldNativeCombo,hasRequiredSettlementEvidence} from './settler.mjs';
 import {query} from '../db.mjs';
 
 const MAX_MATCHES=80;
@@ -138,8 +138,12 @@ export function diagnosePendingSettlementLine(row){
  }:null);
  let status=null,evidence=false,error=null;
  if(result){
-  try{evidence=hasRequiredSettlementEvidence(line,result);status=gradeLine(line,result);}
-  catch(cause){error=String(cause?.message??cause);}
+  try{
+   const heldStatus=line.accepted_contract?.settlementHold
+    ?gradeHeldNativeCombo(line,result):null;
+   evidence=hasRequiredSettlementEvidence(line,result);
+   status=heldStatus??gradeLine(line,result);
+  }catch(cause){error=String(cause?.message??cause);}
  }
  const finalScore=result&&result.home_score!=null&&result.away_score!=null;
  const hold=text(line.accepted_contract?.settlementHold);
