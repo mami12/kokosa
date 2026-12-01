@@ -1274,27 +1274,6 @@ export async function gradeStoredEventContract(line,result,{execute}={}){
   }
   return primary;
  }
- // Stable Dashboard incidents are an independent Zizobet fallback. Ordered
- // markets require complete reconciled coverage; live windows may use only
- // positive, irreversible evidence from a subsequent stable snapshot.
- if(c&&['goal','corner','card','foul'].includes(c.event)&&
-    !String(c.kind??'').startsWith('player-')&&typeof execute==='function'){
-  const coverage=(await execute(`select complete,confirmed_at
-   from app_match_event_coverage
-   where match_id=$1 and provider='zizobet-dashboard' and kind=$2`,
-   [line.match_id,c.event])).rows[0];
-  const safeLiveKind=['window','window-total'].includes(c.kind);
-  if(coverage?.confirmed_at!=null&&(coverage.complete===true||safeLiveKind)){
-   const dashboard=await gradeSingleEventProvider(line,result,{execute,provider:'zizobet-dashboard'});
-   if(['WON','LOST','VOID'].includes(dashboard)){
-    if(result&&c.event){
-     result._settlementEventSources??={};
-     result._settlementEventSources[c.event]=['zizobet-dashboard'];
-    }
-    return dashboard;
-   }
-  }
- }
  // A present native Zizobet period-corner breakdown is authoritative. If it
  // is malformed or contradicts the final counters, a secondary timeline must
  // not overrule that conflict.
@@ -1311,9 +1290,35 @@ export async function gradeStoredEventContract(line,result,{execute}={}){
  // primary frontend chronology cannot prove; secondary feeds are enrichment,
  // not a replacement chronology.
  const {rows:primaryTimelineState}=await execute(
-  "select timeline_available from app_match_event_source_state where match_id=$1 and provider='zizobet'",
+  "select timeline_available,timeline_complete,timeline_truncated from app_match_event_source_state where match_id=$1 and provider='zizobet'",
   [line.match_id]);
- if(primaryTimelineState[0]?.timeline_available===true)return null;
+ const primaryTimeline=primaryTimelineState[0];
+ // Dashboard is the same bookmaker's fallback chronology. Try it only after
+ // the primary Timeline has been checked, and never let it overrule a complete,
+ // non-truncated primary event list.
+ if(!(primaryTimeline?.timeline_available===true&&primaryTimeline?.timeline_complete===true&&primaryTimeline?.timeline_truncated!==true)){
+  // markets require complete reconciled coverage; live windows may use only
+  // positive, irreversible evidence from a subsequent stable snapshot.
+  if(c&&['goal','corner','card','foul'].includes(c.event)&&
+     !String(c.kind??'').startsWith('player-')&&typeof execute==='function'){
+   const coverage=(await execute(`select complete,confirmed_at
+    from app_match_event_coverage
+    where match_id=$1 and provider='zizobet-dashboard' and kind=$2`,
+    [line.match_id,c.event])).rows[0];
+   const safeLiveKind=['window','window-total'].includes(c.kind);
+   if(coverage?.confirmed_at!=null&&(coverage.complete===true||safeLiveKind)){
+    const dashboard=await gradeSingleEventProvider(line,result,{execute,provider:'zizobet-dashboard'});
+    if(['WON','LOST','VOID'].includes(dashboard)){
+     if(result&&c.event){
+      result._settlementEventSources??={};
+      result._settlementEventSources[c.event]=['zizobet-dashboard'];
+     }
+     return dashboard;
+    }
+   }
+  }
+ }
+ if(primaryTimeline?.timeline_available===true)return null;
  // If Zizobet cannot prove a period/sequence contract from its own event list,
  // the separately verified historical provider timeline may do so. That
  // alternate chronology must independently reconcile to the same FT totals;
