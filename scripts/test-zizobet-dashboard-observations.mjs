@@ -139,6 +139,14 @@ function fakeDatabase(){
      row.status==='timeline-confirmed').sort((a,b)=>Date.parse(b.observed_at)-Date.parse(a.observed_at));
     return {rowCount:rows.length,rows:rows.slice(0,1).map(row=>({id:row.id}))};
    }
+   if(sql.startsWith('select id from app_zizobet_dashboard_observation')&&sql.includes("status='timeline-confirmed'")){
+    const [matchId,kind,team,color,ordinal]=args;
+    const rows=observations.filter(row=>row.match_id===Number(matchId)&&
+     row.observation_type==='event'&&row.kind===kind&&row.team===team&&
+     (row.card_color??'')===(color??'')&&row.counter_ordinal===ordinal&&
+     row.status==='timeline-confirmed').sort((a,b)=>Date.parse(b.observed_at)-Date.parse(a.observed_at));
+    return {rowCount:rows.length,rows:rows.slice(0,1).map(row=>({id:row.id}))};
+   }
    if(sql.startsWith('select id,kind,team,card_color,counter_ordinal,status')){
     const [matchId,kinds]=args;
     const rows=observations.filter(row=>row.match_id===Number(matchId)&&
