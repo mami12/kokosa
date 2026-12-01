@@ -1285,43 +1285,32 @@ export async function gradeStoredEventContract(line,result,{execute}={}){
   c.kind==='score-handicap'&&[1,2].includes(c.half));
  if(officialPeriodCorner&&String(result?.source??'').toUpperCase()==='ZIZOBET'&&
     resultStats?.cornerPeriods!=null)return null;
- // A present Zizobet chronology is authoritative even when incomplete or
- // contradictory. Never let a secondary timeline settle a market that the
- // primary frontend chronology cannot prove; secondary feeds are enrichment,
- // not a replacement chronology.
- const {rows:primaryTimelineState}=await execute(
-  "select timeline_available,timeline_complete,timeline_truncated from app_match_event_source_state where match_id=$1 and provider='zizobet'",
-  [line.match_id]);
- const primaryTimeline=primaryTimelineState[0];
- // Dashboard is the same bookmaker's fallback chronology. Try it only after
- // the primary Timeline has been checked, and never let it overrule a complete,
- // non-truncated primary event list.
- if(!(primaryTimeline?.timeline_available===true&&primaryTimeline?.timeline_complete===true&&primaryTimeline?.timeline_truncated!==true)){
-  // markets require complete reconciled coverage; live windows may use only
-  // positive, irreversible evidence from a subsequent stable snapshot.
-  if(c&&['goal','corner','card','foul'].includes(c.event)&&
-     !String(c.kind??'').startsWith('player-')&&typeof execute==='function'){
-   // Dashboard timestamps are observation clocks, not the official event
-   // minute. Use its reconciled FT totals only for count-based contracts.
-   // First/last/race/sequence/half/interval/window markets wait for Timeline.
-   const dashboardCountKinds=new Set(['over','under','exact','atLeast','range','team-total-goals']);
-   const coverage=dashboardCountKinds.has(c.kind)?(await execute(`select complete,confirmed_at
-    from app_match_event_coverage
-    where match_id=$1 and provider='zizobet-dashboard' and kind=$2`,
-    [line.match_id,c.event])).rows[0]:null;
-   if(coverage?.complete===true&&coverage.confirmed_at!=null){
-    const dashboard=await gradeSingleEventProvider(line,result,{execute,provider:'zizobet-dashboard'});
-    if(['WON','LOST','VOID'].includes(dashboard)){
-     if(result&&c.event){
-      result._settlementEventSources??={};
-      result._settlementEventSources[c.event]=['zizobet-dashboard'];
-     }
-     return dashboard;
-    }
+ // Grade the primary Zizobet Timeline first. If it cannot prove this market,
+// the bookmaker's own Dashboard chronology is the next authority. Individual
+// Dashboard deltas are usable only after a stable follow-up snapshot; the
+// contract grader still waits for a closed scope before negative decisions.
+const {rows:primaryTimelineState}=await execute(
+ "select timeline_available,timeline_complete,timeline_truncated from app_match_event_source_state where match_id=$1 and provider='zizobet'",
+ [line.match_id]);
+const primaryTimeline=primaryTimelineState[0];
+if(c&&['goal','corner','card','foul'].includes(c.event)&&
+   !String(c.kind??'').startsWith('player-')&&typeof execute==='function'){
+ const coverage=(await execute(`select complete,confirmed_at
+  from app_match_event_coverage
+  where match_id=$1 and provider='zizobet-dashboard' and kind=$2`,
+  [line.match_id,c.event])).rows[0];
+ if(coverage?.confirmed_at!=null){
+  const dashboard=await gradeSingleEventProvider(line,result,{execute,provider:'zizobet-dashboard'});
+  if(['WON','LOST','VOID'].includes(dashboard)){
+   if(result&&c.event){
+    result._settlementEventSources??={};
+    result._settlementEventSources[c.event]=['zizobet-dashboard'];
    }
+   return dashboard;
   }
  }
- if(primaryTimeline?.timeline_available===true)return null;
+}
+if(primaryTimeline?.timeline_available===true)return null;
  // If Zizobet cannot prove a period/sequence contract from its own event list,
  // the separately verified historical provider timeline may do so. That
  // alternate chronology must independently reconcile to the same FT totals;
