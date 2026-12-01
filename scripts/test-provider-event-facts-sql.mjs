@@ -147,6 +147,48 @@ try{
  assert.equal(dashboardRace,'WON',
   'Two stable HOME corner increments prove HOME reached two corners first');
 
+ // When Dashboard skipped multiple polls, individual incidents stay unknown.
+ // Final counters can settle count-only markets when they match Zizobet exactly,
+ // without assigning invented event minutes.
+ const aggregateDashboardMatch=dashboardMatch+1;
+ const aggregateObservedAt=new Date('2026-11-25T12:00:00.000Z');
+ await run(`insert into app_match_event_coverage
+  (match_id,provider,kind,through_minute,count_home,count_away,complete,observed_at,
+   confirmed_at,dashboard_count_home,dashboard_count_away,dashboard_yellow_home,
+   dashboard_yellow_away,dashboard_red_home,dashboard_red_away,
+   dashboard_count_complete,dashboard_count_confirmed_at)
+  values($1,'zizobet-dashboard','corner',91,0,0,false,$2,null,2,1,null,null,null,null,true,$2),
+        ($1,'zizobet-dashboard','card',91,0,0,false,$2,null,2,1,1,0,1,1,true,$2)`,
+  [aggregateDashboardMatch,aggregateObservedAt]);
+ const aggregateResult={home_score:2,away_score:1,corners_home:2,corners_away:1,
+  cards_home:2,cards_away:1,statistics:{
+   yellow:{home:1,away:0},red:{home:1,away:1}
+  },source:'ZIZOBET'};
+ const aggregateTotal=await gradeStoredEventContract({
+  id:'00000000-0000-4000-8000-000000000074',match_id:aggregateDashboardMatch,
+  market_name:'Total Corners',outcome_name:'Over',
+  live_contract:{version:1,kind:'over',event:'corner',side:null,threshold:2.5}
+ },aggregateResult,{execute:run});
+ assert.equal(aggregateTotal,'WON',
+  'Dashboard final counters settle a total even when no individual events were fabricated');
+ const aggregateRedCards=await gradeStoredEventContract({
+  id:'00000000-0000-4000-8000-000000000075',match_id:aggregateDashboardMatch,
+  market_name:'Red Cards Exact',outcome_name:'2',
+  live_contract:{version:1,kind:'exact',event:'card',cardColor:'red',side:null,target:2}
+ },aggregateResult,{execute:run});
+ assert.equal(aggregateRedCards,'WON',
+  'Separately reconciled red-card counters support red-card totals');
+ const aggregateTimed=await gradeStoredEventContract({
+  id:'00000000-0000-4000-8000-000000000076',match_id:aggregateDashboardMatch,
+  market_name:'Corners 80-90',outcome_name:'Over',
+  live_contract:{version:1,kind:'window-total',event:'corner',from:80,to:90,choice:'over',threshold:0.5}
+ },aggregateResult,{execute:run});
+ assert.equal(aggregateTimed,null,
+  'An aggregate counter jump cannot invent event minutes for interval markets');
+ assert.equal(Number((await run(`select count(*) as n from app_match_event_fact
+  where match_id=$1 and provider='zizobet-dashboard' and active=true`,[aggregateDashboardMatch])).rows[0].n),0,
+  'Count-only proof must not create false individual event facts');
+
  // Repeated provider IDs at the same clock are distinct ordered incidents.
  const sequenceMatch=7199977;
  const sequenceFrame=normalizeLiveFrame({
