@@ -26,27 +26,33 @@ for (const [country, alias, canonical] of aliases) {
 }
 
 const denied = [
-  ['england','League Two'], ['england','National League'], ['germany','Regionalliga'],
-  ['spain','Segunda División B'], ['italy','Serie D'], ['france','Ligue 4'],
-  ['netherlands','Tweede Divisie'], ['portugal','Liga 3'], ['turkey','2. Lig'],
-  ['scotland','League One'], ['sweden','Ettan'], ['japan','J2 League'],
-  ['republic-of-korea','K League 2'], ['brazil','Brasileirão Série C'],
-  ['argentina','Primera B'], ['mexico','Liga Premier'], ['egypt','Second Division'],
-  ['usa','MLS'], ['england','FA Cup'], ['world','Club Friendlies'],
-  ['world','World Cup Qualification'], ['asia','AFC Champions League Two'],
-  ["europe","UEFA Women's Champions League"], ['world','Virtual Champions League'],
-  ['cyberfifa','Premier League'], ['england','Premier League. Long-term bets (Singles only)'],
+  ['world','Virtual Champions League'], ['cyberfifa','Premier League'],
+  ['world','eSoccer Battle'], ['world','FIFA 26'],
+  ['england','Premier League. Long-term bets (Singles only)'],
 ];
 for (const [country, name] of denied) {
   assert.equal(competitionDecision({ name }, { slug: country }).allowed, false, `${country}: ${name} must be excluded`);
 }
+for (const [country,name] of [
+  ['england','League Two'],['england','National League'],['germany','Regionalliga'],
+  ['italy','Serie D'],['france','Ligue 4'],['portugal','Liga 3'],['japan','J2 League'],
+  ['usa','MLS'],['england','FA Cup'],['world','Club Friendlies'],
+  ['world','World Cup Qualification'],['asia','AFC Champions League Two'],
+  ['europe',"UEFA Women's Champions League"],
+]) assert.equal(competitionDecision({name},{slug:country}).allowed,true,
+  `${country}: ${name} is a real football competition and must be temporarily visible`);
+const unlisted=rankCompetitionRow({match_id:991,tournament_name:'Regional Amateur Cup',category_slug:'unknown-country'});
+assert.equal(unlisted?.competition_rank,null,'Unlisted real football leagues remain visible without an invented rank');
+assert.equal(competitionDecision({name:'Basketball Premier League',sport_name:'basketball'},{slug:'world'}).allowed,false,
+  'An explicitly non-football sport must remain excluded');
 
 const policy = buildCompetitionPolicy(
   new Map([[101,{id:101,name:'Premier League',categoryId:1}],[102,{id:102,name:'League Two',categoryId:1}],[103,{id:103,name:'J1 League',categoryId:2}]]),
   new Map([[1,{slug:'england'}],[2,{slug:'japan'}]]),
 );
 assert.equal(policy.get(101).rank, 24);
-assert.equal(policy.get(102).allowed, false);
+assert.equal(policy.get(102).allowed, true,'unlisted real football competitions are temporarily allowed');
+assert.equal(policy.get(102).rank, null);
 assert.equal(policy.get(103).rank, 94);
 
 // E-sports are excluded across provider naming variants, not just one league.

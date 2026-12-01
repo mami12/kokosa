@@ -19,11 +19,9 @@ const zizoGame=(champ,service='LIVE')=>({
 const zizoPremier=rowOf(zizoGame(10),meta,true);
 const zizoLeagueTwo=rowOf(zizoGame(11),meta,true);
 assert.ok(zizoPremier?.competition_rank!=null,'Zizobet LIVE approved competition gets rank');
-assert.equal(zizoLeagueTwo?.competition_rank,null,'Zizobet LIVE non-approved competition is not published');
-assert.equal(rankCompetitionRow(zizoLeagueTwo),null);
-assert.equal(rankCompetitionRow(zizoLeagueTwo,{allowUnlisted:true}).competition_rank,null,
- 'an unlisted competition can be retained without a public rank only for an already-watched ticket');
-assert.equal(selectPublishedMatches([zizoLeagueTwo],{prematchLimit:0}).rows.length,0);
+assert.equal(zizoLeagueTwo?.competition_rank,null,'Unlisted football remains visible without an invented rank');
+assert.equal(rankCompetitionRow(zizoLeagueTwo)?.competition_rank,null);
+assert.equal(selectPublishedMatches([zizoLeagueTwo],{prematchLimit:0}).rows.length,1);
 
 const ybetsMatch=(name,slug,status=1)=>({
  id:777,type:'match',status,start_time:'2026-11-27T17:00:00Z',
@@ -31,11 +29,11 @@ const ybetsMatch=(name,slug,status=1)=>({
  competitors:{home:{name:'Home FC'},away:{name:'Away FC'}}
 });
 const approved=ybetsMatch('Premier League','england',1);
-const excluded=ybetsMatch('League Two','england',1);
+const unlisted=ybetsMatch('League Two','england',1);
 assert.equal(normalizeMatch(approved).competition_rank!=null,true);
 assert.equal(isAllowedYbetsMatch(approved),true);
-assert.equal(normalizeMatch(excluded).competition_rank,null);
-assert.equal(isAllowedYbetsMatch(excluded),false,
- 'Ybets LIVE and PREMATCH use the same whitelist, not the former LIVE bypass');
+assert.equal(normalizeMatch(unlisted).competition_rank,null);
+assert.equal(isAllowedYbetsMatch(unlisted),true,
+ 'Ybets LIVE and PREMATCH temporarily allow every real football competition');
 
-console.log('PASS Zizobet and Ybets apply the same strict competition whitelist to LIVE and PREMATCH');
+console.log('PASS Zizobet and Ybets temporarily publish all real football competitions for LIVE and PREMATCH');

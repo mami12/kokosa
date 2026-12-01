@@ -88,9 +88,9 @@ check(
 check('league filter', store.getMatches({ league: 'premier-league' }).length === 2);
 check('live sorts before prematch', store.getMatches({})[0].service === 'LIVE');
 store.upsert([mkRow({ match_id: 4, tournament_name: 'League Two', competition_rank: null })]);
-check('unlisted competitions never enter match results', !store.getMatches({ includeEnded: true }).some(match => match.match_id === 4));
-check('unlisted competitions never enter league counts', store.getLeagues().every(league => league.slug === 'premier-league'));
-check('unlisted competitions never enter feed subscriptions', !store.getSubscriptionIds({ liveLimit: 20 }).live.includes(4));
+check('unlisted real football competitions enter match results', store.getMatches({ includeEnded: true }).some(match => match.match_id === 4));
+check('unlisted real football competitions enter league counts', store.getLeagues().length === 1 && store.getLeagues()[0].slug === 'premier-league');
+check('unlisted real football competitions enter feed subscriptions', store.getSubscriptionIds({ liveLimit: 20 }).live.includes(4));
 check(
   'limit/offset',
   store.getMatches({ limit: 1 }).length === 1 &&
@@ -101,10 +101,10 @@ check('getById', store.getById(2)?.home === 'Alpha' && store.getById(9999) === n
 check('knownIds', [...store.knownIds([1, 999, 3])].join() === '1,3');
 
 const leagues = store.getLeagues();
-check('leagues aggregate by slug', leagues.length === 1 && leagues[0].live === 2 && leagues[0].prematch === 1, JSON.stringify(leagues[0]));
+check('leagues aggregate by slug', leagues.length === 1 && leagues[0].live === 3 && leagues[0].prematch === 1, JSON.stringify(leagues[0]));
 
 const counts = store.getCounts();
-check('counts: live/prematch/finished', counts.live === 1 && counts.prematch === 1 && counts.finished === 1, JSON.stringify(counts));
+check('counts: live/prematch/finished', counts.live === 2 && counts.prematch === 1 && counts.finished === 1, JSON.stringify(counts));
 
 const subs = store.getSubscriptionIds({ liveLimit: 1, prematchLimit: 5 });
 check('subscription ids respect limits', subs.live.length === 1 && subs.prematch.length === 1, JSON.stringify(subs));
@@ -115,7 +115,7 @@ check('freshness: all active LIVE feeds counted, including unlisted competitions
 
 // --- expiry ----------------------------------------------------------------------
 const expired = store.expireStale(0, Date.now() + 60 * 60 * 1000); // everything is "old" an hour from now
-check('missing listings suspend unresolved matches instead of inventing FT', expired.length === 1 && store.getMatches({ includeEnded: true }).length === 2);
+check('missing listings suspend unresolved matches instead of inventing FT', expired.length === 1 && store.getMatches({ includeEnded: true }).length === 3);
 check('unconfirmed live match retains its phase and is suspended', store.getById(1).status === 'live' && store.getById(1).listing_stale === true);
 check('reappearing match becomes active again', store.upsert([mkRow({ match_id: 1 })]) === 1 && store.getById(1).active === true);
 // --- subscription tiers (what the pusher subscribes, and how often) --------------

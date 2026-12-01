@@ -44,6 +44,8 @@ let lastUpdatedAt = null;
 let upserts = 0;
 const competitionOrder = new Map();
 const competitionKey = row => `${row.sport_id ?? ''}|${row.tournament_id ?? row.category_slug ?? ''}`;
+const competitionRank = row => row.competition_rank == null ? 100 : Number(row.competition_rank);
+const validCompetitionRank = row => row.competition_rank == null || Number.isInteger(Number(row.competition_rank));
 
 const time = (v) => (v instanceof Date ? v.getTime() : v ? new Date(v).getTime() : 0);
 
@@ -115,7 +117,7 @@ export function getMatches({ service = null, league = null, tournamentId = null,
   const out = [];
 
   for (const match of byId.values()) {
-    if (!match.active || match.competition_rank == null || !Number.isInteger(Number(match.competition_rank))) continue;
+    if (!match.active || !validCompetitionRank(match)) continue;
     if (wantService && match.service !== wantService) continue;
     if (league && match.category_slug !== league) continue;
     if (tournamentId != null && String(match.tournament_id) !== String(tournamentId)) continue;
@@ -131,7 +133,7 @@ export function getMatches({ service = null, league = null, tournamentId = null,
   out.sort(
     (a, b) =>
       (b.service === 'LIVE' ? 1 : 0) - (a.service === 'LIVE' ? 1 : 0) ||
-      Number(a.competition_rank) - Number(b.competition_rank) ||
+      competitionRank(a) - competitionRank(b) ||
       time(a.competition_first_seen_at ?? a.first_seen_at) - time(b.competition_first_seen_at ?? b.first_seen_at) ||
       Number(a.tournament_id ?? a.category_id ?? 0) - Number(b.tournament_id ?? b.category_id ?? 0) ||
       time(a.service === 'LIVE' ? a.live_first_seen_at : a.prematch_first_seen_at ?? a.first_seen_at) - time(b.service === 'LIVE' ? b.live_first_seen_at : b.prematch_first_seen_at ?? b.first_seen_at) || Number(a.match_id) - Number(b.match_id),
@@ -150,14 +152,14 @@ export function getLeagues() {
   const groups = new Map();
 
   for (const match of byId.values()) {
-    if (!match.active || match.competition_rank == null || !Number.isInteger(Number(match.competition_rank))) continue;
+    if (!match.active || !validCompetitionRank(match)) continue;
     const slug = match.category_slug ?? '';
     let group = groups.get(slug);
     if (!group) {
-      group = { slug, name: match.category_name ?? null, live: 0, prematch: 0, total: 0, competition_rank: Number(match.competition_rank) };
+      group = { slug, name: match.category_name ?? null, live: 0, prematch: 0, total: 0, competition_rank: competitionRank(match) };
       groups.set(slug, group);
     }
-    group.competition_rank = Math.min(group.competition_rank, Number(match.competition_rank));
+    group.competition_rank = Math.min(group.competition_rank, competitionRank(match));
     if (!group.name && match.category_name) group.name = match.category_name;
     group.total++;
     if (match.service === 'LIVE') group.live++;
@@ -175,7 +177,7 @@ export function getCounts() {
   let finished = 0;
 
   for (const match of byId.values()) {
-    if (!match.active || match.competition_rank == null || !Number.isInteger(Number(match.competition_rank))) continue;
+    if (!match.active || !validCompetitionRank(match)) continue;
     if (match.status === 'ended') finished++;
     else if (match.service === 'LIVE') live++;
     else if (match.service === 'PREMATCH') prematch++;
@@ -201,7 +203,7 @@ export function getSubscriptionIds({
   const pick = (service, limit) =>
     [...byId.values()]
       .filter((m) => {
-        if (!m.active || m.competition_rank == null || !Number.isInteger(Number(m.competition_rank)) || m.service !== service) return false;
+        if (!m.active || !validCompetitionRank(m) || m.service !== service) return false;
         // A match whose derived clock already says full time must stay subscribed while the
         // feed keeps reporting a clock for it - unsubscribing there froze its minute, its
         // score and its prices for the rest of the game (matches "disappeared" around 70').
