@@ -107,7 +107,7 @@ function fakeDatabase(){
     const [observationId,minute,seconds,phase,player,observedAt]=args;
     const row=facts.find(item=>item.dashboard_observation_id===Number(observationId));
     if(row)Object.assign(row,{minute,seconds:seconds??row.seconds,phase:phase??row.phase,
-     player_name:player??row.player_name,minute_source:'zizobet_timeline',observed_at:observedAt});
+     player_name:player??row.player_name,minute_source:'zizobet_timeline',active:true,observed_at:observedAt});
     return {rowCount:row?1:0,rows:[]};
    }
    if(sql.startsWith('insert into app_match_event_coverage')){
@@ -131,6 +131,13 @@ function fakeDatabase(){
     else sourceStates.push({match_id:Number(matchId),complete,truncated,kinds:[kind],observed_at:observedAt});
     return {rowCount:1,rows:[]};
    }
+   if(sql.startsWith('select id,kind,team,card_color,counter_ordinal,status')){
+    const [matchId,kinds]=args;
+    const rows=observations.filter(row=>row.match_id===Number(matchId)&&
+     row.observation_type==='event'&&kinds.includes(row.kind)&&
+     ['reversed','conflict'].includes(row.status)).map(row=>({...row}));
+    return {rowCount:rows.length,rows};
+   }
    if(sql.startsWith('select id,kind,team,card_color,before_count')){
     const [matchId]=args;
     const rows=observations.filter(row=>row.match_id===Number(matchId)&&
@@ -145,14 +152,30 @@ function fakeDatabase(){
     return {rowCount:row?1:0,rows:[]};
    }
    if(sql.startsWith('update app_zizobet_dashboard_observation')){
+    if(sql.includes("ZIZOBET_TIMELINE_RECONCILIATION")&&sql.includes("returning id")){
+     const [id,updatedAt,correction]=args;
+     const row=observations.find(item=>item.id===Number(id));
+     if(row){
+      row.status='reversed';row.confirmation_source='ZIZOBET_TIMELINE_RECONCILIATION';
+      row.retracted_at=row.retracted_at??updatedAt;
+      row.retraction_reason=sql.includes('superseded_by_current_timeline_event')
+       ?'superseded_by_current_timeline_event':'timeline_confirms_dashboard_reversal';
+      row.correction=[...(row.correction??[]),JSON.parse(correction)];row.updated_at=updatedAt;
+     }
+     return {rowCount:row?1:0,rows:row?[{id:row.id}]:[]};
+    }
     if(sql.includes("confirmation_source='ZIZOBET_TIMELINE'")){
      const [matchId,kind,team,color,ordinal,minute,seconds,eventId,player,phase,updatedAt]=args;
      const row=observations.filter(x=>x.match_id===Number(matchId)&&x.observation_type==='event'&&
       x.kind===kind&&x.team===team&&(x.card_color??'')===(color??'')&&x.counter_ordinal===ordinal&&
       ['provisional','confirmed-by-stable-dashboard','confirmed-by-final-result','reversed','conflict'].includes(x.status))
-      .sort((a,b)=>Date.parse(b.observed_at)-Date.parse(a.observed_at))[0];
+      .sort((a,b)=>Math.abs(Number(a.display_minute??a.observed_clock_minute??minute)-minute)-
+       Math.abs(Number(b.display_minute??b.observed_clock_minute??minute)-minute)||
+       Math.abs(Number(a.observed_clock_second??0)-Number(seconds??0)%60)-
+       Math.abs(Number(b.observed_clock_second??0)-Number(seconds??0)%60)||
+       Date.parse(b.observed_at)-Date.parse(a.observed_at))[0];
      if(row){
-      row.status=['reversed','conflict'].includes(row.status)?'conflict':'timeline-confirmed';
+      row.status='timeline-confirmed';
       row.confirmation_source='ZIZOBET_TIMELINE';row.event_minute=minute;
       row.event_seconds=seconds;row.display_minute=minute;row.minute_source='zizobet_timeline';
       row.phase=phase??row.phase;row.provider_event_id=eventId;row.player_name=player;row.updated_at=updatedAt;
