@@ -373,7 +373,7 @@ const recoveredAwayCorner=db.observations.find(row=>row.match_id===8809&&row.kin
  row.team==='away'&&row.observation_type==='event');
 assert.equal(recoveredAwayCorner.event_minute,10);
 assert.equal(recoveredAwayCorner.minute_source,'zizobet_timeline');
-assert.equal(db.coverage.find(row=>row.match_id===8809&&row.kind==='corner')?.confirmed_at,at(130));
+assert.equal(new Date(db.coverage.find(row=>row.match_id===8809&&row.kind==='corner')?.confirmed_at).toISOString(),at(130));
 
 // 10. A final-result conflict is limited to the affected Dashboard observation.
 await snapshot(8805,0,0,{home:0,away:0},{corner:{home:0,away:0}});
