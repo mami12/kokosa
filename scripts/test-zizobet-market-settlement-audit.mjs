@@ -67,6 +67,20 @@ assert.equal(summary.summary.marketFamilies,2);
 assert.equal(summary.markets.find(row=>row.nativeMarketId==='600').quoteRows,2,
  'actual native outcome variants are grouped under their correct market identity');
 
+const otherScoreSummary=summarizeAllowedZizobetOffers([
+ {scope:'PREMATCH',quote:{nativeMarketId:'475',nativeMarketName:'Correct Score',
+  marketName:'Correct Score',marketKey:'zz475@e30',outcomeName:'Any other score',
+  outcomeKey:'z475',period:0,nativeMarketOutcomes:['0:0','1:0','2:1']}},
+ {scope:'PREMATCH',quote:{nativeMarketId:'475',nativeMarketName:'Correct Score',
+  marketName:'Correct Score',marketKey:'zz475@e30',outcomeName:'Other home win',
+  outcomeKey:'z476',period:0}}
+]);
+const otherScoreFamily=otherScoreSummary.markets.find(row=>row.nativeMarketId==='475');
+assert.equal(otherScoreFamily?.mappedOutcomes,1,
+ 'Correct Score Other maps only when the full provider-owned score grid is available');
+assert.equal(otherScoreFamily?.unmappedOutcomes,1,
+ 'the audit must flag a score complement without its exact provider dictionary grid');
+
 const definitions={};
 for(let id=1;id<=10;id++)definitions[id]={ID:id,Name:'Market '+id};
 definitions[448]={ID:448,Name:'Match result',pos:[{id:1,nm:'1'}]};
