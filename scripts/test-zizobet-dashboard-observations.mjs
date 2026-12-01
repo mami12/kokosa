@@ -74,7 +74,7 @@ function fakeDatabase(){
      }
      return {rowCount:changed.length,rows:changed.map(row=>({id:row.id}))};
     }
-    if(sql.includes('complex_dashboard_score_transition')||sql.includes('multi_goal_dashboard_jump')){
+    if(sql.includes("where match_id=$1 and kind='goal'")&&sql.includes("status='conflict'")){
      const [matchId,team,detail,updatedAt]=args;
      const changed=observations.filter(row=>row.match_id===Number(matchId)&&row.kind==='goal'&&
       row.team===team&&row.observation_type==='event'&&row.status==='provisional');
