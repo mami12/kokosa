@@ -191,7 +191,7 @@ const provisionalVar=db.observations.find(row=>row.match_id===8802&&row.kind==='
 await snapshot(8802,90,1,{home:0,away:0},{corner:{home:0,away:0}});
 assert.equal(provisionalVar.status,'reversed');
 assert.equal(provisionalVar.retraction_reason,'dashboard_reversal');
-assert.equal(provisionalVar.retracted_at,at(90));
+assert.equal(new Date(provisionalVar.retracted_at).toISOString(),at(90));
 
 // 5. A multi-goal score jump is an aggregate correction, not invented
 // individual goals at one clock. It waits for Timeline/final reconciliation.
