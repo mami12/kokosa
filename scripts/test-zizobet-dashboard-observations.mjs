@@ -8,6 +8,7 @@ import {
  confirmZizobetDashboardObservationsFromTimeline,
  reconcileZizobetDashboardFinalObservations,
  dashboardPenaltyResultCandidate,
+ dashboardPenaltyResultFromConfirmedObservations,
  reconcileZizobetDashboardPenaltyResults,
  listZizobetDashboardObservations
 } from '../server/ledger/zizobet-dashboard-observations.mjs';
@@ -755,7 +756,7 @@ const penaltySnapshot={
 const penaltyCandidate=dashboardPenaltyResultCandidate(penaltySnapshot,penaltyBase);
 assert.deepEqual(penaltyCandidate,{
  homeTeam:'CE Europa',awayTeam:'Rayo Vallecano',homeScore:4,awayScore:3,
- baseHomeScore:4,baseAwayScore:4,source:'ZIZOBET',recordedAt:at(840)
+ baseHomeScore:4,baseAwayScore:4,source:'ZIZOBET',recovery:'explicit-penalty-phase',recordedAt:at(840)
 });
 assert.equal(dashboardPenaltyResultCandidate(penaltySnapshot,{...penaltyBase,home_score:3}),null,
  'a shootout snapshot must match the independently archived regular score');
@@ -791,6 +792,45 @@ const penaltyDb={async query(sql,args=[]){
  }
  throw new Error('Unexpected penalty persistence SQL: '+sql);
 }};
+const legacySnapshot={
+ match_id:8899,observed_at:at(1200),finished:true,phase:'second',
+ payload:{finished:true,phase:'second',score:{home:8,away:7},
+  counters:{corner:{home:3,away:4},yellow:{home:4,away:5},red:{home:0,away:0},
+   card:{home:4,away:5},foul:{home:0,away:0}}}
+};
+const placements=[{
+ placed_at:at(700),home_team_name:'CE Europa',away_team_name:'Rayo Vallecano',
+ placement_snapshot:{feedPhase:'Awaiting Penalty',scoreHome:4,scoreAway:4}
+}];
+const legacyObservations=[
+ {observation_type:'aggregate_dashboard_correction',kind:'goal',team:'home',counter_ordinal:4,
+  status:'manual-review',observed_at:at(650)},
+ {observation_type:'aggregate_dashboard_correction',kind:'goal',team:'away',counter_ordinal:4,
+  status:'manual-review',observed_at:at(650)},
+ ...[
+  ['home',5,710],['away',5,720],['away',6,730],['home',6,740],
+  ['away',7,750],['home',7,760],['home',8,770]
+ ].map(([team,counter_ordinal,time])=>({
+  observation_type:'event',kind:'goal',team,counter_ordinal,
+  status:'confirmed-by-stable-dashboard',observed_at:at(time),retracted_at:null
+ }))
+];
+const legacyCandidate=dashboardPenaltyResultFromConfirmedObservations(
+ legacySnapshot,placements,legacyObservations,null);
+assert.deepEqual(legacyCandidate,{
+ homeTeam:'CE Europa',awayTeam:'Rayo Vallecano',homeScore:4,awayScore:3,
+ baseHomeScore:4,baseAwayScore:4,source:'ZIZOBET',
+ recovery:'awaiting-penalty-plus-confirmed-dashboard-ordinals',recordedAt:at(1200)
+},'legacy H2-labelled Dashboard counters can be recovered only from a frozen Awaiting Penalty baseline and every confirmed ordinal');
+assert.equal(dashboardPenaltyResultFromConfirmedObservations(
+ legacySnapshot,placements,legacyObservations.slice(0,-1),null),null,
+ 'one missing per-team ordinal must keep the old shootout pending');
+assert.equal(dashboardPenaltyResultFromConfirmedObservations(
+ legacySnapshot,placements,legacyObservations.map((row,index)=>index===4?{...row,status:'conflict'}:row),null),null,
+ 'one conflicted Dashboard event must keep the old shootout pending');
+assert.equal(dashboardPenaltyResultFromConfirmedObservations(
+ legacySnapshot,placements,legacyObservations,{...penaltyBase,home_score:2,away_score:1}),null,
+ 'a separate stored score that matches neither baseline nor shootout scoreboard must not be overwritten');
 const penaltyPersisted=await reconcileZizobetDashboardPenaltyResults({database:penaltyDb});
 assert.deepEqual(penaltyPersisted,{examined:1,stored:1,refused:0,regularResultsCreated:1});
 assert.deepEqual([savedRegular.home_score,savedRegular.away_score],[4,4]);
