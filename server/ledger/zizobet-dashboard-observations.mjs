@@ -349,8 +349,13 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    const oldScore={home:asInt(previous.score_home),away:asInt(previous.score_away)};
    const oldCorners={home:asInt(previous.corners_home),away:asInt(previous.corners_away)};
    const oldYellow={home:asInt(previous.yellow_home),away:asInt(previous.yellow_away)};
-   const oldRed={home:asInt(previous.red_home),away:asInt(previous.red_away)};\n   const oldFouls={home:asInt(previous.fouls_home),away:asInt(previous.fouls_away)};
-   if(score&&oldScore.home!=null&&oldScore.away!=null){
+   const oldRed={home:asInt(previous.red_home),away:asInt(previous.red_away)};
+   const oldFouls={home:asInt(previous.fouls_home),away:asInt(previous.fouls_away)};
+   if(score&&(oldScore.home==null||oldScore.away==null)){
+    for(const [team,before,after] of [['home',oldScore.home,score.home],['away',oldScore.away,score.away]]){
+     if(after>0)await addAggregate('goal',team,null,before??0,after,'dashboard_score_baseline_missing');
+    }
+   }else if(score){
     const homeDelta=score.home-oldScore.home,awayDelta=score.away-oldScore.away;
     const complex=(homeDelta<0&&awayDelta>0)||(awayDelta<0&&homeDelta>0);
     const multiGoalJump=Math.max(0,homeDelta)+Math.max(0,awayDelta)>1;
@@ -378,10 +383,15 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
     }
    }
    for(const [kind,color,beforePair,afterPair] of [
-    ['corner',null,oldCorners,corners],['card','yellow',oldYellow,yellow],['card','red',oldRed,red],['foul',null,oldFouls,fouls]
+    ['corner',null,oldCorners,corners],['card','yellow',oldYellow,yellow],
+    ['card','red',oldRed,red],['foul',null,oldFouls,fouls]
    ]){
-    if(!beforePair||!afterPair)continue;
+    if(!afterPair)continue;
     for(const team of ['home','away']){
+     if(!beforePair||beforePair[team]==null){
+      if(afterPair[team]>0)await addAggregate(kind,team,color,0,afterPair[team],'dashboard_counter_baseline_missing');
+      continue;
+     }
      await applyDelta(kind,team,color,beforePair[team],afterPair[team]);
      await confirmStable(kind,team,color,afterPair[team]);
     }
