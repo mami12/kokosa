@@ -168,13 +168,18 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   }
   return uniqueFixture(row,list);
  }
- async function collect(provider,m,ttl=0){
+ async function collect(provider,m,ttl=0,options={}){
   const get=path=>api(provider,path,ttl);
   if(provider==='bsd'){
    const f=await get(`/events/${m.id}/`),availability=await get(`/events/${m.id}/availability/`);
    const inc=await get(`/events/${m.id}/incidents/`),stats=await get(`/events/${m.id}/stats/`),lineups=await get(`/events/${m.id}/lineups/`);
-   return {...normalizeBsd(f,inc,stats,lineups,availability),...bsdTimedIncidents(inc.incidents),
-     otherIncidents:rawProviderIncidents(provider,inc.incidents),sourcePayload:{incidents:inc,statistics:stats}};
+   let commentary=null;
+   if(options.includeCommentary===true){
+    try{commentary=await get(`/events/${m.id}/commentary/`);}
+    catch{commentary={has_play_by_play:false,commentary:null};}
+   }
+   return {...normalizeBsd(f,inc,stats,lineups,availability),...bsdTimedIncidents(inc.incidents,commentary),
+     otherIncidents:rawProviderIncidents(provider,inc.incidents),sourcePayload:{incidents:inc,commentary,statistics:stats}};
   }
   if(provider==='goalapi'){
    const detail=await get('/fixtures/'+m.id),e=await get('/fixtures/'+m.id+'/events'),l=await get('/fixtures/'+m.id+'/lineups');
@@ -785,7 +790,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    try{
     const fixture=await discover(provider,row);
     if(!fixture||!(await finalFixture(provider,fixture)))continue;
-    const evidence=await collect(provider,fixture);
+    const evidence=await collect(provider,fixture,0,{includeCommentary:requestedKinds.includes('corner')});
     const validScore=value=>value!=null&&value!==''&&Number.isSafeInteger(Number(value))&&Number(value)>=0&&Number(value)<=99;
     if(evidence.final!==true||evidence.complete!==true||
        !validScore(evidence.homeScore)||!validScore(evidence.awayScore))continue;
