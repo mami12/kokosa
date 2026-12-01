@@ -171,9 +171,17 @@ export function competitionDecision(tournament = {}, category = {}) {
   if (/\b(?:outrights?|long term|singles only)\b/.test(name)) {
     return { allowed: false, reason: 'not-a-match', country, rank: null, tier: null };
   }
+  const sportValue=tournament.sport_name??tournament.sportName??tournament.sport?.name??
+    tournament.sport?.slug??category.sport_name??category.sportName??category.sport?.name??'';
+  const sport=normalizeCompetition(sportValue);
+  if(sport&&!/\\b(?:football|soccer)\\b/.test(sport))
+    return { allowed: false, reason: 'not-football', country, rank: null, tier: null };
   const rule = rules.find(item => (!item.scope || item.scope.has(country)) && nameMatches(name, item.names));
+  // Temporary broad football coverage: accept every real football competition,
+  // including leagues/cups not yet in the curated ranking. Keep synthetic,
+  // virtual and outright filters above; unlisted rows sort after ranked leagues.
   return rule ? { allowed: true, reason: 'configured', country, rank: rule.rank, tier: rule.tier, competition: rule.label }
-    : { allowed: false, reason: 'not-configured', country, rank: null, tier: null };
+    : { allowed: true, reason: 'unlisted-football', country, rank: null, tier: null, competition: tournament.name??name };
 }
 
 /**

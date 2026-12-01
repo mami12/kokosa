@@ -2169,7 +2169,11 @@ export async function settleMatch(matchId) {
     // counters, never a recovered event-timeline contract.
     const aggregateCornerTotal=!!fullTimeAggregateCornerContract(settlementLine);
     const aggregateStatistic=isAggregateStatisticSettlement(settlementLine,result);
-    if(!aggregateStatistic&&settlementLine.live_contract&&
+    // Always consult the frozen event contract, even when the market also
+    // has an aggregate-stat parser. Dashboard counters reconciled against the
+    // final Zizobet totals are valid proof for aggregate goal/corner/card/foul
+    // contracts; skipping this path left those accepted tickets PENDING.
+    if(settlementLine.live_contract&&
        SUPPORTED_FACT_KINDS.has(settlementLine.live_contract.kind)){
       status=await gradeStoredEventContract(settlementLine,result,{execute:query});
     }
