@@ -128,6 +128,7 @@ function toStored(row, at) {
     native_market_name: row.nativeMarketName ?? row.native_market_name ?? null,
     native_outcome_name: row.nativeOutcomeName ?? row.native_outcome_name ?? null,
     native_parameters: row.nativeParameters ?? row.native_parameters ?? null,
+    native_market_outcomes: row.nativeMarketOutcomes ?? row.native_market_outcomes ?? null,
     native_quote: row.nativeQuote ?? row.native_quote ?? null,
     updated_at: at,
   };
@@ -280,6 +281,7 @@ export function applyRows(rows) {
       prev.render_type !== (row.renderType ?? null) ||
       prev.board_column !== (row.column ?? null) ||
       JSON.stringify(prev.native_parameters ?? null) !== JSON.stringify(row.nativeParameters ?? row.native_parameters ?? null) ||
+      JSON.stringify(prev.native_market_outcomes ?? null) !== JSON.stringify(row.nativeMarketOutcomes ?? row.native_market_outcomes ?? null) ||
       JSON.stringify(prev.native_quote ?? null) !== JSON.stringify(row.nativeQuote ?? row.native_quote ?? null);
 
     const stored = toStored(row, at);
