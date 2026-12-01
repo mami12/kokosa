@@ -182,7 +182,7 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
   const unresolvedRows=(await client.query(`select count(*)::int as n
    from app_zizobet_dashboard_observation
    where match_id=$1 and observation_type='event' and kind=$2
-    and status in ('provisional','reversed','conflict','manual-review')`,[matchId,kind])).rows[0];
+    and status in ('provisional','conflict','manual-review')`,[matchId,kind])).rows[0];
   const expectedHome=Number(pair.home),expectedAway=Number(pair.away);
   const countsMatch=eventCounts.home===expectedHome&&eventCounts.away===expectedAway;
   let finalStats=finalResult?.statistics;
