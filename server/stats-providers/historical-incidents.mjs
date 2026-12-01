@@ -143,16 +143,24 @@ export function bsdTimedIncidents(rawIncidents,commentaryPayload=null){
   return event?.second!=null&&Number.isSafeInteger(second)&&second>=0&&second<=59
    ?(minute+added)*60+second:null;
  };
- const rescindedIds=new Set(incidents.filter(event=>event?.rescinded===true)
-  .map(event=>event?.id??event?.event_id).filter(value=>value!=null).map(String));
+ const rescindedEvents=incidents.filter(event=>event?.rescinded===true).map(event=>({
+  id:event?.id??event?.event_id??null,
+  team:sideOf(event),minute:minuteOf(event?.minute),
+  playerId:event?.player?.id??event?.playerId??event?.player_id??null
+ }));
  const commentaryRows=[];
  for(let index=0;index<commentary.length;index++){
   const event=commentary[index]??{},label=String(event.type??'').trim().toLowerCase();
-  if(event.id!=null&&rescindedIds.has(String(event.id)))continue;
   const type=label==='corner'?'corner':
    ['yellow_card','second_yellow_card','red_card'].includes(label)?'card':null;
   if(!type||event.disabled===true||event.cancelled===true||event.canceled===true)continue;
   const team=sideOf(event),minute=minuteOf(event.minute);
+  const playerId=event?.player?.id??event?.playerId??event?.player_id??null;
+  const rescinded=type==='card'&&rescindedEvents.some(item=>
+   item.id!=null&&event.id!=null&&String(item.id)===String(event.id)||
+   item.team===team&&item.minute===minute&&item.playerId!=null&&playerId!=null&&
+    String(item.playerId)===String(playerId));
+  if(rescinded)continue;
   const injury=Number(event.added_time??0);
   if(!team||!Number.isSafeInteger(minute)||minute<0||minute>130||
      !Number.isSafeInteger(injury)||injury<0||injury>30)continue;
