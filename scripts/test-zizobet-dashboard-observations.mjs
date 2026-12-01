@@ -289,7 +289,7 @@ function fakeDatabase(){
     });
     return {rowCount:rows.length,rows};
    }
-   if(sql.startsWith('select o.id,o.observation_type,kind,team,card_color,observed_at')){
+   if(sql.startsWith('select o.id,o.observation_type,o.kind,o.team,o.card_color,o.observed_at')){
     const [matchId,limit]=args;
     const rows=observations.filter(row=>row.match_id===Number(matchId)).slice(0,Number(limit)).map(row=>{
      const fact=facts.find(item=>item.match_id===Number(matchId)&&
