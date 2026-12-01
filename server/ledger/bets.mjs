@@ -572,7 +572,7 @@ async function resolveSelectionInternal(selection, {executor = query} = {}) {
       }
     }
   }
-  let contract;
+  let contract,nativeFinalRuleKnown=false;
   // Server-only authorization after the actual Zizobet quote, price,
   // suspension, freshness and operator restrictions were all verified.
 
@@ -627,17 +627,17 @@ async function resolveSelectionInternal(selection, {executor = query} = {}) {
   // settle from a generic name-based fallback.
   if(nativeQuoteVerified&&!contract&&!settlementHold){
     const {hasFinalSettlementRule}=await import('./market-settlement-preflight.mjs');
-    if(!hasFinalSettlementRule({...row,market_name:row.market_name??raceName,
+    nativeFinalRuleKnown=hasFinalSettlementRule({...row,market_name:row.market_name??raceName,
       outcome_name:row.outcome_name??parsed.outcomeKey,
       outcome_key:row.outcome_key??parsed.outcomeKey},
-      {home:match.home,away:match.away}))
-      settlementHold='NATIVE_FINAL_RULE_UNMAPPED';
+      {home:match.home,away:match.away});
+    if(!nativeFinalRuleKnown)settlementHold='NATIVE_FINAL_RULE_UNMAPPED';
   }
   // Do not charge for a genuine provider quote unless Kokosa can also grade
   // its frozen contract. Native Zizobet identity alone is not a settlement rule.
   const nativeSettlementBlock=nativeSettlementBlockReason({
     nativeQuoteVerified,settlementHold,liveContract:contract,
-    hasFinalRule:!settlementHold&&!contract?false:true
+    hasFinalRule:nativeFinalRuleKnown
   });
   if(nativeSettlementBlock){
     throw Object.assign(badRequest('Ky treg nuk ka ende rregull dhe prova të sigurta për shlyerje.'),{
