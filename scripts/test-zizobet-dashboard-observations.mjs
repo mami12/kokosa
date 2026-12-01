@@ -83,7 +83,7 @@ function fakeDatabase(){
     const [matchId,kind]=args;
     const aggregate=sql.includes("observation_type='aggregate_dashboard_correction'");
     const rows=observations.filter(row=>row.match_id===Number(matchId)&&row.kind===kind&&
-     (aggregate?row.observation_type==='aggregate_dashboard_correction':
+     (aggregate?row.observation_type==='aggregate_dashboard_correction'&&row.status!=='timeline-confirmed':
       row.observation_type==='event'&&['provisional','reversed','conflict','manual-review'].includes(row.status)));
     return {rowCount:1,rows:[{n:rows.length}]};
    }
@@ -336,7 +336,27 @@ const aggregateFinal=await reconcileZizobetDashboardFinalObservations({database:
 assert.equal(aggregateFinal.confirmed,2);
 assert.ok(jumpRows.every(row=>row.status==='confirmed-by-final-result'));
 
-// 9. A final-result conflict is limited to the affected Dashboard observation.
+// 9. A complete Timeline can resolve a skipped Dashboard counter range without
+// inventing clock times: each missing corner becomes a separate Timeline fact.
+await snapshot(8809,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8809,120,2,{home:0,away:0},{corner:{home:2,away:1}});
+const aggregateTimeline=await confirmZizobetDashboardObservationsFromTimeline(8809,[
+ {id:'corner-home-1',type:'corner',team:'home',minute:4,seconds:20},
+ {id:'corner-home-2',type:'corner',team:'home',minute:9,seconds:11},
+ {id:'corner-away-1',type:'corner',team:'away',minute:10,seconds:2}
+],{database:db,now:()=>new Date(at(130))});
+assert.equal(aggregateTimeline.confirmed,2);
+const resolvedAggregate=db.observations.find(row=>row.match_id===8809&&
+ row.observation_type==='aggregate_dashboard_correction');
+assert.equal(resolvedAggregate.status,'timeline-confirmed');
+const recoveredCorners=db.observations.filter(row=>row.match_id===8809&&row.kind==='corner'&&
+ row.team==='home'&&row.observation_type==='event');
+assert.equal(recoveredCorners.length,2);
+assert.deepEqual(recoveredCorners.map(row=>row.event_minute),[4,9]);
+assert.ok(recoveredCorners.every(row=>row.minute_source==='zizobet_timeline'));
+assert.equal(db.coverage.find(row=>row.match_id===8809&&row.kind==='corner')?.confirmed_at,at(130));
+
+// 10. A final-result conflict is limited to the affected Dashboard observation.
 await snapshot(8805,0,0,{home:0,away:0},{corner:{home:0,away:0}});
 await snapshot(8805,600,10,{home:0,away:1},{corner:{home:0,away:0}},true);
 db.finals.set(8805,{
@@ -346,13 +366,13 @@ db.finals.set(8805,{
 await reconcileZizobetDashboardFinalObservations({database:db});
 assert.equal(db.observations.find(row=>row.match_id===8805&&row.kind==='goal').status,'conflict');
 
-// 10. A match with no active ticket still has every Dashboard snapshot in durable storage.
+// 11. A match with no active ticket still has every Dashboard snapshot in durable storage.
 await snapshot(8806,0,0,{home:0,away:0},{corner:{home:0,away:0}});
 await snapshot(8806,60,1,{home:0,away:0},{corner:{home:1,away:0}});
 assert.equal(db.snapshots.filter(row=>row.match_id===8806).length,2);
 assert.equal(db.frames.some(row=>row.match_id===8806),false);
 
-// 11. Generated anonymous Timeline fingerprints are not persisted as provider IDs.
+// 12. Generated anonymous Timeline fingerprints are not persisted as provider IDs.
 await snapshot(8807,0,0,{home:0,away:0},{corner:{home:0,away:0}});
 await snapshot(8807,60,1,{home:1,away:0},{corner:{home:0,away:0}});
 const anonymous=await confirmZizobetDashboardObservationsFromTimeline(8807,[{
@@ -361,7 +381,7 @@ const anonymous=await confirmZizobetDashboardObservationsFromTimeline(8807,[{
 assert.equal(anonymous.confirmed,1);
 assert.equal(db.observations.find(row=>row.match_id===8807&&row.kind==='goal').provider_event_id,null);
 
-// 12. Admin reads include the new audit provenance, including corrections and retractions.
+// 13. Admin reads include the new audit provenance, including corrections and retractions.
 const audit=await listZizobetDashboardObservations(8802,{database:db});
 assert.equal(audit.length,1);
 assert.equal(audit[0].retraction_reason,'dashboard_reversal');
