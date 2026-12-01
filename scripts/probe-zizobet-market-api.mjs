@@ -157,7 +157,9 @@ report.summary={
  liveFullQuotedFootball:[...seen.values()].filter(x=>x.scope==='LIVE_FULL').length,
  prematchQuotedSample:[...seen.values()].filter(x=>x.scope==='PREMATCH').length,
  prematchFullQuotedSample:[...seen.values()].filter(x=>x.scope==='PREMATCH_FULL').length,
- prematchFullMarkets:[...seen.values()].filter(x=>x.scope==='PREMATCH_FULL').length,\n fullPrematchQuotes:[...seen.values()].filter(x=>x.scope==='PREMATCH_FULL').reduce((sum,x)=>sum+x.appearances,0),\n policyAllowed:report.markets.filter(x=>!x.excluded).length,
+  prematchFullMarkets:[...seen.values()].filter(x=>x.scope==='PREMATCH_FULL').length,
+  fullPrematchQuotes:[...seen.values()].filter(x=>x.scope==='PREMATCH_FULL').reduce((sum,x)=>sum+x.appearances,0),
+  policyAllowed:report.markets.filter(x=>!x.excluded).length,
  policyExcluded:report.markets.filter(x=>x.excluded).length,
  noName:report.errors.length>0
 };
