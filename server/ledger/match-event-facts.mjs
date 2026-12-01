@@ -87,6 +87,14 @@ alter table app_match_event_coverage add column if not exists card_colors_verifi
 alter table app_match_event_coverage add column if not exists sample_signature text;
 alter table app_match_event_coverage add column if not exists sample_first_seen_at timestamptz;
 alter table app_match_event_coverage add column if not exists confirmed_at timestamptz;
+alter table app_match_event_coverage add column if not exists dashboard_count_home integer;
+alter table app_match_event_coverage add column if not exists dashboard_count_away integer;
+alter table app_match_event_coverage add column if not exists dashboard_yellow_home integer;
+alter table app_match_event_coverage add column if not exists dashboard_yellow_away integer;
+alter table app_match_event_coverage add column if not exists dashboard_red_home integer;
+alter table app_match_event_coverage add column if not exists dashboard_red_away integer;
+alter table app_match_event_coverage add column if not exists dashboard_count_complete boolean not null default false;
+alter table app_match_event_coverage add column if not exists dashboard_count_confirmed_at timestamptz;
 insert into app_match_event_source_state(match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds,observed_at)
  select match_id,'zizobet',true,bool_or(complete),false,array_agg(distinct kind),max(observed_at)
  from app_match_event_coverage where provider='zizobet' group by match_id
