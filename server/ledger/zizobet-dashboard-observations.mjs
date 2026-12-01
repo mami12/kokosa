@@ -404,11 +404,12 @@ export async function listZizobetDashboardObservations(matchId,{database=pool,li
  const id=Number(matchId);
  if(!Number.isSafeInteger(id)||id<1)return [];
  const cap=Math.max(1,Math.min(500,Math.trunc(Number(limit)||200)));
- const {rows}=await database.query(`select id,kind,team,card_color,observed_at,
-   observed_clock_minute,observed_clock_second,counter_ordinal,event_minute,event_seconds,
-   provider_event_id,player_name,status,confirmation_source
-  from app_zizobet_dashboard_observation
-  where match_id=$1
-  order by observed_at,id limit $2`,[id,cap]);
+ const {rows}=await database.query(`select id,observation_type,kind,team,card_color,observed_at,
+  observed_clock_minute,observed_clock_second,before_count,after_count,counter_ordinal,
+  phase,display_minute,minute_source,event_minute,event_seconds,retracted_at,retraction_reason,
+  provider_event_id,player_name,status,confirmation_source
+ from app_zizobet_dashboard_observation
+ where match_id=$1
+ order by observed_at,id limit $2`,[id,cap]);
  return rows;
 }
