@@ -375,21 +375,30 @@ async function resolveSelectionInternal(selection, {executor = query} = {}) {
   // never a hard-coded 0:0..4:4 grid that might overpay or underpay.
   const correctScoreMarket=/^(?:(?:1st|first|2nd|second) half\s*[-:.]\s*)?correct score$|^correct score rest of match\s*\(from\s*\d+:\d+\)$/i.test(raceName);
   const otherScore=/^(?:any\s+)?other(?:\s+score|\s+(?:home|away)\s+win|\s+draw)?$/i.test(String(row.outcome_name??'').trim());
-  let correctScoreGrid=null;
+  let correctScoreGrid=null,nativeMarketOutcomes=null;
   if(correctScoreMarket&&otherScore){
-    const grid=quotedOffers.filter(o=>
+    const quotedGrid=quotedOffers.filter(o=>
       o.market_key===row.market_key&&String(o.line??'')===String(row.line??''))
       .map(o=>String(o.outcome_name??'').trim().match(/^(\d{1,2})\s*[:\-]\s*(\d{1,2})$/))
       .filter(Boolean).map(m=>[Number(m[1]),Number(m[2])]);
+    // Use the full provider dictionary attached to this odds row. Sibling
+    // quotes are only a fallback: a particular match can expose sparse prices
+    // even when the official Correct Score grid is much larger.
+    const definitionGrid=Array.isArray(row.native_market_outcomes)
+      ?row.native_market_outcomes.map(value=>String(value).trim().match(/^(\d{1,2})\s*[:\-]\s*(\d{1,2})$/))
+       .filter(Boolean).map(m=>[Number(m[1]),Number(m[2])]):[];
+    const grid=definitionGrid.length?definitionGrid:quotedGrid;
     if((!grid.length||grid.length>500)&&!holdNative('NATIVE_SCORE_GRID_UNAVAILABLE'))
       throw Object.assign(badRequest('Mungon lista e rezultateve të këtij tregu.'),{
         code:'MARKET_EVIDENCE_UNSUPPORTED',outcomeId:selection?.outcomeId});
-    if(grid.length&&grid.length<=500)correctScoreGrid=grid;
+    if(grid.length&&grid.length<=500){
+      correctScoreGrid=grid;
+      nativeMarketOutcomes=[...new Set(grid.map(([h,a])=>h+':'+a))];
+    }
   }
   // Multiscores Other outcomes are the complement of the provider's offered score list.
   // This list is frozen at placement; settlement never consults a later market feed.
   const isMultiscoresMarket=/^\s*multi(?:ple)?\s*(?:correct\s*)?scores?\s*$/i.test(raceName);
-  let nativeMarketOutcomes=null;
   if(isMultiscoresMarket){
     const scoreGrid=quotedOffers.filter(o=>
       o.market_key===row.market_key&&String(o.line??'')===String(row.line??'')&&
