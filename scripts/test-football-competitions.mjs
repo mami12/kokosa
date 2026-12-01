@@ -38,7 +38,7 @@ for (const [country,name] of [
   ['italy','Serie D'],['france','Ligue 4'],['portugal','Liga 3'],['japan','J2 League'],
   ['usa','MLS'],['england','FA Cup'],['world','Club Friendlies'],
   ['world','World Cup Qualification'],['asia','AFC Champions League Two'],
-  ['europe',\"UEFA Women's Champions League\"],
+  ['europe',"UEFA Women's Champions League"],
 ]) assert.equal(competitionDecision({name},{slug:country}).allowed,true,
   `${country}: ${name} is a real football competition and must be temporarily visible`);
 const unlisted=rankCompetitionRow({match_id:991,tournament_name:'Regional Amateur Cup',category_slug:'unknown-country'});
