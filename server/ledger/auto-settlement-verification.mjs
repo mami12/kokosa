@@ -26,13 +26,19 @@ create index if not exists app_auto_settlement_verification_ticket_idx
 `;
 
 export function advanceAutoSettlementVerification(current,{
- status,evidenceSignature,sourceSeenAt,now=Date.now(),
+ status,evidenceSignature,sourceSeenAt,persistedFinal=false,now=Date.now(),
  holdMs=AUTO_SETTLEMENT_HOLD_MS,
  recheckMs=AUTO_SETTLEMENT_RECHECK_MS,
  maxGapMs=AUTO_SETTLEMENT_MAX_GAP_MS
 }={}){
- const at=Number(now),sourceAt=sourceSeenAt==null?NaN:new Date(sourceSeenAt).getTime();
- if(!Number.isFinite(at)||!Number.isFinite(sourceAt)||sourceAt>at+5_000||at-sourceAt>maxGapMs||
+ const at=Number(now);
+ // Once Zizobet has durably archived a confirmed FT result, the match may
+ // disappear from its live dashboard. In that case re-read the immutable
+ // final score/statistics/event ledger on each settlement pass. The complete
+ // evidence signature below resets the hold whenever any fact is corrected.
+ const sourceAt=persistedFinal?at:(sourceSeenAt==null?NaN:new Date(sourceSeenAt).getTime());
+ if(!Number.isFinite(at)||!Number.isFinite(sourceAt)||sourceAt>at+5_000||
+    (!persistedFinal&&at-sourceAt>maxGapMs)||
     !['WON','LOST','VOID'].includes(status)||typeof evidenceSignature!=='string'||!evidenceSignature)
   return {state:current??null,ready:false,reason:'PRIMARY_OBSERVATION_MISSING_OR_STALE'};
  const timestamp=value=>value==null?NaN:new Date(value).getTime();
@@ -82,7 +88,7 @@ select l.id,l.ticket_id,l.match_id,l.market_key,l.market_name,l.line,
          else null
         end as period,
         l.accepted_contract,l.live_contract,l.builder_legs,
-       r.source as result_source,r.home_score,r.away_score,r.half_home_score,r.half_away_score,
+       r.source as result_source,r.finished_at as result_finished_at,r.home_score,r.away_score,r.half_home_score,r.half_away_score,
        r.corners_home,r.corners_away,r.cards_home,r.cards_away,r.statistics,
        c.last_seen_at as source_seen_at,
        coalesce((
@@ -196,10 +202,15 @@ export async function verifyAutomaticSettlementBatch(client,items,{
   const id=String(item.lineId),row=byId.get(id);
   if(!row||String(row.ticket_id)!==String(item.ticketId))continue;
   const signature=evidenceSignature(row,item.status);
+  const finalAt=row.result_finished_at==null?NaN:new Date(row.result_finished_at).getTime();
+  const finalSource=String(row.result_source??'').toUpperCase();
+  const persistedFinal=['ZIZOBET','ADMIN'].includes(finalSource)&&
+   Number.isSafeInteger(Number(row.home_score))&&Number.isSafeInteger(Number(row.away_score))&&
+   Number.isFinite(finalAt)&&finalAt<=Number(now)+5_000;
   const advanced=advanceAutoSettlementVerification(
    (await client.query('select * from app_auto_settlement_verification where line_id=$1 for update',[id])).rows[0]??null,
    {status:item.status,evidenceSignature:signature,sourceSeenAt:row.source_seen_at,
-    now,holdMs,recheckMs,maxGapMs}
+    persistedFinal,now,holdMs,recheckMs,maxGapMs}
   );
   const state=advanced.state;
   if(!state)continue;
