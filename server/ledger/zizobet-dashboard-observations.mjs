@@ -225,10 +225,11 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    if(score&&oldScore.home!=null&&oldScore.away!=null){
     const homeDelta=score.home-oldScore.home,awayDelta=score.away-oldScore.away;
     const complex=(homeDelta<0&&awayDelta>0)||(awayDelta<0&&homeDelta>0);
-    if(complex&&(homeDelta!==0||awayDelta!==0)){
+    const multiGoalJump=Math.max(0,homeDelta)+Math.max(0,awayDelta)>1;
+    if((complex||multiGoalJump)&&(homeDelta!==0||awayDelta!==0)){
      for(const [team,before,after] of [['home',oldScore.home,score.home],['away',oldScore.away,score.away]]){
       if(before===after)continue;
-      await addAggregate('goal',team,null,before,after,'complex_dashboard_score_transition_requires_timeline');
+      await addAggregate('goal',team,null,before,after,complex?'complex_dashboard_score_transition_requires_timeline':'multi_goal_dashboard_jump_requires_timeline');
       const detail=JSON.stringify({reason:'complex_dashboard_score_transition',
        beforeScore:oldScore,afterScore:score,observedAt:observed.toISOString()});
       const conflict=await client.query('update app_zizobet_dashboard_observation '+
