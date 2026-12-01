@@ -136,21 +136,6 @@ const prematchFullDetails=await mapLimit(prematchGames.slice(0,60),4,async fixtu
   return {fixtureId,status:'ok',marketIds:marketIds.map(Number).filter(id=>!disabled.has(id)&&Number.isFinite(id)),quoteRows,disabledMarkets:disabled.size};
  }catch(error){return {fixtureId,status:'failed',error:String(error?.message??error)};}
 });
-const prematchFullDetails=[];
-for(const fixture of prematchGames.slice(0,60)){
- const fixtureId=Number(fixture.ID);
- try{
-  const response=await get(META+'prematch/getprematchgamefull/319/'+fixtureId);
-  const game=decode(response?.game);
-  const marketIds=Object.keys(game?.ev??{});
-  let rows=0;
-  for(const [mid,outcomes] of Object.entries(game?.ev??{}))
-   for(const [outcomeId,q] of Object.entries(outcomes??{})){
-    add('PREMATCH_FULL',{...q,id:outcomeId,mid},preDefMap);rows++;
-   }
-  prematchFullDetails.push({fixtureId,status:'ok',marketIds:marketIds.map(Number).filter(Number.isFinite),quoteRows:rows});
- }catch(error){prematchFullDetails.push({fixtureId,status:'failed',error:String(error?.message??error)});}
-}
 for(const [id,def] of preDefs){
  const marketId=Number(id);if(!Number.isSafeInteger(marketId)||marketId<=0)continue;
  const name=String(def?.Name??def?.name??def?.nm??'').trim();if(!name)continue;
