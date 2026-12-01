@@ -882,22 +882,26 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
  * into a separate penalty result. The ordinary match score must independently
  * match the saved pre-shootout baseline; no timeline inference is used.
  */
-export function dashboardPenaltyResultCandidate(snapshot,finalResult){
+export function dashboardPenaltyResultCandidate(snapshot,finalResult=null){
  if(!snapshot||snapshot.finished!==true||
-    String(snapshot.phase??'').toLowerCase()!=='penalties'||
-    String(finalResult?.source??'').toUpperCase()!=='ZIZOBET')return null;
+    String(snapshot.phase??'').toLowerCase()!=='penalties')return null;
  let payload=snapshot.payload;
  if(typeof payload==='string'){try{payload=JSON.parse(payload);}catch{return null;}}
  if(!payload||payload.finished!==true||String(payload.phase??'').toLowerCase()!=='penalties')return null;
  const pair=value=>validPair(value)?{home:Number(value.home),away:Number(value.away)}:null;
  const shootout=pair(payload.penaltyScore);
  const baseline=pair(payload.penaltyBaseScore);
- const regular={home:asInt(finalResult.home_score),away:asInt(finalResult.away_score)};
- if(!shootout||!baseline||regular.home==null||regular.away==null||
-    baseline.home!==regular.home||baseline.away!==regular.away||
-    shootout.home===shootout.away||shootout.home>30||shootout.away>30)return null;
- const homeTeam=String(finalResult.home_team??'').trim();
- const awayTeam=String(finalResult.away_team??'').trim();
+ if(!shootout||!baseline||shootout.home===shootout.away||
+    shootout.home>30||shootout.away>30)return null;
+ if(finalResult){
+  const source=String(finalResult.source??'').toUpperCase();
+  if(source==='ADMIN')return null;
+  const regular={home:asInt(finalResult.home_score),away:asInt(finalResult.away_score)};
+  if(regular.home==null||regular.away==null||
+     baseline.home!==regular.home||baseline.away!==regular.away)return null;
+ }
+ const homeTeam=String(finalResult?.home_team??payload.homeTeam??'').trim();
+ const awayTeam=String(finalResult?.away_team??payload.awayTeam??'').trim();
  if(!homeTeam||!awayTeam||homeTeam===awayTeam)return null;
  return {homeTeam,awayTeam,homeScore:shootout.home,awayScore:shootout.away,
   baseHomeScore:baseline.home,baseAwayScore:baseline.away,
@@ -905,31 +909,61 @@ export function dashboardPenaltyResultCandidate(snapshot,finalResult){
 }
 
 /**
- * Persist completed Dashboard penalty scores separately from the 90/120-minute
- * result. The five-minute settlement verifier will then re-read this stable
- * record even after the fixture disappears from the live feed.
+ * Dashboard is the primary result source for a completed shootout. If the
+ * normal FT result was not archived because the Timeline stopped, persist its
+ * explicitly captured pre-shootout baseline first, then persist the shootout
+ * in a separate table. Existing ADMIN corrections are never overwritten.
  */
 export async function reconcileZizobetDashboardPenaltyResults({database=pool}={}){
- const rows=(await database.query(`select distinct on(s.match_id)
+ const rows=(await database.query(\`select distinct on(s.match_id)
     s.match_id,s.observed_at,s.finished,s.phase,s.payload,
-    r.home_team,r.away_team,r.home_score,r.away_score,r.source,r.finished_at
+    r.home_team,r.away_team,r.home_score,r.away_score,r.source as result_source,
+    r.finished_at,r.settled_at
    from app_zizobet_dashboard_snapshot s
-   join app_match_result r on r.match_id=s.match_id
-   where s.finished=true and s.phase='penalties' and r.source='ZIZOBET'
-    and r.finished_at is not null
+   left join app_match_result r on r.match_id=s.match_id
+   where s.finished=true and s.phase='penalties'
     and exists(select 1 from app_ticket_line l join app_ticket t on t.id=l.ticket_id
       where l.match_id=s.match_id and l.status='PENDING' and t.status='PENDING'
        and lower(l.market_name) like '%penalty shootout%')
-   order by s.match_id,s.observed_at desc,s.id desc`)).rows;
- let examined=0,stored=0,refused=0;
+   order by s.match_id,s.observed_at desc,s.id desc\`)).rows;
+ let examined=0,stored=0,refused=0,regularResultsCreated=0;
  for(const row of rows){
   examined++;
-  const candidate=dashboardPenaltyResultCandidate(row,{
-   home_team:row.home_team,away_team:row.away_team,
-   home_score:row.home_score,away_score:row.away_score,source:row.source
-  });
-  if(!candidate){refused++;continue;}
-  const result=await database.query(`insert into app_match_penalty_result
+  const currentResult=row.result_source?{
+   home_team:row.home_team,away_team:row.away_team,home_score:row.home_score,
+   away_score:row.away_score,source:row.result_source,finished_at:row.finished_at,
+   settled_at:row.settled_at
+  }:null;
+  const candidate=dashboardPenaltyResultCandidate(row,currentResult);
+  if(!candidate||currentResult?.settled_at!=null){refused++;continue;}
+  if(!currentResult){
+   await database.query(\`insert into app_match_result
+     (match_id,home_team,away_team,home_score,away_score,source,finished_at)
+    values($1,$2,$3,$4,$5,'ZIZOBET',$6)
+    on conflict(match_id) do nothing\`,[
+    Number(row.match_id),candidate.homeTeam,candidate.awayTeam,
+    candidate.baseHomeScore,candidate.baseAwayScore,candidate.recordedAt
+   ]);
+  }else if(String(currentResult.source).toUpperCase()!=='ZIZOBET'){
+   await database.query(\`update app_match_result set home_team=$2,away_team=$3,
+      home_score=$4,away_score=$5,source='ZIZOBET',finished_at=coalesce(finished_at,$6)
+     where match_id=$1 and source in ('FEED','RECOVERY','UNVERIFIED_LEGACY')
+      and settled_at is null\`,[
+    Number(row.match_id),candidate.homeTeam,candidate.awayTeam,
+    candidate.baseHomeScore,candidate.baseAwayScore,candidate.recordedAt
+   ]);
+  }
+  const verified=(await database.query(
+   'select home_team,away_team,home_score,away_score,source,settled_at from app_match_result where match_id=$1',
+   [Number(row.match_id)]
+  )).rows[0]??null;
+  if(!verified||String(verified.source).toUpperCase()!=='ZIZOBET'||
+     Number(verified.home_score)!==candidate.baseHomeScore||
+     Number(verified.away_score)!==candidate.baseAwayScore||verified.settled_at!=null){
+   refused++;continue;
+  }
+  if(!currentResult||String(currentResult.source).toUpperCase()!=='ZIZOBET')regularResultsCreated++;
+  const result=await database.query(\`insert into app_match_penalty_result
     (match_id,home_team,away_team,home_score,away_score,source,actor_id,reason,recorded_at,base_home_score,base_away_score)
    values($1,$2,$3,$4,$5,'ZIZOBET',null,$6,$7,$8,$9)
    on conflict(match_id) do update set
@@ -939,20 +973,22 @@ export async function reconcileZizobetDashboardPenaltyResults({database=pool}={}
     base_home_score=excluded.base_home_score,base_away_score=excluded.base_away_score,
     recorded_at=case
      when (app_match_penalty_result.home_team,app_match_penalty_result.away_team,
-       app_match_penalty_result.home_score,app_match_penalty_result.away_score)
+       app_match_penalty_result.home_score,app_match_penalty_result.away_score,
+       app_match_penalty_result.base_home_score,app_match_penalty_result.base_away_score)
        is distinct from
-       (excluded.home_team,excluded.away_team,excluded.home_score,excluded.away_score)
+       (excluded.home_team,excluded.away_team,excluded.home_score,excluded.away_score,
+        excluded.base_home_score,excluded.base_away_score)
      then excluded.recorded_at else app_match_penalty_result.recorded_at end
    where app_match_penalty_result.source<>'ADMIN'
-   returning match_id`,[
+   returning match_id\`,[
     Number(row.match_id),candidate.homeTeam,candidate.awayTeam,
     candidate.homeScore,candidate.awayScore,
-    `Verified from finished Zizobet Dashboard shootout; regular score ${candidate.baseHomeScore}-${candidate.baseAwayScore}`,
+    \`Verified from finished Zizobet Dashboard shootout; regular score \${candidate.baseHomeScore}-\${candidate.baseAwayScore}\`,
     candidate.recordedAt,candidate.baseHomeScore,candidate.baseAwayScore
    ]);
   stored+=result.rowCount??0;
  }
- return {examined,stored,refused};
+ return {examined,stored,refused,regularResultsCreated};
 }
 
 export async function listZizobetDashboardObservations(matchId,{database=pool,limit=200}={}){
