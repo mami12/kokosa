@@ -15,8 +15,8 @@ export function competitionPriority(row){
  const name=row.tournament_name??row.tournament?.name??'';
  const decision=competitionDecision({name,categorySlug:country},{slug:country});
  return decision.allowed
-  ? {priority:decision.rank,rank:decision.rank,protected:true}
-  : {priority:100,rank:null,protected:false};
+  ? {priority:decision.rank??100,rank:decision.rank,protected:decision.rank!=null,allowed:true}
+  : {priority:100,rank:null,protected:false,allowed:false};
 }
 const time=value=>{const n=new Date(value??0).getTime();return Number.isFinite(n)?n:0;};
 const kickoffDay=value=>{
@@ -38,7 +38,7 @@ function compare(a,b){
   ||String(a.match_id).localeCompare(String(b.match_id),'en',{numeric:true});
 }
 export function selectPublishedMatches(catalog,config=boardSettings()){
- const rows=catalog.filter(r=>r.active!==false&&!isSyntheticFootballMatch(r)&&competitionPriority(r).rank!=null&&!/^(?:ended|finished|cancelled|closed|uncovered)$/i.test(String(r.status??''))&&!/^(?:ft|finished|ended|full.?time)$/i.test(String(r.feed_status??''))).map(row=>{const rank=competitionPriority(row);return {...row,competition_rank:rank.rank,listing_priority:rank.priority,protected_prematch:!live(row)&&rank.protected};}).sort(compare);
+ const rows=catalog.filter(r=>r.active!==false&&!isSyntheticFootballMatch(r)&&competitionPriority(r).allowed&&!/^(?:ended|finished|cancelled|closed|uncovered)$/i.test(String(r.status??''))&&!/^(?:ft|finished|ended|full.?time)$/i.test(String(r.feed_status??''))).map(row=>{const rank=competitionPriority(row);return {...row,competition_rank:rank.rank,listing_priority:rank.priority,protected_prematch:!live(row)&&rank.protected};}).sort(compare);
  const prematch=rows.filter(r=>!live(r)),protectedRows=prematch.filter(r=>r.protected_prematch),others=prematch.filter(r=>!r.protected_prematch);
  const limit=validateBoardSettings({prematchLimit:config.prematchLimit??0}).prematchLimit;
  const activePrematch=limit>0?prematch.slice(0,limit):prematch;
