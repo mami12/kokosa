@@ -205,7 +205,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
        beforeScore:oldScore,afterScore:score,observedAt:observed.toISOString()});
       const conflict=await client.query('update app_zizobet_dashboard_observation '+
        "set status='conflict',confirmation_source='ZIZOBET_DASHBOARD_CORRECTION',"+
-       "correction=coalesce(correction,'[]'::jsonb)||jsonb_build_array($4::jsonb),updated_at=$5 "+
+       "correction=coalesce(correction,'[]'::jsonb)||jsonb_build_array($3::jsonb),updated_at=$4 "+
        "where match_id=$1 and kind='goal' and team=$2 and observation_type='event' "+
        "and status='provisional' returning id",[matchId,team,detail,observed]);
       stored+=conflict.rowCount??0;
