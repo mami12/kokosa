@@ -129,9 +129,9 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   const status=Number(game.EventStatus??game.MatchStatusID);
   const finished=status===40;
   const observedClock=incoming.clock??(finished?previousClock:null);
-  const mergeFromRaw=Number(process.env.ZIZO_DASHBOARD_MERGE_FROM_MINUTE??88);
-  const mergeFromMinute=Number.isFinite(mergeFromRaw)?Math.max(0,Math.floor(mergeFromRaw)):88;
-  if(!finished&&(!observedClock||observedClock.minute<mergeFromMinute))return;
+  // Capture every live Dashboard snapshot from the first live poll.
+  // Do not gate chronology on minute 88: late events are only the most visible failure.
+  if(row.status!=='live'&&!finished)return;
   const changes=[];
   const pushChange=(kind,team,beforeCount,afterCount,cardColor=null)=>{
    const before=Number(beforeCount),after=Number(afterCount);
