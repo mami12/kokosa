@@ -164,12 +164,12 @@ export function gradeHeldNativeCombo(line,result){
    return gradeHtFt(selection,result?.half_home_score,result?.half_away_score,home,away);
   }
  }
- // The accepted Zizobet title plus its frozen line and Yes/No selection
- // are sufficient for this explicitly unmapped full-time OR-total family.
- if(reason==='NATIVE_SCORE_GRID_UNAVAILABLE'){
-  const isCorrectScore=/^(?:(?:1st|first|2nd|second) half\\s*[-:.]\\s*)?correct score$|^correct score rest of match\\s*\\(from\\s*\\d+:\\d+\\)$/i.test(parserMarketName);
+ // Recover an old Correct Score "Other" hold only when its original full grid
+ // can be reconstructed from the immutable ticket or Zizobet's archived definition.
+ if(reason==='NATIVE_SCORE_GRID_UNAVAILABLE'||reason==='NATIVE_FINAL_RULE_UNMAPPED'){
+  const isCorrectScore=/^(?:(?:1st|first|2nd|second) half\\s*[-:.]\\s*)?correct score$|^correct score rest of match\\s*\(from\s*\d+:\d+\)$/i.test(parserMarketName);
   const grid=Array.isArray(saved.nativeMarketOutcomes)
-   ?saved.nativeMarketOutcomes.map(value=>String(value).trim().match(/^(\\d{1,2})\\s*[:\\-]\\s*(\\d{1,2})$/))
+   ?saved.nativeMarketOutcomes.map(value=>String(value).trim().match(/^(\d{1,2})\s*[:\-]\s*(\d{1,2})$/))
      .filter(Boolean).map(m=>[Number(m[1]),Number(m[2])]):[];
   if(isCorrectScore&&grid.length&&grid.length<=500){
    const repaired={...line,...frozen,
