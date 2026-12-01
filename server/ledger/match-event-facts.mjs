@@ -43,6 +43,15 @@ create table if not exists app_match_event_fact (
 alter table app_match_event_fact add column if not exists sequence integer;
 alter table app_match_event_fact add column if not exists card_color text;
 alter table app_match_event_fact add column if not exists own_goal boolean;
+alter table app_match_event_fact add column if not exists penalty boolean;
+alter table app_match_event_fact add column if not exists player_team text;
+alter table app_match_event_fact add column if not exists assist_player_id text;
+alter table app_match_event_fact add column if not exists assist_player_name text;
+alter table app_match_event_fact add column if not exists dashboard_observation_id bigint;
+alter table app_match_event_fact add column if not exists counter_ordinal integer;
+alter table app_match_event_fact add column if not exists minute_source text;
+alter table app_match_event_fact add column if not exists source_clock_minute integer;
+alter table app_match_event_fact add column if not exists source_clock_second integer;
 alter table app_match_event_fact add column if not exists aiscore_player_id text;
 alter table app_match_event_fact add column if not exists aiscore_player_name text;
 alter table app_match_event_fact add column if not exists aiscore_verified boolean not null default false;
@@ -88,7 +97,7 @@ const validKind = new Set(['goal','corner','card','foul','offside']);
 const persistedFactKinds = new Set(['goal','corner','card','foul']);
 const validSide = new Set(['home','away']);
 // A complete, fixture-matched historical timeline may fill a missing Zizobet event chronology.
-const HISTORICAL_TIMED_EVENT_PROVIDERS = new Set(['fotmob','apifootball','sportapi','goalapi','bsd','worldcup26']);
+const HISTORICAL_TIMED_EVENT_PROVIDERS = new Set(['fotmob','apifootball','sportapi','goalapi','bsd','worldcup26','zizobet-dashboard']);
 /**
  * A newer contradictory Zizobet counter/timeline suspends a previous proof.
  * Keep the last good incident rows for audit, but never sell their old
@@ -1264,6 +1273,27 @@ export async function gradeStoredEventContract(line,result,{execute}={}){
    result._settlementEventSources[c.event]=['zizobet'];
   }
   return primary;
+ }
+ // Stable Dashboard incidents are an independent Zizobet fallback. Ordered
+ // markets require complete reconciled coverage; live windows may use only
+ // positive, irreversible evidence from a subsequent stable snapshot.
+ if(c&&['goal','corner','card','foul'].includes(c.event)&&
+    !String(c.kind??'').startsWith('player-')&&typeof execute==='function'){
+  const coverage=(await execute(`select complete,confirmed_at
+   from app_match_event_coverage
+   where match_id=$1 and provider='zizobet-dashboard' and kind=$2`,
+   [line.match_id,c.event])).rows[0];
+  const safeLiveKind=['window','window-total'].includes(c.kind);
+  if(coverage?.confirmed_at!=null&&(coverage.complete===true||safeLiveKind)){
+   const dashboard=await gradeSingleEventProvider(line,result,{execute,provider:'zizobet-dashboard'});
+   if(['WON','LOST','VOID'].includes(dashboard)){
+    if(result&&c.event){
+     result._settlementEventSources??={};
+     result._settlementEventSources[c.event]=['zizobet-dashboard'];
+    }
+    return dashboard;
+   }
+  }
  }
  // A present native Zizobet period-corner breakdown is authoritative. If it
  // is malformed or contradicts the final counters, a secondary timeline must
