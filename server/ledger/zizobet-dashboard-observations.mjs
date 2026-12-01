@@ -829,7 +829,6 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
     },phase:snapshot.phase,finalResult:dashboardFinalResult
    });
   }
-  }
   await client.query('commit');
   return {examined,confirmed,conflicts};
  }catch(error){await client.query('rollback').catch(()=>{});throw error;}
