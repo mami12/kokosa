@@ -1,6 +1,7 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
 import {enrichDashboardActors} from '../server/stats-providers/primary-actor-enrichment.mjs';
+import {backupIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
 import {
  archiveZizobetDashboardObservation,
  confirmZizobetDashboardObservationsFromTimeline,
@@ -288,9 +289,18 @@ function fakeDatabase(){
     });
     return {rowCount:rows.length,rows};
    }
-   if(sql.startsWith('select id,observation_type,kind,team,card_color,observed_at')){
+   if(sql.startsWith('select o.id,o.observation_type,kind,team,card_color,observed_at')){
     const [matchId,limit]=args;
-    const rows=observations.filter(row=>row.match_id===Number(matchId)).slice(0,Number(limit)).map(row=>({...row}));
+    const rows=observations.filter(row=>row.match_id===Number(matchId)).slice(0,Number(limit)).map(row=>{
+     const fact=facts.find(item=>item.match_id===Number(matchId)&&
+      item.dashboard_observation_id===row.id&&item.provider==='zizobet-dashboard'&&item.active);
+     return {...row,
+      supplemental_own_goal:fact?.supplemental_own_goal??null,
+      supplemental_penalty:fact?.supplemental_penalty??null,
+      supplemental_method_provider:fact?.supplemental_method_provider??null,
+      supplemental_method_verified:fact?.supplemental_method_verified??false,
+      supplemental_method_conflict:fact?.supplemental_method_conflict??false};
+    });
     return {rowCount:rows.length,rows};
    }
    throw Error('Unexpected Dashboard SQL: '+sql.slice(0,180));
@@ -560,6 +570,78 @@ assert.equal(audit[0].observationType,'event');
 assert.ok(audit[0].canonicalEventId,'Admin/public audit returns canonical event id');
 assert.equal(audit[0].primarySource,'zizobet-dashboard');
 assert.equal(audit[0].finalConfirmation,null);
+
+
+// 14. A yellow card that is later retracted is invalidated and never remains an active fact.
+await snapshot(8816,0,0,{home:0,away:0},{
+ yellow:{home:0,away:0},red:{home:0,away:0}
+});
+await snapshot(8816,60,1,{home:0,away:0},{
+ yellow:{home:1,away:0},red:{home:0,away:0}
+});
+await snapshot(8816,61,1,{home:0,away:0},{
+ yellow:{home:1,away:0},red:{home:0,away:0}
+});
+const retractedCard=db.observations.find(row=>row.match_id===8816&&row.kind==='card'&&row.card_color==='yellow');
+const retractedCardFact=db.facts.find(row=>row.dashboard_observation_id===retractedCard.id);
+assert.ok(retractedCard);
+assert.equal(retractedCard.status,'confirmed-by-stable-dashboard');
+await snapshot(8816,65,1,{home:0,away:0},{
+ yellow:{home:0,away:0},red:{home:0,away:0}
+});
+assert.equal(retractedCard.status,'conflict');
+assert.equal(retractedCardFact.active,false);
+const cardRetraction=await confirmZizobetDashboardObservationsFromTimeline(8816,[],{
+ database:db,confirmedKinds:['card'],now:()=>new Date(at(70))
+});
+assert.equal(cardRetraction.conflicts,1);
+assert.equal(retractedCard.status,'reversed');
+assert.equal(retractedCardFact.active,false);
+
+// 15. Backup adapters preserve known penalty/own-goal flags but keep unknown data null.
+const backupMethodRows=backupIncidents({events:[
+ {type:'goal',team:'home',minute:24,own:false,penalty:true},
+ {type:'goal',team:'away',minute:83}
+]});
+assert.equal(backupMethodRows[0].ownGoal,false);
+assert.equal(backupMethodRows[0].penalty,true);
+assert.equal(backupMethodRows[1].ownGoal,null);
+assert.equal(backupMethodRows[1].penalty,null);
+
+// 16. Secondary method facts are attached by canonical ordinal and never overwrite
+// Zizobet's own_goal/penalty columns. A provider disagreement is flagged for review.
+const methodWrites=[];
+const methodEnrichment=await enrichDashboardActors(8817,'bsd',[
+ {dashboard_observation_id:171,kind:'goal',team:'home',counter_ordinal:1,
+  canonical_event_id:'zizobet:8817:goal:home:none:1',own_goal:null,penalty:null,
+  supplemental_method_verified:false,player_name:null,active:true},
+ {dashboard_observation_id:172,kind:'goal',team:'away',counter_ordinal:1,
+  canonical_event_id:'zizobet:8817:goal:away:none:1',own_goal:null,penalty:null,
+  supplemental_method_verified:false,player_name:null,active:true}
+],[
+ {kind:'goal',team:'home',minute:24,seconds:1487,ownGoal:false,penalty:true,sourceOrder:1},
+ {kind:'goal',team:'away',minute:83,seconds:5030,ownGoal:true,penalty:false,playerName:'Own Goal Actor',sourceOrder:1}
+],{execute:async(sql,args)=>{
+ if(sql.includes('set supplemental_own_goal')){
+  methodWrites.push({sql,args});
+  return {rowCount:2,rows:[]};
+ }
+ if(sql.includes('set payload=coalesce(payload')){
+  return {rowCount:1,rows:[]};
+ }
+ throw new Error('Unexpected goal-method enrichment write: '+sql);
+}});
+assert.equal(methodEnrichment.methodUpdated,4);
+assert.equal(methodEnrichment.updated,0);
+assert.equal(methodWrites.length,2);
+assert.deepEqual(methodWrites.map(write=>write.args.slice(1,5)),[
+ ['zizobet:8817:goal:home:none:1',false,true,'bsd'],
+ ['zizobet:8817:goal:away:none:1',true,false,'bsd']
+]);
+assert.ok(methodWrites.every(write=>write.sql.includes('supplemental_method_conflict')));
+assert.ok(methodWrites.every(write=>write.sql.includes("provider in ('zizobet','zizobet-dashboard')")));
+assert.ok(methodWrites.every(write=>!write.sql.includes('set own_goal=')));
+console.log('PASS secondary goal-method evidence: explicit flags only, canonical ordinal matching, conflicts audited, Zizobet fields untouched');
 
 // Secondary actors attach by verified per-team event ordinal only; they never
 // replace Dashboard minutes or manufacture incidents.
