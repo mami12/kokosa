@@ -1881,7 +1881,8 @@ function settlementAuditForLine(line,result,status){
  const primarySource=String(result?.source??'ZIZOBET').toUpperCase();
  const eventKind=String(line?.live_contract?.event??'');
  const eventSources=eventKind?(result?._settlementEventSources?.[eventKind]??[]):[];
- const sources=new Set([primarySource==='FEED'?'ZIZOBET':primarySource,...eventSources]);
+ const penaltySource=String(result?.penaltyShootout?.source??'').toUpperCase();
+ const sources=new Set([primarySource==='FEED'?'ZIZOBET':primarySource,...eventSources,penaltySource]);
  for(const field of fields){
   const stat=result?.statistics?.[field]??(field==='corners'?{home:result?.corners_home,away:result?.corners_away}:field==='cards'?{home:result?.cards_home,away:result?.cards_away}:null);
   const providerFacts=result?._settlementSources?.[field]??[];
@@ -1912,8 +1913,10 @@ function settlementAuditForLine(line,result,status){
    coverage:evidence.coverage??null,eventCount:Array.isArray(evidence.events)?evidence.events.length:null}:null
  };
  const source=[...sources].filter(Boolean).join('+')||'ZIZOBET';
- return {source,reason:'VERIFIED_FACTS_MATCHED_ACCEPTED_MARKET_RULE',facts,
-  evidenceHash:createHash('sha256').update(JSON.stringify(facts)).digest('hex')};
+ return {source,
+  reason:result?.penaltyShootout?'VERIFIED_PENALTY_SHOOTOUT_MATCHED_ACCEPTED_MARKET_RULE':
+   'VERIFIED_FACTS_MATCHED_ACCEPTED_MARKET_RULE',
+  facts,evidenceHash:createHash('sha256').update(JSON.stringify(facts)).digest('hex')};
 }
 /** One transaction applies all resolved legs for a match and records their provenance.
  * Ticket locks are taken in stable order; only still-pending, non-overridden lines move.
