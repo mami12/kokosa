@@ -82,6 +82,15 @@ const nativeQuoteChanged = { ...nativeSnapshot, nativeQuote:{ ...nativeSnapshot.
 check('a native quote snapshot change is broadcast without a price move',
   store.applyRows([nativeQuoteChanged]).changed.length === 1);
 
+const scoreGridSnapshot={...nativeSnapshot,marketKey:'zz472@e30',nativeMarketId:'472',
+  nativeMarketName:'Correct score',nativeMarketOutcomes:['0:0','1:0','2:1'],
+  nativeQuote:{mid:472,id:'score-other',pos:3,coef:5.8,lock:0,res:0}};
+store.applyRows([scoreGridSnapshot]);
+const storedScoreGrid=store.getOddsForMatches([sample.matchId]).find(r=>
+  r.market_key===scoreGridSnapshot.marketKey&&r.outcome_key===scoreGridSnapshot.outcomeKey);
+check('native Correct Score definition survives the odds store',
+  JSON.stringify(storedScoreGrid?.native_market_outcomes)===JSON.stringify(['0:0','1:0','2:1']));
+
 // --- the board view ---------------------------------------------------------------
 const boardRows = store.getOddsForMatches([sample.matchId]);
 const mine = boardRows.filter((r) => r.match_id === sample.matchId);
