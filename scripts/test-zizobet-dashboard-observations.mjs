@@ -61,7 +61,7 @@ function fakeDatabase(){
     observations.push(row);
     return {rowCount:1,rows:[{id:row.id}]};
    }
-   if(sql.startsWith('select id,kind,card_color,observed_at')){
+   if(sql.startsWith('select id,kind,card_color,observed_at')||sql.startsWith('select id,kind,team,card_color,observed_at')){
     const [matchId,kind]=args;
     const rows=observations.filter(row=>row.match_id===Number(matchId)&&row.kind===kind&&
      row.observation_type==='event'&&['confirmed-by-stable-dashboard','confirmed-by-final-result','timeline-confirmed'].includes(row.status))
