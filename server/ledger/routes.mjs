@@ -4,7 +4,7 @@ import {footballInformation,setFootballInformationMapping,inspectFootballInforma
 import {query} from '../db.mjs';
 import {listZizobetDashboardObservations} from './zizobet-dashboard-observations.mjs';
 import {filterFixtureRowsByDay} from '../fixture-dates.mjs';
-import {isSyntheticFootballMatch} from '../football-competitions.mjs';
+import {isPublishableFootballMatch} from '../board-settings.mjs';
 /**
  * API for the React app, mounted at /app/api.
  *
@@ -432,7 +432,7 @@ ledgerRouter.get(
     });
     if(!Number.isSafeInteger(matchId)||matchId<=0)return res.status(404).json({message:'match not found'});
     let row=await getMatchRow(matchId);
-    if(row&&(row.competition_rank==null||isMatchHidden(row)||isSyntheticFootballMatch(row)))return res.status(404).json({message:'match not found'});
+    if(row&&(!isPublishableFootballMatch(row)||isMatchHidden(row)))return res.status(404).json({message:'match not found'});
     if(ledger.isLedgerReady()&&(!row||row.status==='ended')){
       const archive=(await recentFinishedFavorites([matchId]))[0];
       if(archive)return res.json(archive);
