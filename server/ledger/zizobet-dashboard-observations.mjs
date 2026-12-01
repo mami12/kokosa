@@ -952,6 +952,12 @@ export function dashboardPenaltyResultFromConfirmedObservations(snapshot,placeme
  if(!finalScore||finalScore.home<baseline.home||finalScore.away<baseline.away)return null;
  const shootout={home:finalScore.home-baseline.home,away:finalScore.away-baseline.away};
  if(shootout.home===shootout.away||shootout.home>30||shootout.away>30)return null;
+ if(finalResult){
+  const existing=dashboardScorePair({home:finalResult.home_score,away:finalResult.away_score});
+  const matchesBaseline=existing?.home===baseline.home&&existing?.away===baseline.away;
+  const matchesShootoutBoard=existing?.home===finalScore.home&&existing?.away===finalScore.away;
+  if(!matchesBaseline&&!matchesShootoutBoard)return null;
+ }
  const homeTeam=String(finalResult?.home_team??parsed[0].home_team_name??payload.homeTeam??'').trim();
  const awayTeam=String(finalResult?.away_team??parsed[0].away_team_name??payload.awayTeam??'').trim();
  if(!homeTeam||!awayTeam||homeTeam===awayTeam)return null;
