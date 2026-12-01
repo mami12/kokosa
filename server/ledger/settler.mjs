@@ -2091,8 +2091,8 @@ export async function settleVerifiedEventFacts({
          and (
            e.provider='zizobet'
            or (e.provider='zizobet-dashboard'
-             and e.confirmed_at is not null
-             and (e.complete=true or l.live_contract->>'kind' in ('window','window-total')))
+             and e.complete=true and e.confirmed_at is not null
+             and l.live_contract->>'kind' in ('over','under','exact','atLeast','range','team-total-goals'))
            or (e.provider in ('fotmob','apifootball','sportapi','goalapi','bsd','worldcup26')
              and (l.live_contract->>'event'<>'goal' or e.provider<>'fotmob')
              and e.complete=true and e.confirmed_at is not null
