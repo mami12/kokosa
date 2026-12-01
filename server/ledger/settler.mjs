@@ -1063,7 +1063,12 @@ export function gradeVerifiedHeldNativeFinalRule(line,result){
  if(!nativeKey||(saved.nativeMarketId!=null&&String(Number(saved.nativeMarketId))!==nativeKey[1]))return null;
  const parserName=String(saved.providerMarketName).trim().replace(/^\s*\*+\s*/,'');
  const exact={...line,market_name:parserName,accepted_contract:{...saved,settlementHold:null}};
- if(isPlayerOfferMarket(exact)||needsEvents(exact)||unverifiedCompositeLine(exact,result))return null;
+ const finalStatisticFamily=isStatisticMarket(exact)||
+  gradeFinalAggregateCornerTotal(exact,result)!==undefined||
+  gradeFinalTeamCornerMarket(exact,result)!==undefined||
+  gradeNamedFinalTeamMarket(exact,result)!==undefined;
+ if(isPlayerOfferMarket(exact)||(needsEvents(exact)&&!finalStatisticFamily)||
+    unverifiedCompositeLine(exact,result))return null;
  if(!hasRequiredSettlementEvidence(exact,result))return null;
  const status=gradeLine(exact,result);
  return ['WON','LOST','VOID'].includes(status)?status:null;
