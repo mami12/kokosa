@@ -1038,10 +1038,41 @@ export function hasRequiredSettlementEvidence(line, result) {
  * 'WON' | 'LOST' | 'VOID' or null (insufficient evidence).
  * VOID is allowed only for a proved settlement-rule push/cancellation.
  */
+/**
+ * A legacy hold must not permanently disable a final-result rule that Kokosa
+ * now knows how to grade. Retry only an exact, immutable Zizobet quote and only
+ * non-event markets; event windows still require their frozen chronology and
+ * acceptance baseline. Unknown composites and player props remain fail-closed.
+ */
+export function gradeVerifiedHeldNativeFinalRule(line,result){
+ let saved=line?.accepted_contract;
+ if(typeof saved==='string'){try{saved=JSON.parse(saved);}catch{return null;}}
+ const reason=String(saved?.settlementHold??'');
+ if(!['NATIVE_FINAL_RULE_UNMAPPED','NATIVE_STATISTIC_UNMAPPED','NATIVE_HTFT_UNMAPPED',
+      'NATIVE_HALF_COMBO_UNMAPPED','NATIVE_DC_BTTS_UNMAPPED','NATIVE_SCORE_GRID_UNAVAILABLE'].includes(reason))return null;
+ if(String(saved?.sourceProviderId??'').toUpperCase()!=='ZIZOBET')return null;
+ const equal=(a,b)=>String(a??'')===String(b??'');
+ if(!saved.providerMarketName||!saved.providerOutcomeName||
+    !equal(saved.providerMarketName,line.market_name)||
+    !equal(saved.providerOutcomeName,line.outcome_name)||
+    !equal(saved.providerMarketKey,line.market_key)||
+    !equal(saved.providerOutcomeKey,line.outcome_key)||
+    !equal(saved.line,line.line)||
+    Number(saved.providerPeriod??0)!==Number(line.period??0))return null;
+ const nativeKey=String(saved.providerMarketKey).match(/^zz(\d+)@/);
+ if(!nativeKey||(saved.nativeMarketId!=null&&String(Number(saved.nativeMarketId))!==nativeKey[1]))return null;
+ const parserName=String(saved.providerMarketName).trim().replace(/^\s*\*+\s*/,'');
+ const exact={...line,market_name:parserName,accepted_contract:{...saved,settlementHold:null}};
+ if(isPlayerOfferMarket(exact)||needsEvents(exact)||unverifiedCompositeLine(exact,result))return null;
+ if(!hasRequiredSettlementEvidence(exact,result))return null;
+ const status=gradeLine(exact,result);
+ return ['WON','LOST','VOID'].includes(status)?status:null;
+}
+
 export function gradeLine(line, result) {
   if(String(result?.source??'').toUpperCase()==='FEED'&&settlementStatisticFields(line).length&&!result?._zizobetVerified)return null;
   if(line?.accepted_contract?.settlementHold)
-    return gradeHeldNativeCombo(line,result);
+    return gradeHeldNativeCombo(line,result)??gradeVerifiedHeldNativeFinalRule(line,result);
   line=withFrozenPeriod(line);
   line={...line,market_name:String(line.market_name??'').replace(/^\s*\*+\s*/,'').trim()};
   if(isBookingBetMarket(line))return gradeBookingBet(line,result);
@@ -2104,9 +2135,17 @@ export async function settleMatch(matchId) {
     const recoveredEventContract=!line.live_contract?
       recoverLegacyZizobetEventContract(line):null;
     const heldNativeStatus=line?.accepted_contract?.settlementHold
-      ?gradeHeldNativeCombo(line,result):null;
+      ?(gradeHeldNativeCombo(line,result)??gradeVerifiedHeldNativeFinalRule(line,result)):null;
+    const exactHeldEventContract=!!line?.accepted_contract?.settlementHold&&
+      String(line.accepted_contract?.sourceProviderId??'').toUpperCase()==='ZIZOBET'&&
+      !!line.live_contract&&SUPPORTED_FACT_KINDS.has(line.live_contract.kind)&&
+      String(line.accepted_contract?.providerMarketKey??'')===String(line.market_key??'')&&
+      String(line.accepted_contract?.providerOutcomeKey??'')===String(line.outcome_key??'')&&
+      String(line.accepted_contract?.providerOutcomeName??'')===String(line.outcome_name??'')&&
+      String(line.accepted_contract?.line??'')===String(line.line??'')&&
+      Number(line.accepted_contract?.providerPeriod??0)===Number(line.period??0);
     if(line?.accepted_contract?.settlementHold&&
-       heldNativeStatus===null&&!recoveredEventContract){
+       heldNativeStatus===null&&!recoveredEventContract&&!exactHeldEventContract){
       unresolved.push({line,result});
       continue;
     }
