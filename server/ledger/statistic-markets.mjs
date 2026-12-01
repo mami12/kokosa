@@ -1,6 +1,6 @@
 /** Full-match team statistics are separate from goals and player event props. */
 import {statisticNumber} from '../match-statistics.mjs';
-const text=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/over\s*\/\s*under/g,'over under').replace(/[_:.,()]+/g,' ').replace(/\s+/g,' ').trim();
+const text=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/^\s*\*+\s*/,'').replace(/over\s*\/\s*under/g,'over under').replace(/[_:.,()]+/g,' ').replace(/\s+/g,' ').trim();
 const nameOf=line=>text(line?.market_name??line?.marketName??line?.name);
 const number=value=>value!=null&&/^\d+(?:[.,]\d+)?$/.test(String(value).trim())?Number(String(value).replace(',','.')):null;
 const periodOf=line=>{const name=nameOf(line);if(/\b(?:first|1st)\s*half\b|\b1h\b/.test(name))return 1;if(/\b(?:second|2nd)\s*half\b|\b2h\b/.test(name))return 2;const raw=Number(line?.period??line?.accepted_contract?.providerPeriod??0);return Number.isInteger(raw)&&[0,1,2].includes(raw)?raw:null;};
