@@ -27,9 +27,12 @@ export function recoverLegacyZizobetEventContract(line){
  // The ticket display row must still be the exact accepted quote. A similar
  // market/outcome or a changed line is not authority to reconstruct a payout.
  const identity=[
+  // market_name is a display translation and can legitimately differ from
+  // the immutable provider title. Native market ID + encoded market_key
+  // identify the provider contract; the outcome key, line and period finish
+  // the identity check.
   ['market_key','providerMarketKey'],['outcome_key','providerOutcomeKey'],
-  ['market_name','providerMarketName'],['outcome_name','providerOutcomeName'],
-  ['line','line']
+  ['outcome_name','providerOutcomeName'],['line','line']
  ];
  for(const [field,savedField] of identity){
   if(line?.[field]!=null&&accepted?.[savedField]!=null&&
