@@ -2,11 +2,14 @@ import WebSocket from 'ws';
 import {YbetsHttpClient,YbetsSocket} from './ybets/client.mjs';
 import {YbetsCache} from './ybets/cache.mjs';
 import {normalizeMatch,normalizeInfo,normalizeMarkets,internalMatchId,nativeMatchId,isYbetsMatchId,isYbetsFootball} from './ybets-normalize.mjs';
+import {competitionDecision} from './football-competitions.mjs';
 
 export function isAllowedYbetsMatch(m){
  if(!isYbetsFootball(m))return false;
  const row=normalizeMatch(m);
- return row?.competition_rank!=null;
+ if(!row)return false;
+ return competitionDecision({name:row.tournament_name,categorySlug:row.category_slug},
+  {slug:row.category_slug}).allowed;
 }
 /** Public football only. The HTTP catalogue discovers fixtures; the socket
  * changes prices/statuses. Full snapshots repair omissions and reconnect gaps. */
