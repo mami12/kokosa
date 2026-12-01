@@ -92,7 +92,8 @@ export function summarizeAllowedZizobetOffers(offers=[]){
    native_market_name:name,market_key:quote.marketKey??quote.market_key,
    outcome_name:quote.outcomeName??quote.outcome_name,
    outcome_key:quote.outcomeKey??quote.outcome_key,
-   line:quote.line,period:quote.period??0
+   line:quote.line,period:quote.period??0,
+   native_market_outcomes:quote.nativeMarketOutcomes??quote.native_market_outcomes??null
   });
   if(finding.status==='RULE_MAPPED'){
    group.mappedOutcomes++;
