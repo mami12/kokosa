@@ -1,0 +1,98 @@
+import fs from 'node:fs/promises';
+import {CACHE,META,get,decode} from '../server/zizobet/transport.mjs';
+import {isExcludedOfferMarket,isRetiredPlayerOfferMarket} from '../server/market-policy.mjs';
+import {isFootballMarketName,marketFamily,marketCategories} from '../server/market-catalog.mjs';
+
+const report={generatedAt:new Date().toISOString(),provider:'ZIZOBET',sportId:1,readOnly:true,requests:[],errors:[]};
+async function take(label,url){
+ try{
+  const data=await get(url);
+  report.requests.push({label,url,status:'ok'});
+  return data;
+ }catch(error){
+  report.requests.push({label,url,status:'failed',error:String(error?.message??error)});
+  report.errors.push(label+': '+String(error?.message??error));
+  return null;
+ }
+}
+const [liveMeta,preMeta,liveHeader,preHeader]=await Promise.all([
+ take('live-market-dictionary',META+'sport/getlivemarkets/en'),
+ take('football-prematch-market-dictionary',META+'prematch/getprematchmarketsbysport/en/,1,'),
+ take('live-football-header',CACHE+'live/headerformobilenew/en'),
+ take('prematch-football-header',META+'sport/getheader/en')
+]);
+const liveDefs=new Map((liveMeta?.MarketNames??[]).map(m=>[String(m.it),m.nm]));
+let preSource=Array.isArray(preMeta)?preMeta[0]:preMeta?.['1'];
+const preDefs=preSource&&typeof preSource==='object'?Object.entries(preSource):[];
+const seen=new Map();
+const add=(scope,q,defs={})=>{
+ const id=Number(q?.mid??q?.marketId??q?.market_id??q?.ID??q?.id);
+ if(!Number.isSafeInteger(id)||id<=0)return;
+ const def=defs.get?.(String(id))??defs[id]??{};
+ const nested=q?.market&&typeof q.market==='object'?q.market:{};
+ const name=String(q?.nativeMarketName??q?.native_market_name??q?.marketName??q?.market_name??q?.marketTitle??q?.market_title??q?.mn??nested.Name??nested.name??nested.nm??def?.Name??def?.name??def?.nm??liveDefs.get(String(id))??'').trim();
+ if(!name)return;
+ const key=scope+':'+id;
+ let item=seen.get(key);
+ if(!item){item={scope,id,name,appearances:0,examples:[],family:null,categories:[],excluded:false,exclusionReason:null};seen.set(key,item);}
+ item.appearances++;
+ const outcome=String(q?.outcomeName??q?.outcome_name??q?.selectionName??q?.selection_name??q?.n??q?.nm??q?.name??'').trim();
+ const line=String(q?.line??q?.h??q?.total??'').trim();
+ const example={outcome,line,rawKeys:Object.keys(q??{}).slice(0,35)};
+ if(item.examples.length<4&&!item.examples.some(x=>x.outcome===example.outcome&&x.line===example.line))item.examples.push(example);
+ const fake={providerId:'ZIZOBET',nativeMarketId:String(id),native_market_id:String(id),market_name:name,native_market_name:name,line,market_key:'zizobet:'+scope.toLowerCase()+':'+id};
+ item.family??=marketFamily({name})?.name??null;
+ item.categories=marketCategories(name);
+ item.excluded=isExcludedOfferMarket(fake)||isRetiredPlayerOfferMarket(fake)||!isFootballMarketName(name);
+ item.exclusionReason=item.excluded?'market-policy exclusion':'allowed by name policy';
+};
+const liveGames=Array.isArray(liveHeader?.Games)?liveHeader.Games:[];
+let liveFootball=0;
+for(const game of liveGames){
+ if(Number(game?.Sport)!==1)continue;
+ liveFootball++;
+ for(const q of game?.hprs??[])add('LIVE',q,new Map());
+}
+const prematchSport=preHeader?.EN?.Sports?.['1'];
+const prematchGames=[];
+for(const region of Object.values(prematchSport?.Regions??{}))
+ for(const champ of Object.values(region?.Champs??{}))
+  for(const game of Object.values(champ?.GameSmallItems??{}))
+   if(Number(game?.ID)>0)prematchGames.push(game);
+const prematchBatches=[];
+for(let i=0;i<Math.min(prematchGames.length,100);i+=20){
+ const batch=prematchGames.slice(i,i+20);
+ const ids=batch.map(g=>Number(g.ID));
+ try{
+  const response=await get(META+'prematch/getprematchgameall/en/319/?games=,'+ids.join(','));
+  const decoded=decode(response?.game);
+  if(!Array.isArray(decoded)){prematchBatches.push({ids,status:'unexpected-payload'});continue;}
+  prematchBatches.push({ids,status:'ok',games:decoded.length});
+  for(const game of decoded)for(const [mid,rows] of Object.entries(game?.ev??{}))
+   for(const [outcomeId,q] of Object.entries(rows??{}))add('PREMATCH',{...q,id:outcomeId,mid},new Map());
+ }catch(error){prematchBatches.push({ids,status:'failed',error:String(error?.message??error)});}
+}
+for(const [id,def] of preDefs){
+ const marketId=Number(id);if(!Number.isSafeInteger(marketId)||marketId<=0)continue;
+ const name=String(def?.Name??def?.name??def?.nm??'').trim();if(!name)continue;
+ const key='PREMATCH_DICTIONARY:'+marketId;
+ if(!seen.has(key)){
+  const fake={providerId:'ZIZOBET',nativeMarketId:String(marketId),native_market_id:String(marketId),market_name:name,native_market_name:name,market_key:'zizobet:prematch:'+marketId};
+  seen.set(key,{scope:'PREMATCH_DICTIONARY',id:marketId,name,appearances:0,examples:[],family:marketFamily({name})?.name??null,categories:marketCategories(name),excluded:isExcludedOfferMarket(fake)||isRetiredPlayerOfferMarket(fake)||!isFootballMarketName(name),exclusionReason:'classification only; full prematch dictionary entry'});
+ }
+}
+report.headerCounts={liveGames:liveGames.length,liveFootballGames:liveFootball,prematchFootballGames:prematchGames.length,prematchQueried:Math.min(prematchGames.length,100),prematchBatches};
+report.liveMarketDictionary=(liveMeta?.MarketNames??[]).map(m=>({id:Number(m.it),name:m.nm})).filter(m=>m.id>0);
+report.prematchMarketDictionary=preDefs.map(([id,def])=>({id:Number(id),name:def?.Name??def?.name??def?.nm??''})).filter(m=>m.id>0);
+report.markets=[...seen.values()].sort((a,b)=>a.scope.localeCompare(b.scope)||a.id-b.id);
+report.summary={
+ liveDictionary:report.liveMarketDictionary.length,
+ prematchDictionary:report.prematchMarketDictionary.length,
+ liveQuotedFootball:[...seen.values()].filter(x=>x.scope==='LIVE').length,
+ prematchQuotedSample:[...seen.values()].filter(x=>x.scope==='PREMATCH').length,
+ policyAllowed:report.markets.filter(x=>!x.excluded).length,
+ policyExcluded:report.markets.filter(x=>x.excluded).length,
+ noName:report.errors.length>0
+};
+await fs.writeFile('zizobet-market-probe.json',JSON.stringify(report,null,2));
+console.log(JSON.stringify({summary:report.summary,headerCounts:report.headerCounts,requests:report.requests,errors:report.errors}));
