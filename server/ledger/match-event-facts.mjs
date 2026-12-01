@@ -1301,12 +1301,15 @@ export async function gradeStoredEventContract(line,result,{execute}={}){
   // positive, irreversible evidence from a subsequent stable snapshot.
   if(c&&['goal','corner','card','foul'].includes(c.event)&&
      !String(c.kind??'').startsWith('player-')&&typeof execute==='function'){
-   const coverage=(await execute(`select complete,confirmed_at
+   // Dashboard timestamps are observation clocks, not the official event
+   // minute. Use its reconciled FT totals only for count-based contracts.
+   // First/last/race/sequence/half/interval/window markets wait for Timeline.
+   const dashboardCountKinds=new Set(['over','under','exact','atLeast','range','team-total-goals']);
+   const coverage=dashboardCountKinds.has(c.kind)?(await execute(`select complete,confirmed_at
     from app_match_event_coverage
     where match_id=$1 and provider='zizobet-dashboard' and kind=$2`,
-    [line.match_id,c.event])).rows[0];
-   const safeLiveKind=['window','window-total'].includes(c.kind);
-   if(coverage?.confirmed_at!=null&&(coverage.complete===true||safeLiveKind)){
+    [line.match_id,c.event])).rows[0]:null;
+   if(coverage?.complete===true&&coverage.confirmed_at!=null){
     const dashboard=await gradeSingleEventProvider(line,result,{execute,provider:'zizobet-dashboard'});
     if(['WON','LOST','VOID'].includes(dashboard)){
      if(result&&c.event){
