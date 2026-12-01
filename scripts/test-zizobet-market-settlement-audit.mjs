@@ -71,6 +71,26 @@ const missingHalf=diagnosePendingSettlementLine({
 });
 assert.equal(missingHalf.reason,'MISSING_VERIFIED_HALF_TIME_SCORE');
 
+const heldCardInterval=diagnosePendingSettlementLine({
+ ...final,match_id:107,market_name:'Will there be a card in first 10 minutes',
+ outcome_name:'Yes',outcome_key:'Yes',market_key:'zz6001@e30',line:'',period:0,
+ accepted_contract:{
+  sourceProviderId:'ZIZOBET',settlementHold:'NATIVE_INTERVAL_BASELINE_UNVERIFIED',
+  providerMarketName:'Will there be a card in first 10 minutes',
+  providerOutcomeName:'Yes',providerMarketKey:'zz6001@e30',
+  providerOutcomeKey:'Yes',line:'',providerPeriod:0,
+  nativeMarketId:'6001',nativeMarketName:'Will there be a card in first 10 minutes',
+  nativeOutcomeName:'Yes',homeTeamName:'Home FC',awayTeamName:'Away FC',
+  acceptedLiveSnapshot:{
+   isLive:true,clockMilliseconds:5*60000,capturedAt:'2026-12-01T11:05:00Z',
+   counters:{card:{home:0,away:0}}
+  }
+ }
+});
+assert.equal(heldCardInterval.reason,'REQUIRES_EVENT_TIMELINE',
+ 'The audit identifies a recoverable card interval as waiting for confirmed event chronology');
+
+
 const missingFinal=diagnosePendingSettlementLine({
  match_id:104,market_name:'Correct Score',outcome_name:'2:1',
  outcome_key:'2:1',line:'',period:0,result_source:null
