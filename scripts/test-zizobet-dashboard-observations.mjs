@@ -158,7 +158,7 @@ function fakeDatabase(){
      const [matchId,kind,team,color,correction,updatedAt,after]=args;
      const changed=observations.filter(row=>row.match_id===Number(matchId)&&row.observation_type==='event'&&
       row.kind===kind&&row.team===team&&(row.card_color??'')===(color??'')&&
-      row.counter_ordinal>after&&['provisional','timeline-confirmed','confirmed-by-final-result'].includes(row.status));
+      row.counter_ordinal>after&&['provisional','timeline-confirmed','confirmed-by-stable-dashboard','confirmed-by-final-result'].includes(row.status));
      for(const row of changed){
       const prior=row.status;row.status=prior==='provisional'?'reversed':'conflict';
       row.confirmation_source='ZIZOBET_DASHBOARD_CORRECTION';
