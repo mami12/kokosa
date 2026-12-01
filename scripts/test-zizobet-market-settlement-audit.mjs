@@ -44,12 +44,12 @@ assert.equal(held.reason,'READY_TO_SETTLE',
  'a frozen, identity-matched native Correct Score quote can be retried against the final score');
 
 const legacyOther={
- match_id:105,market_name:'Correct Score',outcome_name:'Other home win',
- outcome_key:'Other home win',line:'',period:0,
+ match_id:105,market_name:'Correct score',outcome_name:'Other home win',
+ market_key:'zz472@e30',outcome_key:'z476',line:'',period:0,
  accepted_contract:{
   sourceProviderId:'ZIZOBET',settlementHold:'NATIVE_SCORE_GRID_UNAVAILABLE',
   providerMarketName:'Correct score',providerOutcomeName:'Other home win',
-  providerMarketKey:'zz472@e30',providerOutcomeKey:'Other home win',
+  providerMarketKey:'zz472@e30',providerOutcomeKey:'z476',
   nativeMarketId:'472',nativeMarketName:'Correct score',line:'',providerPeriod:0
  },
  ...{result_source:'ZIZOBET',result_home_team:'Home FC',result_away_team:'Away FC',
