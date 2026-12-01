@@ -246,6 +246,11 @@ export interface DashboardObservation {
   canonicalEventId?: string | null;
   finalConfirmation?: string | null;
   finalConfirmedAt?: string | null;
+  supplementalOwnGoal?: boolean | null;
+  supplementalPenalty?: boolean | null;
+  supplementalMethodProvider?: string | null;
+  supplementalMethodVerified?: boolean;
+  supplementalMethodConflict?: boolean;
   retractedAt?: string | null;
   retractionReason?: string | null;
 }
