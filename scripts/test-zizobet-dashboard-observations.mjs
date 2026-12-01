@@ -171,7 +171,7 @@ function fakeDatabase(){
    }
    if(sql.startsWith('insert into app_live_event_cursor'))return {rowCount:1,rows:[]};
    if(sql.includes('from app_zizobet_dashboard_observation o')&&sql.includes('join app_match_result r')){
-    const rows=observations.filter(row=>['provisional','manual-review'].includes(row.status)).flatMap(row=>{
+    const rows=observations.filter(row=>['provisional','confirmed-by-stable-dashboard','manual-review'].includes(row.status)).flatMap(row=>{
      const result=finals.get(row.match_id);
      return result?[{
       match_id:row.match_id,id:row.id,kind:row.kind,team:row.team,card_color:row.card_color,
@@ -259,7 +259,22 @@ assert.equal(provisionalVar.status,'reversed');
 assert.equal(provisionalVar.retraction_reason,'dashboard_reversal');
 assert.equal(new Date(provisionalVar.retracted_at).toISOString(),at(90));
 
-// 5. A multi-goal score jump is an aggregate correction, not invented
+// 5. A previously stable Dashboard fact is removed from active financial evidence
+// when the next primary Dashboard counter reverses it.
+await snapshot(8808,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8808,60,1,{home:0,away:0},{corner:{home:1,away:0}});
+await snapshot(8808,75,1,{home:0,away:0},{corner:{home:1,away:0}});
+const stableCorner=db.observations.find(row=>row.match_id===8808&&row.kind==='corner');
+const stableFact=db.facts.find(row=>row.dashboard_observation_id===stableCorner.id);
+assert.equal(stableCorner.status,'confirmed-by-stable-dashboard');
+assert.ok(stableFact?.active);
+await snapshot(8808,90,1,{home:0,away:0},{corner:{home:0,away:0}});
+assert.equal(stableCorner.status,'conflict');
+assert.equal(stableFact.active,false,'reversed Dashboard fact must not remain settleable');
+assert.equal(db.coverage.find(row=>row.match_id===8808&&row.kind==='corner')?.confirmed_at,null,
+ 'conflicting chronology must not publish a confirmed coverage timestamp');
+
+// 6. A multi-goal score jump is an aggregate correction, not invented
 // individual goals at one clock. It waits for Timeline/final reconciliation.
 await snapshot(8803,0,0,{home:0,away:0},{corner:{home:0,away:0}});
 await snapshot(8803,120,2,{home:2,away:1},{corner:{home:0,away:0}});
@@ -268,7 +283,7 @@ assert.equal(jumpRows.filter(row=>row.observation_type==='event').length,0);
 assert.equal(jumpRows.filter(row=>row.observation_type==='aggregate_dashboard_correction').length,2);
 assert.ok(jumpRows.every(row=>row.status==='manual-review'));
 
-// 6. Final Zizobet result reconciles a late Dashboard goal without inventing
+// 7. Final Zizobet result reconciles a late Dashboard goal without inventing
 // a Timeline minute, scorer, or provider event ID.
 await snapshot(8804,0,0,{home:0,away:0},{corner:{home:0,away:0}});
 await snapshot(8804,5700,95,{home:1,away:0},{corner:{home:0,away:0}},true);
@@ -284,7 +299,7 @@ assert.equal(finalGoal.display_minute,95);
 assert.equal(finalGoal.event_minute,null);
 assert.equal(finalGoal.provider_event_id,null);
 
-// 7. Aggregate count corrections can be reconciled against authoritative FT totals,
+// 8. Aggregate count corrections can be reconciled against authoritative FT totals,
 // but remain aggregate evidence, never event-by-event chronology.
 db.finals.set(8803,{
  home_score:2,away_score:1,corners_home:0,corners_away:0,cards_home:0,cards_away:0,
@@ -294,7 +309,7 @@ const aggregateFinal=await reconcileZizobetDashboardFinalObservations({database:
 assert.equal(aggregateFinal.confirmed,2);
 assert.ok(jumpRows.every(row=>row.status==='confirmed-by-final-result'));
 
-// 8. A final-result conflict is limited to the affected Dashboard observation.
+// 9. A final-result conflict is limited to the affected Dashboard observation.
 await snapshot(8805,0,0,{home:0,away:0},{corner:{home:0,away:0}});
 await snapshot(8805,600,10,{home:0,away:1},{corner:{home:0,away:0}},true);
 db.finals.set(8805,{
@@ -304,13 +319,13 @@ db.finals.set(8805,{
 await reconcileZizobetDashboardFinalObservations({database:db});
 assert.equal(db.observations.find(row=>row.match_id===8805&&row.kind==='goal').status,'conflict');
 
-// 9. A match with no active ticket still has every Dashboard snapshot in durable storage.
+// 10. A match with no active ticket still has every Dashboard snapshot in durable storage.
 await snapshot(8806,0,0,{home:0,away:0},{corner:{home:0,away:0}});
 await snapshot(8806,60,1,{home:0,away:0},{corner:{home:1,away:0}});
 assert.equal(db.snapshots.filter(row=>row.match_id===8806).length,2);
 assert.equal(db.frames.some(row=>row.match_id===8806),false);
 
-// 10. Generated anonymous Timeline fingerprints are not persisted as provider IDs.
+// 11. Generated anonymous Timeline fingerprints are not persisted as provider IDs.
 await snapshot(8807,0,0,{home:0,away:0},{corner:{home:0,away:0}});
 await snapshot(8807,60,1,{home:1,away:0},{corner:{home:0,away:0}});
 const anonymous=await confirmZizobetDashboardObservationsFromTimeline(8807,[{
@@ -319,7 +334,7 @@ const anonymous=await confirmZizobetDashboardObservationsFromTimeline(8807,[{
 assert.equal(anonymous.confirmed,1);
 assert.equal(db.observations.find(row=>row.match_id===8807&&row.kind==='goal').provider_event_id,null);
 
-// 11. Admin reads include the new audit provenance, including corrections and retractions.
+// 12. Admin reads include the new audit provenance, including corrections and retractions.
 const audit=await listZizobetDashboardObservations(8802,{database:db});
 assert.equal(audit.length,1);
 assert.equal(audit[0].retraction_reason,'dashboard_reversal');
