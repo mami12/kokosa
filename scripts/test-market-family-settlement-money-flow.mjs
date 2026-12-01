@@ -98,20 +98,20 @@ function offer(market,outcome,{line='',period=0,params={},hold=null}={}){
 }
 
 const cases=[
- {name:'FT goals Over',quote:offer('Full Time Total Goals','Over',{line:'2.5'}),expected:'WON'},
+ {name:'FT goals Over',quote:offer('Full Time Total Goals','Over',{line:'2.5',hold:'NATIVE_FINAL_RULE_UNMAPPED'}),expected:'WON'},
  {name:'FT goals Under',quote:offer('Full Time Total Goals','Under',{line:'2.5'}),expected:'LOST'},
  {name:'1H goals total',quote:offer('1st half - Total Goals','Over',{line:'0.5',period:1}),expected:'WON'},
  {name:'2H goals total',quote:offer('2nd half - Total Goals','Under',{line:'2.5',period:2}),expected:'WON'},
- {name:'FT corner total',quote:offer('Total Corners','Over',{line:'8.5'}),expected:'WON'},
+ {name:'FT corner total',quote:offer('Total Corners','Over',{line:'8.5',hold:'NATIVE_FINAL_RULE_UNMAPPED'}),expected:'WON'},
  {name:'Home corner total',quote:offer('Home Team Total Corners','Over',{line:'5.5'}),expected:'WON'},
  {name:'Away corner total',quote:offer('Away Team Total Corners','Under',{line:'4.5'}),expected:'WON'},
- {name:'FT card total',quote:offer('Total Cards','Over',{line:'2.5'}),expected:'WON'},
+ {name:'FT card total',quote:offer('Total Cards','Over',{line:'2.5',hold:'NATIVE_STATISTIC_UNMAPPED'}),expected:'WON'},
  {name:'Yellow card total',quote:offer('Total Yellow Cards','Over',{line:'1.5'}),expected:'WON'},
  {name:'Red card total',quote:offer('Total Red Cards','Under',{line:'0.5'}),expected:'WON'},
  {name:'1H card total',quote:offer('1st half - Total Cards','Over',{line:'0.5',period:1}),expected:'WON'},
  {name:'Shots on target total',quote:offer('Total Shots on Target','Over',{line:'5.5'}),expected:'WON'},
  {name:'Fouls total',quote:offer('Total Fouls','Over',{line:'19.5'}),expected:'WON'},
- {name:'Result plus total',quote:offer('Result and Total','1 & Over 2.5'),expected:'WON'},
+ {name:'Result plus total',quote:offer('Result and Total','1 & Over 2.5',{hold:'NATIVE_FINAL_RULE_UNMAPPED'}),expected:'WON'},
  {name:'Total plus BTTS',quote:offer('Total and BTTS','Over 2.5 & Yes',{line:'2.5'}),expected:'WON'},
  {name:'1H result plus BTTS',quote:offer('1st Half. Result and Both Teams To Score','1 & No',{period:1}),expected:'WON'},
  {name:'1H correlated result and total',quote:offer('1st Half Result and Total','1 & Over 0.5',{line:'0.5',period:1}),expected:'WON'},
@@ -127,8 +127,8 @@ const cases=[
  {name:'Native 5-minute home corner interval',quote:offer(
   'Total [total] Corners HomeTeam in 5 minutes interval [from]-[to]','Over',
   {line:'0.5',params:{p1:16,p2:20,h:0.5}}),expected:'WON'},
- {name:'Goal interval',quote:offer('Total goals in minutes 16-20 (5-minute interval)','Over',{line:'0.5'}),expected:'WON'},
- {name:'Card interval',quote:offer('Total cards in minutes 16-20 (5-minute interval)','Over',{line:'0.5'}),expected:'WON'},
+ {name:'Goal interval',quote:offer('Total goals in minutes 16-20 (5-minute interval)','Over',{line:'0.5',hold:'NATIVE_PERIOD_GOAL_UNMAPPED'}),expected:'WON'},
+ {name:'Card interval',quote:offer('Total cards in minutes 16-20 (5-minute interval)','Over',{line:'0.5',hold:'NATIVE_STATISTIC_UNMAPPED'}),expected:'WON'},
  {name:'Unknown native composite stays pending',quote:offer('Unknown Compound Special','A + B',{
   hold:'NATIVE_FINAL_RULE_UNMAPPED'}),expected:'PENDING'}
 ];
