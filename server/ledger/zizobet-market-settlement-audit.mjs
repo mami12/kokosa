@@ -172,7 +172,7 @@ export function diagnosePendingSettlementLine(row){
 
 async function loadPendingAudit(execute,pendingLimit){
  const sql=[
-  'select l.match_id,l.market_name,l.outcome_name,l.line,',
+  'select l.match_id,l.market_key,l.market_name,l.outcome_key,l.outcome_name,l.line,',
   'l.settlement_reason,l.accepted_contract,l.live_contract,',
   'mr.source as result_source,mr.home_team as result_home_team,mr.away_team as result_away_team,',
   'mr.home_score as result_home_score,mr.away_score as result_away_score,',
