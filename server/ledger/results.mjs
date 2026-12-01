@@ -286,6 +286,42 @@ export async function storeResult(matchId, homeScore, awayScore, { homeTeam = nu
   return getResult(matchId);
 }
 
+/** Store a separately verified penalty-shootout result. Never write it into
+ * app_match_result: ordinary 1X2/goals markets must not consume shootout kicks.
+ */
+export async function storePenaltyShootoutResult(matchId,homeScore,awayScore,{
+ homeTeam=null,awayTeam=null,actorId,reason,execute=query
+}={}){
+ const id=Number(matchId),home=Number(homeScore),away=Number(awayScore);
+ if(!Number.isSafeInteger(id)||id<=0)throw Object.assign(new Error('ID e ndeshjes nuk është i vlefshëm.'),{status:400});
+ if(!Number.isSafeInteger(home)||!Number.isSafeInteger(away)||home<0||away<0||home>30||away>30||home===away)
+  throw Object.assign(new Error('Rezultati i penalltive duhet të ketë dy numra të plotë të ndryshëm nga 0 deri në 30.'),{status:400});
+ if(!actorId)throw Object.assign(new Error('Mungon administratori përgjegjës.'),{status:400});
+ const h=String(homeTeam??'').trim(),a=String(awayTeam??'').trim(),note=String(reason??'').trim();
+ if(!h||!a||h===a)throw Object.assign(new Error('Emrat e të dy ekipeve duhen konfirmuar.'),{status:400});
+ if(note.length<8||note.length>500)throw Object.assign(new Error('Arsyeja duhet të ketë 8 deri në 500 karaktere.'),{status:400});
+ const res=await execute(
+  `insert into app_match_penalty_result
+    (match_id,home_team,away_team,home_score,away_score,source,actor_id,reason,recorded_at)
+   values($1,$2,$3,$4,$5,'ADMIN',$6,$7,now())
+   on conflict(match_id) do update set
+    home_team=excluded.home_team,away_team=excluded.away_team,
+    home_score=excluded.home_score,away_score=excluded.away_score,
+    source='ADMIN',actor_id=excluded.actor_id,reason=excluded.reason,recorded_at=now()
+   returning match_id,home_team,away_team,home_score,away_score,source,actor_id,reason,recorded_at`,
+  [id,h,a,home,away,actorId,note]
+ );
+ return res.rows[0]??null;
+}
+
+export async function getPenaltyShootoutResult(matchId,{execute=query}={}){
+ const res=await execute(
+  'select match_id,home_team,away_team,home_score,away_score,source,actor_id,reason,recorded_at from app_match_penalty_result where match_id=$1',
+  [Number(matchId)]
+ );
+ return res.rows[0]??null;
+}
+
 /** results for a set of matches (used by the settler to find work) */
 export async function resultsFor(matchIds = []) {
   if (!matchIds.length) return new Map();
