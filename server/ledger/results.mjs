@@ -320,7 +320,7 @@ export async function storePenaltyShootoutResult(matchId,homeScore,awayScore,{
 
 export async function getPenaltyShootoutResult(matchId,{execute=query}={}){
  const res=await execute(
-  'select match_id,home_team,away_team,home_score,away_score,source,actor_id,reason,recorded_at from app_match_penalty_result where match_id=$1',
+  'select match_id,home_team,away_team,home_score,away_score,base_home_score,base_away_score,source,actor_id,reason,recorded_at from app_match_penalty_result where match_id=$1',
   [Number(matchId)]
  );
  return res.rows[0]??null;
