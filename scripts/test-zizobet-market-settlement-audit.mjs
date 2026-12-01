@@ -109,6 +109,7 @@ definitions[448]={ID:448,Name:'Match result',pos:[{id:1,nm:'1'}]};
 definitions[449]={ID:449,Name:'Correct score',pos:[{id:1,nm:'1:0'}]};
 definitions[537]={ID:537,Name:'Total',pos:[{id:1,nm:'Over'},{id:2,nm:'Under'}]};
 const calls=[];
+let pendingSql='';
 const response=async url=>{
  calls.push(url);
  if(url===META+'sport/getheader/teams/en')return [{Sport:1,ID:1}];
@@ -137,7 +138,7 @@ const audited=await runZizobetMarketSettlementAudit({
   {match_id:OFFSET+101,sport_id:1,service:'LIVE',raw:{nativeId:101},home:'Home FC',away:'Away FC'},
   {match_id:OFFSET+201,sport_id:1,service:'PREMATCH',raw:{nativeId:201},home:'Home FC',away:'Away FC'}
  ],
- execute:async()=>({rows:[]}),refreshCatalog:async()=>{},isEnabled:()=>true,
+ execute:async(sql)=>{pendingSql=sql;return {rows:[]};},refreshCatalog:async()=>{},isEnabled:()=>true,
  sampleLimit:10,pendingLimit:100,now:()=>new Date('2026-12-01T12:00:00.000Z')
 });
 assert.equal(audited.source,'LIVE_ZIZOBET_API');
@@ -147,4 +148,8 @@ assert.ok(calls.includes(META+'prematch/getprematchgamefull/319/201'));
 assert.equal(audited.summary.quotedOutcomes,2,
  'The audit must normalize both fresh LIVE and PREMATCH provider quote grids');
 assert.equal(audited.errors.length,0);
+assert.match(pendingSql,/accepted_contract->>'providerPeriod'/,
+ 'PENDING audit reads the frozen provider period from accepted_contract');
+assert.doesNotMatch(pendingSql,/l\.period/,
+ 'PENDING audit never queries a non-existent app_ticket_line.period column');
 console.log('PASS live Zizobet market audit, active quote grouping, pending-line diagnostics, and native admission gate');
