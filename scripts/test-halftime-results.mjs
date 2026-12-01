@@ -207,6 +207,7 @@ const facts=[
 const cornerContract={kind:'half-total',event:'corner',half:1,side:'home',
  choice:'over',threshold:1.5};
 const verifiedCorner=async(sql)=>{
+ if(sql.includes("provider='zizobet-dashboard'"))return {rows:[]};
  if(sql.startsWith('with covered as'))return {rows:[{
   home:2,away:1,total:3,count_home:2,count_away:1,complete:false,
   through_minute:45,open_recovery_gap:false,card_colors_verified:false,
