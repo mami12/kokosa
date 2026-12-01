@@ -1110,6 +1110,12 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
    if(found>=c.target)return 'WON';
    return closed?'LOST':null;
   }
+  if(c.choice==='range'&&Number.isSafeInteger(c.min)&&Number.isSafeInteger(c.max)&&
+     c.min>=0&&c.max>=c.min){
+   if(!Number.isSafeInteger(found)||found<0)return null;
+   if(found>c.max)return 'LOST';
+   return closed?decision(found>=c.min):null;
+  }
   return null;
  }
  if(c.kind==='nth-time'){

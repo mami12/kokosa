@@ -2,7 +2,7 @@
  * Race, next corner, corner winner and interval markets require event evidence.
  * Never use the sum of both teams for a home/away contract.
  */
-const norm=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+const norm=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/^\s*\*+\s*/,'').replace(/\s+/g,' ').trim();
 export function cornerTotalContract(line={},teams={}){
  let name=norm(line.market_name??line.marketName??line.name);
  if(!/\bcorners?\b/.test(name)||

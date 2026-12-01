@@ -113,4 +113,38 @@ for(const [market,outcome,expected] of [
  assert.equal(hasRequiredSettlementEvidence(ticket,result),true);
 }
 
+
+const fullAnyYes=quote('* Any Team To Score','Yes');
+const fullAnyNo=quote('Any Team To Score','No');
+assert.equal(isPeriodGoalTotal(fullAnyYes),true,'Any Team To Score is an explicit goal-total proposition');
+assert.deepEqual(
+ {selection:parsePeriodGoalTotal(fullAnyYes,result)?.selection,target:parsePeriodGoalTotal(fullAnyYes,result)?.target},
+ {selection:'atLeast',target:1});
+assert.equal(gradeLine(fullAnyYes,result),'WON','a confirmed match goal wins Any Team To Score Yes');
+assert.equal(gradeLine(fullAnyNo,result),'LOST','a confirmed match goal loses Any Team To Score No');
+const scoreless={...result,home_score:0,away_score:0,half_home_score:0,half_away_score:0};
+assert.equal(gradeLine(quote('Any Team To Score','No'),scoreless),'WON');
+assert.equal(gradeLine(quote('Any Team To Score','Yes'),scoreless),'LOST');
+for(const [market,halfResult,yesExpected,noExpected] of [
+ ['1st Half - Any Team To Score',result,'WON','LOST'],
+ ['Any Team To Score in 1st Half',result,'WON','LOST'],
+ ['2nd Half - Any Team To Score',result,'WON','LOST'],
+ ['Any Team To Score in 2nd Half',result,'WON','LOST'],
+ ['* Full Time - Exact Goals',result,'WON','LOST']
+]){
+ if(market.includes('Exact Goals'))continue;
+ assert.equal(gradeLine(quote(market,'Yes'),halfResult),yesExpected,market+' Yes');
+ assert.equal(gradeLine(quote(market,'No'),halfResult),noExpected,market+' No');
+}
+const starredHalf=quote('* 1st Half - Total Goals','Exactly 1');
+assert.equal(parsePeriodGoalTotal(starredHalf,result)?.half,1);
+assert.equal(gradeLine(starredHalf,result),'WON','starred first-half exact goals use the HT score');
+const starredFull=quote('* Full Time - Exact Goals','5');
+assert.equal(parsePeriodGoalTotal(starredFull,result)?.selection,'exact');
+assert.equal(gradeLine(starredFull,result),'WON');
+const restStar={market_name:'* Who wins the rest of the match',outcome_name:'Away',outcome_key:'2',
+ accepted_contract:{acceptedLiveSnapshot:{scoreHome:2,scoreAway:0}}};
+assert.equal(gradeLine(restStar,{...result,home_score:2,away_score:2}),'WON',
+ 'starred Who Wins the Rest uses the immutable accepted score baseline');
+
 console.log('PASS half/team/match goals O/U, exact, 3+, integer pushes, contradictory half/FT and no incident SQL');

@@ -239,4 +239,27 @@ const timedFirst={market_name:'Who takes first corner in minutes 61-75',
   outcome_name:'1'})};
 assert.equal(gradeLine(timedFirst,finalCorners),null,
  'A final 5-4 corner total cannot settle a first-corner interval');
+
+ // Provider-native titles with a leading asterisk are decorative labels and
+ // must parse identically for corner/card/team-total contracts.
+ for(const [market,outcome,amount,event,side,kind] of [
+  ['* Home Team Total Corners','Over','2.5','corner','home','over'],
+  ['* Away Team Yellow Cards','Over','1.5','card','away','over'],
+  ['* Total Corners awayteam 2.5','Under','','corner','away','under']
+ ]){
+  const parsed=liveContract(line(market,outcome,amount));
+  assert.deepEqual({event:parsed?.event,side:parsed?.side,kind:parsed?.kind},
+   {event,side,kind},market+' preserves the full contract after stripping the display star');
+ }
+ const starResult={...finalCorners};
+ const starredCorner={market_name:'* Total Corners',outcome_name:'Over',outcome_key:'Over',line:'8.5'};
+ assert.equal(gradeLine(starredCorner,starResult),'WON','starred total corners uses confirmed final counters');
+ assert.equal(hasRequiredSettlementEvidence(starredCorner,starResult),true);
+ for(const [market,outcome] of [
+  ['Total Goals','Other'],['Total Corners','Other'],['Total Cards','Other']
+ ]){
+  assert.equal(gradeLine({...line(market,outcome,'2.5'),outcome_key:'Other'},starResult),null,
+   'an unrecognized Other count outcome is never guessed: '+market);
+ }
+
 console.log('PASS scoped team goals/corners/cards/fouls parsing, counter-based final corner bands and interval safety');

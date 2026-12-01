@@ -11,7 +11,7 @@ import {parsePlayerOrdinalScorer} from './player-ordinal-scorer.mjs';
 import {parsePlayerGoalSpecial} from './player-goal-specials.mjs';
 import {parseHalfExactMarket} from './half-exact-markets.mjs';
 import {isRegularTimeEvent,normalTimeMinute,eventPeriod} from './event-contract.mjs';
-const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\b(home|away)team\b/g,'$1 team').replace(/\s+/g,' ').trim();
+const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/^\s*\*+\s*/,'').replace(/\b(home|away)team\b/g,'$1 team').replace(/\s+/g,' ').trim();
 const number=v=>v==null||v===''||!Number.isFinite(Number(v))?null:Number(v);
 const yesNo=line=>{
  const label=norm(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
@@ -401,6 +401,12 @@ export function parseIntervalCount(line) {
  const exact=label.match(/^(?:exact(?:ly)?\s+)?(\d{1,3})$/);
  if(exact)return {version:1,kind:'window-total',event,...sidePart,from,to,
   choice:'exact',target:Number(exact[1])};
+ const range=label.match(/^(\d{1,3})\s*(?:-|–|—|to)\s*(\d{1,3})(?:\s+(?:goals?|corners?|cards?))?$/);
+ if(range){
+  const min=Number(range[1]),max=Number(range[2]);
+  if(min<0||max<min||max>300)return null;
+  return {version:1,kind:'window-total',event,...sidePart,from,to,choice:'range',min,max};
+ }
  const atLeast=label.match(/^(\d{1,3})\s*(?:\+|or more)$/);
  if(atLeast)return {version:1,kind:'window-total',event,...sidePart,from,to,
   choice:'atLeast',target:Number(atLeast[1])};
@@ -905,6 +911,12 @@ export function gradeFromAcceptedCounters(contract,frame={}){
   if(contract.choice==='exact'&&Number.isInteger(contract.target)){
    if(count>contract.target)return closed?null:'LOST';
    return closed&&count<contract.target?'LOST':null;
+  }
+  if(contract.choice==='range'&&Number.isSafeInteger(contract.min)&&
+     Number.isSafeInteger(contract.max)&&contract.min>=0&&contract.max>=contract.min){
+   if(count>contract.max)return 'LOST';
+   if(!closed)return null;
+   return count>=contract.min?'WON':'LOST';
   }
   return null;
  }

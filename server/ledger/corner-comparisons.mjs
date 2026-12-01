@@ -4,7 +4,7 @@
  * and 1X2 corner results restricted to a specified half.
  */
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
- .toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();
+ .toLowerCase().replace(/^\s*\*+\s*/,'').replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();
 const side=v=>{
  const n=norm(v);
  return ['1','home','home team','team 1'].includes(n)?'home':
