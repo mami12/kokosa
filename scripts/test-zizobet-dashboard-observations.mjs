@@ -832,7 +832,7 @@ assert.equal(dashboardPenaltyResultFromConfirmedObservations(
  legacySnapshot,placements,legacyObservations,{...penaltyBase,home_score:2,away_score:1}),null,
  'a separate stored score that matches neither baseline nor shootout scoreboard must not be overwritten');
 const penaltyPersisted=await reconcileZizobetDashboardPenaltyResults({database:penaltyDb});
-assert.deepEqual(penaltyPersisted,{examined:1,stored:1,refused:0,regularResultsCreated:1});
+assert.deepEqual(penaltyPersisted,{examined:1,stored:1,refused:0,regularResultsCreated:1,legacyRecovered:0});
 assert.deepEqual([savedRegular.home_score,savedRegular.away_score],[4,4]);
 assert.deepEqual([savedPenalty.home_score,savedPenalty.away_score],[4,3]);
 assert.deepEqual([savedPenalty.base_home_score,savedPenalty.base_away_score],[4,4]);
