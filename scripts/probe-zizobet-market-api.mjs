@@ -18,6 +18,7 @@ async function get(url){
  return decode(await response.text());
 }
 import {isExcludedOfferMarket,isRetiredPlayerOfferMarket} from '../server/market-policy.mjs';
+import {isAamsLogicMarket} from '../server/zizobet/normalize.mjs';
 import {isFootballMarketName,marketFamily,marketCategories} from '../server/market-catalog.mjs';
 
 const report={generatedAt:new Date().toISOString(),provider:'ZIZOBET',sportId:1,readOnly:true,requests:[],errors:[]};
@@ -64,14 +65,14 @@ const add=(scope,q,defs={})=>{
  item.appearances++;
  const posId=q?.pos??q?.positionId??q?.position_id??q?.pid;
  const outcomeDef=def?.pos?.find?.(p=>Number(p.id)===Number(posId));
- const outcome=String(q?.outcomeName??q?.outcome_name??q?.selectionName??q?.selection_name??q?.n??q?.nm??q?.name??outcomeDef?.nm??(scope==='LIVE'?livePosMap.get(String(posId)):'')??'').trim();
+ const outcome=String(q?.outcomeName??q?.outcome_name??q?.selectionName??q?.selection_name??q?.pn??q?.pname??q?.posn??q?.n??q?.nm??q?.name??outcomeDef?.nm??(scope.startsWith('LIVE')?livePosMap.get(String(posId)):'')??'').trim();
  const line=String(q?.line??q?.h??q?.total??'').trim();
  const example={outcome,line,rawKeys:Object.keys(q??{}).slice(0,35)};
  if(item.examples.length<4&&!item.examples.some(x=>x.outcome===example.outcome&&x.line===example.line))item.examples.push(example);
  const fake={providerId:'ZIZOBET',nativeMarketId:String(id),native_market_id:String(id),market_name:name,native_market_name:name,line,market_key:'zizobet:'+scope.toLowerCase()+':'+id};
  item.family??=marketFamily({name})?.name??null;
  item.categories=marketCategories(name);
- item.excluded=isExcludedOfferMarket(fake)||isRetiredPlayerOfferMarket(fake)||!isFootballMarketName(name);
+ item.excluded=isAamsLogicMarket(name)||isExcludedOfferMarket(fake)||isRetiredPlayerOfferMarket(fake)||!isFootballMarketName(name);
  item.exclusionReason=item.excluded?'market-policy exclusion':'allowed by name policy';
 };
 const liveGames=Array.isArray(liveHeader?.Games)?liveHeader.Games:[];
@@ -142,7 +143,7 @@ for(const [id,def] of preDefs){
  const key='PREMATCH_DICTIONARY:'+marketId;
  if(!seen.has(key)){
   const fake={providerId:'ZIZOBET',nativeMarketId:String(marketId),native_market_id:String(marketId),market_name:name,native_market_name:name,market_key:'zizobet:prematch:'+marketId};
-  seen.set(key,{scope:'PREMATCH_DICTIONARY',id:marketId,name,appearances:0,examples:[],family:marketFamily({name})?.name??null,categories:marketCategories(name),excluded:isExcludedOfferMarket(fake)||isRetiredPlayerOfferMarket(fake)||!isFootballMarketName(name),exclusionReason:'classification only; full prematch dictionary entry'});
+  seen.set(key,{scope:'PREMATCH_DICTIONARY',id:marketId,name,appearances:0,examples:[],family:marketFamily({name})?.name??null,categories:marketCategories(name),excluded:isAamsLogicMarket(name)||isExcludedOfferMarket(fake)||isRetiredPlayerOfferMarket(fake)||!isFootballMarketName(name),exclusionReason:'classification only; full prematch dictionary entry'});
  }
 }
 report.headerCounts={liveGames:liveGames.length,liveFootballGames:liveFootball,prematchFootballGames:prematchGames.length,prematchQueried:prematchGames.length,prematchBatches,prematchFullDetails};
