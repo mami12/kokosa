@@ -4,6 +4,7 @@ import {liveContract} from '../server/ledger/live-contract-rules.mjs';
 import {frozenLiveContract} from '../server/ledger/live-contract-context.mjs';
 import {verifyLiveIntervalAcceptance} from '../server/ledger/live-interval-acceptance.mjs';
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
+import {recoverLegacyZizobetEventContract} from '../server/ledger/legacy-zizobet-corner-contract.mjs';
 
 const line=(market_name,outcome_name='Over',raw='0.5')=>({market_name,outcome_name,line:raw});
 const q={p1:16,p2:20,h:0.5};
@@ -82,4 +83,120 @@ assert.equal(await settle(home,[]),'LOST');
 assert.equal(await settle(home,['home'],18),'WON','A verified in-window corner proves Over 0.5 even before the interval ends');
 assert.equal(await settle(home,[],18),null,'An absent corner cannot be assumed before verified interval completion');
 assert.equal(await settle(liveContract(line(homeName,'Under')),['away']),'WON');
+
+const legacyQuote=(market,outcome,{clock=17,counters={},period=0,lineValue=''}={})=>{
+ const accepted={
+  version:1,sourceProviderId:'ZIZOBET',
+  providerMarketKey:'zz777@e30',providerOutcomeKey:outcome,
+  providerMarketName:market,providerOutcomeName:outcome,
+  providerPeriod:period,line:lineValue,
+  nativeMarketId:'777',nativeOutcomeId:'1',nativeMarketName:market,
+  nativeOutcomeName:outcome,
+  homeTeamName:'Viktoria Plzen',awayTeamName:'Sparta Prague',
+  acceptedLiveSnapshot:{
+   isLive:true,clockMilliseconds:clock*60000,
+   capturedAt:'2026-11-08T17:15:00Z',
+   counters
+  },
+  settlementHold:'NATIVE_INTERVAL_BASELINE_UNVERIFIED'
+ };
+ return {
+  market_key:'zz777@e30',outcome_key:outcome,market_name:market,
+  outcome_name:outcome,line:lineValue,period,accepted_contract:accepted
+ };
+};
+const recoveredCard= recoverLegacyZizobetEventContract(legacyQuote(
+ 'Will there be a card in first 10 minutes','Yes',
+ {clock:5,counters:{card:{home:1,away:0}}}
+));
+assert.equal(recoveredCard?.kind,'window');
+assert.equal(recoveredCard?.event,'card');
+assert.deepEqual(recoveredCard?.entryBaseline,{home:1,away:0},
+ 'A held first-10-minute card bet excludes cards already recorded before acceptance');
+const gradeRecovered=async(contract,{home,away,windowCount,colorWindowCount=0})=>{
+ const observed='2026-11-08T17:22:00Z';
+ return gradeStoredEventContract({id:'recovered',match_id:999,live_contract:contract},null,{
+  execute:async(sql,args)=>{
+   assert.match(sql,/with covered as/);
+   assert.equal(args[16],true,'Recovered LIVE intervals pass their saved purchase-time baseline');
+   assert.equal(args[17],contract.entryBaseline.home);
+   assert.equal(args[18],contract.entryBaseline.away);
+   return {rows:[{
+    home,away,total:home+away,count_home:home,count_away:away,
+    through_minute:23,complete:false,open_recovery_gap:false,
+    observed_at:observed,confirmed_at:observed,second_poll_at:observed,
+    window_count:windowCount,color_window_count:colorWindowCount,
+    phase_ambiguous:false,card_colors_verified:false
+   }]};
+  }
+ });
+};
+assert.equal(await gradeRecovered(recoveredCard,{
+ home:2,away:0,windowCount:1
+ }),'WON','the recovered YES card-in-first-10 contract grades a post-acceptance card');
+
+assert.equal(recoveredCard?.from,0);
+assert.equal(recoveredCard?.to,9);
+
+const recoveredCorner= recoverLegacyZizobetEventContract(legacyQuote(
+ 'Total away team corners in minutes 16-20 (5-minute interval)','Over',
+ {clock:17,counters:{corner:{home:4,away:2}},lineValue:'0.5'}
+));
+assert.equal(recoveredCorner?.kind,'window-total');
+assert.equal(recoveredCorner?.event,'corner');
+assert.equal(recoveredCorner?.side,'away');
+assert.deepEqual(recoveredCorner?.entryBaseline,{home:4,away:2},
+ 'A held team-corner interval must retain its purchase-time per-team baseline');
+assert.equal(await gradeRecovered(recoveredCorner,{
+ home:5,away:3,windowCount:1
+ }),'WON','the recovered away-corner Over uses only events after the accepted baseline');
+
+
+const recoveredRolling= recoverLegacyZizobetEventContract(legacyQuote(
+ 'Corner in next 10 minutes','Yes',
+ {clock:12.5,counters:{corner:{home:2,away:1}}}
+));
+assert.equal(recoveredRolling?.kind,'window');
+assert.equal(recoveredRolling?.startExclusive,true);
+assert.equal(recoveredRolling?.from,12.5);
+assert.equal(recoveredRolling?.to,22.5);
+assert.deepEqual(recoveredRolling?.entryBaseline,{home:2,away:1},
+ 'A rolling window is rebuilt from the exact accepted clock and counters');
+
+assert.equal(recoverLegacyZizobetEventContract(legacyQuote(
+ 'Total away team corners in minutes 16-20 (5-minute interval)','Over',
+ {clock:17,counters:{},lineValue:'0.5'}
+)),null,'A started interval without a saved event baseline cannot be safely graded');
+const futureBand= recoverLegacyZizobetEventContract(legacyQuote(
+ 'Total away team corners in minutes 16-20 (5-minute interval)','Over',
+ {clock:15,counters:{},lineValue:'0.5'}
+));
+assert.equal(futureBand?.kind,'window-total',
+ 'A future interval can be recovered without a baseline because all its events are after acceptance');
+assert.equal(futureBand?.entryBaseline,undefined);
+
+const changedAcceptedQuote=legacyQuote(
+ 'Will there be a card in first 10 minutes','Yes',
+ {clock:5,counters:{card:{home:1,away:0}}}
+);
+changedAcceptedQuote.outcome_key='No';
+assert.equal(recoverLegacyZizobetEventContract(changedAcceptedQuote),null,
+ 'A changed outcome key cannot inherit a saved settlement contract');
+const mismatchedNativeId=legacyQuote(
+ 'Will there be a card in first 10 minutes','Yes',
+ {clock:5,counters:{card:{home:0,away:0}}}
+);
+mismatchedNativeId.accepted_contract.nativeMarketId='778';
+assert.equal(recoverLegacyZizobetEventContract(mismatchedNativeId),null,
+ 'A native market ID cannot be detached from its encoded Zizobet quote key');
+
+
+const firstHalfRace=recoverLegacyZizobetEventContract(legacyQuote(
+ '1st half - Race to 2 corners','1',
+ {clock:15,counters:{corner:{home:1,away:0}},period:1}
+));
+assert.equal(firstHalfRace?.kind,'half-race');
+assert.deepEqual(firstHalfRace?.baseline,{home:0,away:0},
+ 'A first-half race counts all first-half events, not only events after purchase');
+
 console.log('PASS scoped interval market parsing, acceptance and settlement');

@@ -166,6 +166,9 @@ assert.equal(heldNextCornerStatus,'WON',
 const oldGoalInterval=legacy('Total goals in minutes 1-10 (10-minute interval)','Over',0,'0.5');
 oldGoalInterval.market_name='Total goals in minutes 1-10 (10-minute interval)';
 oldGoalInterval.accepted_contract.settlementHold='NATIVE_PERIOD_GOAL_UNMAPPED';
+// Explicit PREMATCH acceptance makes the whole fixed interval eligible.
+// A LIVE legacy interval without a saved clock/baseline must remain pending.
+oldGoalInterval.accepted_contract.acceptedLiveSnapshot={isLive:false};
 const goalWindow=recoverLegacyZizobetEventContract(oldGoalInterval);
 assert.deepEqual(
  {kind:goalWindow?.kind,event:goalWindow?.event,from:goalWindow?.from,to:goalWindow?.to,
@@ -176,6 +179,7 @@ assert.deepEqual(
 const oldCardInterval=legacy('Total cards in minutes 1-10 (10-minute interval)','Under',0,'1.5');
 oldCardInterval.market_name='Total cards in minutes 1-10 (10-minute interval)';
 oldCardInterval.accepted_contract.settlementHold='NATIVE_STATISTIC_UNMAPPED';
+oldCardInterval.accepted_contract.acceptedLiveSnapshot={isLive:false};
 const cardWindow=recoverLegacyZizobetEventContract(oldCardInterval);
 assert.deepEqual(
  {kind:cardWindow?.kind,event:cardWindow?.event,from:cardWindow?.from,to:cardWindow?.to,
@@ -183,4 +187,9 @@ assert.deepEqual(
  {kind:'window-total',event:'card',from:1,to:10,choice:'under',threshold:1.5},
  'A legacy absolute card interval recovers from the frozen native quote'
 );
+const ambiguousLiveInterval=legacy('Total cards in minutes 1-10 (10-minute interval)','Under',0,'1.5');
+ambiguousLiveInterval.accepted_contract.settlementHold='NATIVE_STATISTIC_UNMAPPED';
+assert.equal(recoverLegacyZizobetEventContract(ambiguousLiveInterval),null,
+ 'An old LIVE interval without an accepted clock/baseline cannot count pre-bet cards');
+
 console.log('PASS legacy Zizobet Most Corners, team/half totals and recovered Who takes the Nth corner');

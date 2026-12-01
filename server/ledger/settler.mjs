@@ -122,8 +122,8 @@ export function unverifiedCompositeLine(line={},result={}){
  */
 export function gradeHeldNativeCombo(line,result){
  const saved=line?.accepted_contract,reason=String(saved?.settlementHold??'');
- if(!['NATIVE_PARAMETERS_UNMAPPED','NATIVE_FINAL_RULE_UNMAPPED','NATIVE_HTFT_UNMAPPED','NATIVE_HALF_COMBO_UNMAPPED',
-      'NATIVE_PERIOD_GOAL_UNMAPPED','NATIVE_CONTRACT_REVIEW',
+ if(!['NATIVE_PARAMETERS_UNMAPPED','NATIVE_FINAL_RULE_UNMAPPED','NATIVE_HTFT_UNMAPPED','NATIVE_DC_BTTS_UNMAPPED','NATIVE_HALF_COMBO_UNMAPPED',
+      'NATIVE_PERIOD_GOAL_UNMAPPED','NATIVE_STATISTIC_UNMAPPED','NATIVE_SCORE_GRID_UNAVAILABLE','NATIVE_CONTRACT_REVIEW',
       'NATIVE_LIVE_HANDICAP_UNMAPPED','NATIVE_HANDICAP_UNMAPPED'].includes(reason))return null;
  if(String(saved?.sourceProviderId??'').toUpperCase()!=='ZIZOBET')return null;
  const equal=(a,b)=>String(a??'')===String(b??'');
@@ -140,6 +140,14 @@ export function gradeHeldNativeCombo(line,result){
  // market identity. Parse a derived title without it, while preserving the
  // exact accepted provider title in accepted_contract for audit/reconciliation.
  const parserMarketName=String(saved.providerMarketName).trim().replace(/^\*\s*/,'');
+ // Double Chance + BTTS is a final-score proposition. Older accepted Zizobet
+ // holds can be repaired only when the original provider title and outcome
+ // keys still match the ticket and the combined selection parses exactly.
+ if(reason==='NATIVE_DC_BTTS_UNMAPPED'){
+  if(!isDcBttsMarket(parserMarketName))return null;
+  const selection=parseDcBttsOutcome(saved.providerOutcomeName,saved.providerOutcomeKey);
+  return gradeDcBtts(selection,scoreValue(result?.home_score),scoreValue(result?.away_score));
+ }
  const frozen={
   market_name:parserMarketName,
   outcome_name:saved.providerOutcomeName,
@@ -162,6 +170,21 @@ export function gradeHeldNativeCombo(line,result){
    const full=home>away?'1':away>home?'2':'X';
    if(selection.full!==full)return 'LOST';
    return gradeHtFt(selection,result?.half_home_score,result?.half_away_score,home,away);
+  }
+ }
+ // Recover an old Correct Score "Other" hold only when its full native
+ // score grid was frozen on the ticket or recovered from the exact provider dictionary.
+ if(reason==='NATIVE_SCORE_GRID_UNAVAILABLE'||reason==='NATIVE_FINAL_RULE_UNMAPPED'){
+  const isCorrectScore=/^(?:(?:1st|first|2nd|second) half\s*[-:.]\s*)?correct score$|^correct score rest of match\s*\(from\s*\d+:\d+\)$/i.test(parserMarketName);
+  const grid=Array.isArray(saved.nativeMarketOutcomes)
+   ?saved.nativeMarketOutcomes.map(value=>String(value).trim().match(/^(\d{1,2})\s*[:\-]\s*(\d{1,2})$/))
+     .filter(Boolean).map(m=>[Number(m[1]),Number(m[2])]):[];
+  if(isCorrectScore&&grid.length&&grid.length<=500){
+   const repaired={...line,...frozen,
+    live_contract:{version:1,kind:'correct-score-grid',grid},
+    accepted_contract:{...saved,settlementHold:null}};
+   const status=gradeLine(repaired,result);
+   if(['WON','LOST'].includes(status))return status;
   }
  }
  // The accepted Zizobet title plus its frozen line and Yes/No selection
@@ -1945,6 +1968,58 @@ async function recordPendingReasons(items,runQuery=query){
  }
 }
 
+
+const providerDefinitionScoreGrid=definition=>{
+ const positions=definition?.definition?.pos??definition?.pos;
+ if(!Array.isArray(positions))return [];
+ return [...new Set(positions.map(position=>String(position?.nm??position?.name??'').trim()
+  .match(/^(\d{1,2})\s*[:\-]\s*(\d{1,2})$/))
+  .filter(Boolean).map(match=>Number(match[1])+':'+Number(match[2])))].filter(Boolean);
+};
+
+/**
+ * Recover a legacy Correct Score "Other" grid only from the archived Zizobet
+ * football definition matching the immutable native market ID and title.
+ * Missing or conflicting LIVE/PREMATCH definitions leave the ticket PENDING.
+ */
+export async function hydrateHeldZizobetScoreGrid(lines,runQuery=query){
+ const pending=(lines??[]).filter(line=>{
+  const saved=line?.accepted_contract;
+  return String(saved?.sourceProviderId??'').toUpperCase()==='ZIZOBET'&&
+   ['NATIVE_SCORE_GRID_UNAVAILABLE','NATIVE_FINAL_RULE_UNMAPPED'].includes(String(saved?.settlementHold??''))&&
+   /\bother\b/i.test(String(saved?.providerOutcomeName??''))&&
+   !Array.isArray(saved?.nativeMarketOutcomes)&&saved?.nativeMarketId!=null&&
+   saved?.nativeMarketName;
+ });
+ if(!pending.length)return 0;
+ const ids=[...new Set(pending.map(line=>String(line.accepted_contract.nativeMarketId)))];
+ let definitions;
+ try{
+  definitions=(await runQuery(
+   'select native_market_id,native_market_name,scope,definition '+
+   'from app_provider_market_definition '+
+   'where provider_id=$1 and sport_id=$2 and native_market_id=any($3::text[])',
+   ['ZIZOBET',1,ids])).rows??[];
+ }catch(error){
+  console.warn('[settle] native Correct Score definition unavailable:',error?.message);
+  return 0;
+ }
+ let hydrated=0;
+ for(const line of pending){
+  const saved=line.accepted_contract;
+  const matches=definitions.filter(definition=>
+   String(definition.native_market_id)===String(saved.nativeMarketId)&&
+   String(definition.native_market_name??'').trim().toLowerCase()===
+    String(saved.nativeMarketName??'').trim().toLowerCase());
+  const grids=matches.map(providerDefinitionScoreGrid).filter(grid=>grid.length&&grid.length<=500);
+  const unique=new Map(grids.map(grid=>[JSON.stringify(grid),grid]));
+  if(unique.size!==1)continue;
+  line.accepted_contract={...saved,nativeMarketOutcomes:[...unique.values()][0]};
+  hydrated++;
+ }
+ return hydrated;
+}
+
 export async function settleMatch(matchId) {
   let result = await getResult(matchId);
   if (!result) return { matchId: String(matchId), settled: 0, reason: 'no result stored yet' };
@@ -1981,6 +2056,7 @@ export async function settleMatch(matchId) {
     await query(`select l.* from app_ticket_line l where match_id = $1 and l.status = 'PENDING' and not exists(select 1 from app_settlement_override o where o.line_id=l.id)`, [Number(matchId)])
   ).rows;
   if (!lines.length) return { matchId: String(matchId), settled: 0 };
+  await hydrateHeldZizobetScoreGrid(lines);
   if((result.half_home_score==null||result.half_away_score==null)&&
      lines.some(line=>{
       const title=String(line.market_name??'').toLowerCase();
@@ -2014,12 +2090,17 @@ export async function settleMatch(matchId) {
     // contract, but the grader still requires the matching provider chronology.
     const recoveredEventContract=!line.live_contract?
       recoverLegacyZizobetEventContract(line):null;
+    const heldNativeStatus=line?.accepted_contract?.settlementHold
+      ?gradeHeldNativeCombo(line,result):null;
     if(line?.accepted_contract?.settlementHold&&
-       gradeHeldNativeCombo(line,result)===null&&!recoveredEventContract){
+       heldNativeStatus===null&&!recoveredEventContract){
       unresolved.push({line,result});
       continue;
     }
-    let status=null;
+    // gradeHeldNativeCombo is a real settlement grader, not merely a
+    // permission check. Preserve its proven WON/LOST/VOID result instead of
+    // discarding it and retrying the generic name-based parser below.
+    let status=heldNativeStatus;
     const accepted=recoveredEventContract&&typeof line.accepted_contract==='string'
       ?JSON.parse(line.accepted_contract):line.accepted_contract;
     const settlementLine=recoveredEventContract?

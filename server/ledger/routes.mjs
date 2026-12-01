@@ -34,6 +34,7 @@ import {DEFAULT_BOARD_SETTINGS} from '../board-settings.mjs';
 import {catalogRows,categoryPolicies,marketFamily,nativeMarketPolicyKeys,scopeBlockRows} from '../market-catalog.mjs';
 import {refreshMarketCatalog,saveMarketPolicy,saveScopePolicy} from './market-catalog-store.mjs';
 import {providerMarketCoverage} from './market-coverage.mjs';
+import {runZizobetMarketSettlementAudit} from './zizobet-market-settlement-audit.mjs';
 export const ledgerRouter = express.Router();
 ledgerRouter.use(freshFeed);
 
@@ -318,6 +319,11 @@ ledgerRouter.get('/admin/market-catalog',requireLedger,requireAuth,requireAdmin,
 ledgerRouter.get('/admin/market-coverage',requireLedger,requireAuth,requireAdmin,guard(async(req,res)=>{
  const sampled=Math.max(100,Math.min(15000,Number(req.query.sampleLimit)||12000));
  res.set('Cache-Control','no-store').json(await providerMarketCoverage({quoteLimit:sampled}));
+}));
+ledgerRouter.get('/admin/zizobet-market-audit',requireLedger,requireAuth,requireAdmin,guard(async(req,res)=>{
+ const sampleLimit=Math.max(10,Math.min(80,Number(req.query.sampleLimit)||24));
+ const pendingLimit=Math.max(100,Math.min(3000,Number(req.query.pendingLimit)||3000));
+ res.set('Cache-Control','no-store').json(await runZizobetMarketSettlementAudit({sampleLimit,pendingLimit}));
 }));
 ledgerRouter.patch('/admin/market-catalog',requireLedger,requireAuth,requireAdmin,guard(async(req,res)=>res.json({markets:await saveMarketPolicy(req.body,req.user),categories:categoryPolicies(),scopes:scopeBlockRows()})));
 ledgerRouter.get('/admin/market-catalog/scopes',requireLedger,requireAuth,requireAdmin,guard(async(_req,res)=>res.json({scopes:scopeBlockRows()})));
