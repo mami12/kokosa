@@ -54,6 +54,7 @@ const halftime=await gradeStoredEventContract({
  live_contract:interval
  },null,{execute:async(sql)=>{
   calls.push(sql);
+  if(sql.includes("provider='zizobet-dashboard'"))return {rows:[]};
   return {rows:[{
    total:1,home:1,away:0,color_total:0,color_home:0,color_away:0,
    window_count:0,color_window_count:0,window_home:0,window_away:0,
