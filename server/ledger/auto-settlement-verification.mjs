@@ -89,6 +89,10 @@ select l.id,l.ticket_id,l.match_id,l.market_key,l.market_name,l.line,
         l.accepted_contract,l.live_contract,l.builder_legs,
        r.source as result_source,r.finished_at as result_finished_at,r.home_score,r.away_score,r.half_home_score,r.half_away_score,
        r.corners_home,r.corners_away,r.cards_home,r.cards_away,r.statistics,
+       p.source as penalty_source,p.home_team as penalty_home_team,p.away_team as penalty_away_team,
+       p.home_score as penalty_home_score,p.away_score as penalty_away_score,
+       p.base_home_score as penalty_base_home_score,p.base_away_score as penalty_base_away_score,
+       p.recorded_at as penalty_recorded_at,
        c.last_seen_at as source_seen_at,
        coalesce((
         select jsonb_agg(jsonb_build_array(e.provider,e.kind,e.count_home,e.count_away,
@@ -113,6 +117,7 @@ select l.id,l.ticket_id,l.match_id,l.market_key,l.market_name,l.line,
 from app_ticket_line l
 join app_ticket t on t.id=l.ticket_id
 left join app_match_result r on r.match_id=l.match_id
+left join app_match_penalty_result p on p.match_id=l.match_id
 left join app_live_event_cursor c on c.match_id=l.match_id
 where l.id=any($1::uuid[]) and l.status='PENDING' and t.status='PENDING'
   and not exists(select 1 from app_settlement_override o where o.line_id=l.id)
@@ -157,6 +162,20 @@ function evidenceSignature(row,status){
    cardsHome:row.cards_home??null,cardsAway:row.cards_away??null,
    statistics:allStatistics
   };
+ }
+ // Penalty markets are held against their own result scope. Include the
+ // validated pre-shootout baseline so a later correction of the regular FT
+ // score restarts verification instead of paying from stale shootout evidence.
+ if(/\\bpenalt(?:y|ies)\\s+shootout\\b/i.test(String(row.market_name??''))&&
+    /\\bwinning\\s+margins?\\b/i.test(String(row.market_name??''))){
+  result={regularScore:{source:row.result_source??null,
+    home:row.home_score??null,away:row.away_score??null,
+    finishedAt:row.result_finished_at??null},
+   penaltyShootout:{source:row.penalty_source??null,
+    homeTeam:row.penalty_home_team??null,awayTeam:row.penalty_away_team??null,
+    home:row.penalty_home_score??null,away:row.penalty_away_score??null,
+    baseHome:row.penalty_base_home_score??null,baseAway:row.penalty_base_away_score??null,
+    recordedAt:row.penalty_recorded_at??null}};
  }
  const live=parseJson(row.live_frame)??{};
  const framePair=event==='card'?
