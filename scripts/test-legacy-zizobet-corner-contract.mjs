@@ -187,4 +187,9 @@ assert.deepEqual(
  {kind:'window-total',event:'card',from:1,to:10,choice:'under',threshold:1.5},
  'A legacy absolute card interval recovers from the frozen native quote'
 );
+const ambiguousLiveInterval=legacy('Total cards in minutes 1-10 (10-minute interval)','Under',0,'1.5');
+ambiguousLiveInterval.accepted_contract.settlementHold='NATIVE_STATISTIC_UNMAPPED';
+assert.equal(recoverLegacyZizobetEventContract(ambiguousLiveInterval),null,
+ 'An old LIVE interval without an accepted clock/baseline cannot count pre-bet cards');
+
 console.log('PASS legacy Zizobet Most Corners, team/half totals and recovered Who takes the Nth corner');
