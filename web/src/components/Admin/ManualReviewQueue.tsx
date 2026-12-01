@@ -69,6 +69,11 @@ type DashboardObservation = {
   supplementalPlayerName?: string | null;
   supplementalActorProvider?: string | null;
   supplementalVerified?: boolean;
+  supplementalOwnGoal?: boolean | null;
+  supplementalPenalty?: boolean | null;
+  supplementalMethodProvider?: string | null;
+  supplementalMethodVerified?: boolean;
+  supplementalMethodConflict?: boolean;
   status: string;
   confirmationSource?: string | null;
   primarySource?: string | null;
@@ -526,6 +531,15 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                     {observation.canonicalEventId && <span className="text-text-secondary">ID kanonike: {observation.canonicalEventId}</span>}
                     {observation.finalConfirmation && <span className="text-emerald-200">Konfirmim final: {observation.finalConfirmation}</span>}
                     {observation.finalConfirmedAt && <span className="text-text-secondary">Konfirmuar më: {formatDateTime(observation.finalConfirmedAt)}</span>}
+                    {observation.supplementalMethodVerified && (
+                      <span className={observation.supplementalMethodConflict ? 'text-rose-200' : 'text-sky-200'}>
+                        Metoda nga {observation.supplementalMethodProvider?.toUpperCase() || 'API'}:
+                        {observation.supplementalOwnGoal === true ? ' autogol'
+                          : observation.supplementalPenalty === true ? ' gol nga penalltia'
+                            : ' gol i zakonshëm'}
+                        {observation.supplementalMethodConflict ? ' · mospërputhje me Zizobet' : ' · provë plotësuese'}
+                      </span>
+                    )}
                     {observation.eventMinute == null && (status === 'confirmed-by-final-result' || status === 'provisional') &&
                       <span className="text-text-secondary">Minuta reale e eventit nuk u dha nga Timeline.</span>}
                   </div>
