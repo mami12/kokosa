@@ -7,6 +7,7 @@ import {
  diagnosePendingSettlementLine,runZizobetMarketSettlementAudit,
  summarizeAllowedZizobetOffers
 } from '../server/ledger/zizobet-market-settlement-audit.mjs';
+import {hydrateHeldZizobetScoreGrid} from '../server/ledger/settler.mjs';
 
 assert.equal(nativeSettlementBlockReason({nativeQuoteVerified:false,settlementHold:'NATIVE_FINAL_RULE_UNMAPPED'}),null,
  'non-Zizobet legacy sources keep their existing admission rules');
@@ -41,6 +42,27 @@ const held=diagnosePendingSettlementLine({
 });
 assert.equal(held.reason,'READY_TO_SETTLE',
  'a frozen, identity-matched native Correct Score quote can be retried against the final score');
+
+const legacyOther={
+ match_id:105,market_name:'Correct Score',outcome_name:'Other home win',
+ outcome_key:'Other home win',line:'',period:0,
+ accepted_contract:{
+  sourceProviderId:'ZIZOBET',settlementHold:'NATIVE_SCORE_GRID_UNAVAILABLE',
+  providerMarketName:'Correct score',providerOutcomeName:'Other home win',
+  providerMarketKey:'zz472@e30',providerOutcomeKey:'Other home win',
+  nativeMarketId:'472',nativeMarketName:'Correct score',line:'',providerPeriod:0
+ },
+ ...{result_source:'ZIZOBET',result_home_team:'Home FC',result_away_team:'Away FC',
+  result_home_score:3,result_away_score:1,result_half_home_score:1,result_half_away_score:0,
+  result_corners_home:5,result_corners_away:3,result_cards_home:1,result_cards_away:2}
+};
+assert.equal(await hydrateHeldZizobetScoreGrid([legacyOther],async(sql,params)=>({
+ rows:[{native_market_id:'472',native_market_name:'Correct score',scope:'PREMATCH',
+  definition:{pos:[{id:1,nm:'0:0'},{id:2,nm:'1:0'},{id:3,nm:'2:1'},{id:4,nm:'Any other score'}]}}]
+})),1,'the audit can read and hydrate one unambiguous archived native score grid');
+assert.deepEqual(legacyOther.accepted_contract.nativeMarketOutcomes,['0:0','1:0','2:1']);
+assert.equal(diagnosePendingSettlementLine(legacyOther).reason,'READY_TO_SETTLE',
+ 'a legacy Correct Score Other ticket becomes auditable against its recovered provider grid');
 
 const missingHalf=diagnosePendingSettlementLine({
  ...final,result_half_home_score:null,result_half_away_score:null,
