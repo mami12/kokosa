@@ -7,6 +7,7 @@ import {
  confirmZizobetDashboardObservationsFromTimeline,
  reconcileZizobetDashboardFinalObservations,
  dashboardPenaltyResultCandidate,
+ reconcileZizobetDashboardPenaltyResults,
  listZizobetDashboardObservations
 } from '../server/ledger/zizobet-dashboard-observations.mjs';
 
@@ -732,7 +733,7 @@ console.log('PASS Dashboard actor enrichment: complete team/kind ordinals only, 
 const penaltyBase={source:'ZIZOBET',home_team:'CE Europa',away_team:'Rayo Vallecano',home_score:4,away_score:4};
 const penaltySnapshot={
  match_id:8899,observed_at:at(840),finished:true,phase:'penalties',
- payload:{finished:true,phase:'penalties',score:{home:4,away:4},
+ payload:{finished:true,phase:'penalties',homeTeam:'CE Europa',awayTeam:'Rayo Vallecano',score:{home:4,away:4},
   penaltyBaseScore:{home:4,away:4},penaltyScore:{home:4,away:3}}
 };
 const penaltyCandidate=dashboardPenaltyResultCandidate(penaltySnapshot,penaltyBase);
@@ -747,6 +748,41 @@ assert.equal(dashboardPenaltyResultCandidate({...penaltySnapshot,finished:false}
 assert.equal(dashboardPenaltyResultCandidate({...penaltySnapshot,
  payload:{...penaltySnapshot.payload,penaltyScore:{home:4,away:4}}},penaltyBase),null,
  'a tied shootout result is not decisive');
+assert.equal(dashboardPenaltyResultCandidate(penaltySnapshot,null)?.homeTeam,'CE Europa',
+ 'Dashboard can archive the regular result from its explicit pre-shootout baseline when FT result capture was missed');
+const persistedCalls=[];
+let savedRegular=null,savedPenalty=null;
+const penaltyDb={async query(sql,args=[]){
+ persistedCalls.push({sql,args});
+ if(sql.includes('select distinct on(s.match_id)')){
+  return {rowCount:1,rows:[{match_id:8899,observed_at:at(840),finished:true,phase:'penalties',
+   payload:penaltySnapshot.payload,home_team:null,away_team:null,home_score:null,away_score:null,
+   result_source:null,finished_at:null,settled_at:null}]};
+ }
+ if(sql.startsWith('insert into app_match_result')){
+  savedRegular={match_id:Number(args[0]),home_team:args[1],away_team:args[2],
+   home_score:Number(args[3]),away_score:Number(args[4]),source:'ZIZOBET',finished_at:args[5],settled_at:null};
+  return {rowCount:1,rows:[]};
+ }
+ if(sql.startsWith('select home_team,away_team,home_score,away_score,source,settled_at from app_match_result')){
+  return {rowCount:savedRegular?1:0,rows:savedRegular?[savedRegular]:[]};
+ }
+ if(sql.startsWith('insert into app_match_penalty_result')){
+  savedPenalty={match_id:Number(args[0]),home_team:args[1],away_team:args[2],
+   home_score:Number(args[3]),away_score:Number(args[4]),source:'ZIZOBET',
+   base_home_score:Number(args[7]),base_away_score:Number(args[8])};
+  return {rowCount:1,rows:[{match_id:Number(args[0])}]};
+ }
+ throw new Error('Unexpected penalty persistence SQL: '+sql);
+}};
+const penaltyPersisted=await reconcileZizobetDashboardPenaltyResults({database:penaltyDb});
+assert.deepEqual(penaltyPersisted,{examined:1,stored:1,refused:0,regularResultsCreated:1});
+assert.deepEqual([savedRegular.home_score,savedRegular.away_score],[4,4]);
+assert.deepEqual([savedPenalty.home_score,savedPenalty.away_score],[4,3]);
+assert.deepEqual([savedPenalty.base_home_score,savedPenalty.base_away_score],[4,4]);
+assert.ok(persistedCalls.every(call=>!call.sql.includes('app_match_result set home_score')||call.sql.includes('source in')),
+ 'Dashboard may replace only unverified, unsettled final rows');
+
 console.log('PASS separate Dashboard penalty score: finished phase, exact regular-score baseline and decisive shootout result required');
 
 console.log('PASS Zizobet Dashboard kickoff snapshots, safe deltas, Timeline reconciliation, VAR audit and FT confirmation');
