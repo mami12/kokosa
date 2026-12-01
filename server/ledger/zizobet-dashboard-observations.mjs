@@ -120,7 +120,7 @@ function dashboardFrame(payload){
  };
 }
 
-async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinute,finished,counters,phase}={}){
+async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinute,finished,counters,phase,finalResult=null}={}){
  const kinds=['goal','corner','card','foul'];
  for(const kind of kinds){
   const pair=kind==='goal'?counters?.score:kind==='corner'?counters?.corner:
@@ -185,6 +185,25 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
     and status in ('provisional','reversed','conflict','manual-review')`,[matchId,kind])).rows[0];
   const expectedHome=Number(pair.home),expectedAway=Number(pair.away);
   const countsMatch=eventCounts.home===expectedHome&&eventCounts.away===expectedAway;
+  let finalStats=finalResult?.statistics;
+  if(typeof finalStats==='string'){try{finalStats=JSON.parse(finalStats);}catch{finalStats=null;}}
+  const finalPair=kind==='goal'&&asInt(finalResult?.home_score)!=null&&asInt(finalResult?.away_score)!=null
+   ?{home:Number(finalResult.home_score),away:Number(finalResult.away_score)}:
+   kind==='corner'&&asInt(finalResult?.corners_home)!=null&&asInt(finalResult?.corners_away)!=null
+    ?{home:Number(finalResult.corners_home),away:Number(finalResult.corners_away)}:
+   kind==='card'&&validPair(finalStats?.yellow)&&validPair(finalStats?.red)
+    ?{home:Number(finalStats.yellow.home)+Number(finalStats.red.home),
+      away:Number(finalStats.yellow.away)+Number(finalStats.red.away)}:
+   kind==='foul'&&validPair(finalStats?.fouls)
+    ?{home:Number(finalStats.fouls.home),away:Number(finalStats.fouls.away)}:null;
+  const finalCountsMatch=finished===true&&String(finalResult?.source??'').toUpperCase()==='ZIZOBET'&&
+   !!finalPair&&finalPair.home===expectedHome&&finalPair.away===expectedAway;
+  const dashboardColorCountsMatch=kind!=='card'||!!(validPair(counters?.yellow)&&validPair(counters?.red)&&
+   validPair(finalStats?.yellow)&&validPair(finalStats?.red)&&
+   Number(counters.yellow.home)===Number(finalStats.yellow.home)&&
+   Number(counters.yellow.away)===Number(finalStats.yellow.away)&&
+   Number(counters.red.home)===Number(finalStats.red.home)&&
+   Number(counters.red.away)===Number(finalStats.red.away));
   const noAggregate=Number(aggregateRows?.n??0)===0;
   const noUnresolved=Number(unresolvedRows?.n??0)===0;
   const confirmationSafe=countsMatch&&noAggregate&&noUnresolved;
@@ -200,8 +219,11 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
    ids:rows.map(row=>[row.id,row.event_minute,row.event_seconds,row.status])}));
   await client.query(`insert into app_match_event_coverage
    (match_id,provider,kind,through_minute,count_home,count_away,complete,
-    observed_at,confirmed_at,card_colors_verified,sample_signature,sample_first_seen_at)
-   values($1,'zizobet-dashboard',$2,$3,$4,$5,$6,$7,$8,$9,$10,$7)
+    observed_at,confirmed_at,card_colors_verified,sample_signature,sample_first_seen_at,
+    dashboard_count_home,dashboard_count_away,dashboard_yellow_home,dashboard_yellow_away,
+    dashboard_red_home,dashboard_red_away,dashboard_count_complete,dashboard_count_confirmed_at)
+   values($1,'zizobet-dashboard',$2,$3,$4,$5,$6,$7,$8,$9,$10,$7,
+    $12,$13,$14,$15,$16,$17,$18,$19)
    on conflict(match_id,provider,kind) do update
     set through_minute=greatest(app_match_event_coverage.through_minute,excluded.through_minute),
      count_home=excluded.count_home,count_away=excluded.count_away,
@@ -211,9 +233,22 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
      sample_signature=excluded.sample_signature,
      sample_first_seen_at=case when app_match_event_coverage.sample_signature=excluded.sample_signature
       then coalesce(app_match_event_coverage.sample_first_seen_at,excluded.sample_first_seen_at)
-      else excluded.sample_first_seen_at end`,
+      else excluded.sample_first_seen_at end,
+     dashboard_count_home=excluded.dashboard_count_home,
+     dashboard_count_away=excluded.dashboard_count_away,
+     dashboard_yellow_home=excluded.dashboard_yellow_home,
+     dashboard_yellow_away=excluded.dashboard_yellow_away,
+     dashboard_red_home=excluded.dashboard_red_home,
+     dashboard_red_away=excluded.dashboard_red_away,
+     dashboard_count_complete=excluded.dashboard_count_complete,
+     dashboard_count_confirmed_at=excluded.dashboard_count_confirmed_at`,
    [matchId,kind,through,eventCounts.home,eventCounts.away,complete,observedAt,
-    confirmationSafe?observedAt:null,colorVerified,signature,confirmationSafe]);
+    confirmationSafe?observedAt:null,colorVerified,signature,confirmationSafe,
+    expectedHome,expectedAway,
+    kind==='card'?asInt(counters?.yellow?.home):null,kind==='card'?asInt(counters?.yellow?.away):null,
+    kind==='card'?asInt(counters?.red?.home):null,kind==='card'?asInt(counters?.red?.away):null,
+    finalCountsMatch&&dashboardColorCountsMatch,
+    finalCountsMatch&&dashboardColorCountsMatch?observedAt:null]);
   await client.query(`insert into app_match_event_source_state
    (match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds,observed_at)
    values($1,'zizobet-dashboard',true,$2,$3,array[$4]::text[],$5)
