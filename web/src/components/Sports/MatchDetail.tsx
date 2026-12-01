@@ -188,7 +188,7 @@ function MatchIncidentTimeline({match, observations, lang}: {
     .sort((a,b) => a.minute - b.minute ||
       (a.second == null ? 1 : b.second == null ? -1 : a.second - b.second) ||
       a.id.localeCompare(b.id));
-  const title = lang === 'en' ? 'Match chronology' : 'Kronologjia e ndeshjes';
+  const title = lang === 'en' ? 'Match timeline' : 'Kronologjia e ndeshjes';
   const empty = lang === 'en' ? 'No goal, corner or card events have been archived yet.' :
     'Ende nuk ka gola, kornera ose kartona të arkivuar.';
   return (
