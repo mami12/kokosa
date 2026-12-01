@@ -90,7 +90,7 @@ try{
  await call('PUT',endpoint,admin,{settings:{prematchLimit:1}});
  setBoardSettings({prematchLimit:0});await refreshBoardSettings();assert.equal(boardSettings().prematchLimit,1);
  // Verify the database-backed catalogue also bypasses the old pagination cap.
- await upsertMatches([{...fixture(901,'italy','Serie A'),is_hot:false,is_real:true,status:'prematch'}]);assert.equal((await getDatabaseMatches({catalog:true})).length,1);
+ await upsertMatches([{...fixture(901,'italy','Serie A'),competition_rank:40,is_hot:false,is_real:true,status:'prematch'},{...fixture(902,'italy','Coppa Italia'),competition_rank:null,is_hot:false,is_real:true,status:'prematch'}]);assert.equal((await getDatabaseMatches({catalog:true})).length,2,'database catalog includes unranked but ingested football fixtures');assert.deepEqual((await getDatabaseMatches({})).map(row=>row.match_id),[901],'normal database reads still apply the ranked competition filter');
  await pool.query("insert into matches(match_id,sport_id,home,away,service,status,start_at) select 10000+n,18,'Home','Away','PREMATCH','prematch',now()+interval '1 day' from generate_series(1,2001) n");
  assert.equal((await getDatabaseMatches({limit:2000})).length,2000);assert.equal((await getDatabaseMatches({catalog:true})).length,2002);
  server.closeAllConnections?.();await new Promise(r=>server.close(r));server=null;await pool.end();ended=true;
