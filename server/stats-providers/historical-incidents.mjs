@@ -138,10 +138,10 @@ export function bsdTimedIncidents(rawIncidents,commentaryPayload=null,availabili
   const value=Number(period);
   return value===1?'H1':value===2?'H2':Number.isSafeInteger(value)&&value>=3?'ET':null;
  };
- const exactSeconds=(event,minute,added)=>{
+ const secondsOf=event=>{
   const second=Number(event?.second);
   return event?.second!=null&&Number.isSafeInteger(second)&&second>=0&&second<=59
-   ?(minute+added)*60+second:null;
+   ?second:null;
  };
  const rescindedEvents=incidents.filter(event=>event?.rescinded===true).map(event=>({
   id:event?.id??event?.event_id??null,
@@ -170,7 +170,7 @@ export function bsdTimedIncidents(rawIncidents,commentaryPayload=null,availabili
    colorOf(event.card_type??event.card_color??event.color);
   const row=make({...event,phase:phaseOf(event.period)??event.period},index,type,team,minute,
    injury,color,event.text??label);
-  row.seconds=exactSeconds(event,minute,injury);
+  row.seconds=secondsOf(event);
   row.providerEventId=row.id;
   commentaryRows.push(row);
  }
