@@ -2424,16 +2424,17 @@ export async function settleAll() {
   // recovery of payments whose line grading succeeded in an earlier pass.
   try { captured = await captureFinishedMatches(); }
   catch (error) { console.error('[settle] result capture failed:', error.message); }
-  // Final Zizobet score/counters may corroborate late Dashboard observations.
-  // This is an audit confirmation only; it never supplies an event minute or ID.
+  // Archive the regular result and the separate shootout result first. This
+  // lets the following Dashboard reconciliation distinguish penalty kicks
+  // from regulation goals instead of marking them as conflicting ordinary goals.
+  let dashboardPenalty={examined:0,stored:0,refused:0,legacyRecovered:0};
+  try{dashboardPenalty=await reconcileZizobetDashboardPenaltyResults();}
+  catch(error){console.warn('[settle] Dashboard penalty reconciliation failed:',error?.message);}
+  // Final Zizobet score/counters may now corroborate the right result scope.
+  // Shootout kicks stay out of regulation event facts and normal goal markets.
   let dashboardFinal={examined:0,confirmed:0,conflicts:0};
   try{dashboardFinal=await reconcileZizobetDashboardFinalObservations();}
   catch(error){console.warn('[settle] Dashboard final reconciliation failed:',error?.message);}
-  // A finished Dashboard shootout is persisted in its own result scope only
-  // after its pre-shootout baseline matches the independently archived FT score.
-  let dashboardPenalty={examined:0,stored:0,refused:0};
-  try{dashboardPenalty=await reconcileZizobetDashboardPenaltyResults();}
-  catch(error){console.warn('[settle] Dashboard penalty reconciliation failed:',error?.message);}
   const ids = await unsettledMatchIds();
 
   // Matches are independent work units. Bound concurrency to protect the local DB,
