@@ -41,6 +41,7 @@ const [liveMeta,preMeta,liveHeader,preHeader]=await Promise.all([
 const liveDefs=new Map((liveMeta?.MarketNames??[]).map(m=>[String(m.it),m.nm]));
 let preSource=Array.isArray(preMeta)?preMeta[0]:preMeta?.['1'];
 const preDefs=preSource&&typeof preSource==='object'?Object.entries(preSource):[];
+const preDefMap=new Map(preDefs.map(([id,def])=>[String(id),def]));
 const seen=new Map();
 const add=(scope,q,defs={})=>{
  const id=Number(q?.mid??q?.marketId??q?.market_id??q?.ID??q?.id);
@@ -53,7 +54,9 @@ const add=(scope,q,defs={})=>{
  let item=seen.get(key);
  if(!item){item={scope,id,name,appearances:0,examples:[],family:null,categories:[],excluded:false,exclusionReason:null};seen.set(key,item);}
  item.appearances++;
- const outcome=String(q?.outcomeName??q?.outcome_name??q?.selectionName??q?.selection_name??q?.n??q?.nm??q?.name??'').trim();
+ const posId=q?.pos??q?.positionId??q?.position_id??q?.pid;
+ const outcomeDef=def?.pos?.find?.(p=>Number(p.id)===Number(posId));
+ const outcome=String(q?.outcomeName??q?.outcome_name??q?.selectionName??q?.selection_name??q?.n??q?.nm??q?.name??outcomeDef?.nm??'').trim();
  const line=String(q?.line??q?.h??q?.total??'').trim();
  const example={outcome,line,rawKeys:Object.keys(q??{}).slice(0,35)};
  if(item.examples.length<4&&!item.examples.some(x=>x.outcome===example.outcome&&x.line===example.line))item.examples.push(example);
@@ -86,7 +89,7 @@ for(let i=0;i<Math.min(prematchGames.length,100);i+=20){
   if(!Array.isArray(decoded)){prematchBatches.push({ids,status:'unexpected-payload'});continue;}
   prematchBatches.push({ids,status:'ok',games:decoded.length});
   for(const game of decoded)for(const [mid,rows] of Object.entries(game?.ev??{}))
-   for(const [outcomeId,q] of Object.entries(rows??{}))add('PREMATCH',{...q,id:outcomeId,mid},new Map());
+   for(const [outcomeId,q] of Object.entries(rows??{}))add('PREMATCH',{...q,id:outcomeId,mid},preDefMap);
  }catch(error){prematchBatches.push({ids,status:'failed',error:String(error?.message??error)});}
 }
 for(const [id,def] of preDefs){
@@ -99,8 +102,9 @@ for(const [id,def] of preDefs){
  }
 }
 report.headerCounts={liveGames:liveGames.length,liveFootballGames:liveFootball,prematchFootballGames:prematchGames.length,prematchQueried:Math.min(prematchGames.length,100),prematchBatches};
+report.rawSamples={prematchGameKeys:prematchBatches.length?undefined:undefined};
 report.liveMarketDictionary=(liveMeta?.MarketNames??[]).map(m=>({id:Number(m.it),name:m.nm})).filter(m=>m.id>0);
-report.prematchMarketDictionary=preDefs.map(([id,def])=>({id:Number(id),name:def?.Name??def?.name??def?.nm??''})).filter(m=>m.id>0);
+report.prematchMarketDictionary=preDefs.map(([id,def])=>({id:Number(id),name:def?.Name??def?.name??def?.nm??'',positions:(def?.pos??[]).slice(0,40)})).filter(m=>m.id>0);
 report.markets=[...seen.values()].sort((a,b)=>a.scope.localeCompare(b.scope)||a.id-b.id);
 report.summary={
  liveDictionary:report.liveMarketDictionary.length,
