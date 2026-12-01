@@ -200,6 +200,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   const card=yellow&&red?{home:yellow.home+red.home,away:yellow.away+red.away}:null;
   const payload={
    matchId:Number(row.match_id),source:'zizobet-dashboard',
+   homeTeam:row.home??null,awayTeam:row.away??null,
    observedAt:new Date(now()).toISOString(),
    observedClock:observedClock?{minute:observedClock.minute,second:observedClock.second??null}:null,
    phase:incoming.phase??null,
