@@ -31,7 +31,11 @@ export const isFinished = (row) => {
   // A penalty-shootout scoreboard is not necessarily the 90-minute result.
   // Without an independently identified regulation result, do not settle 1X2,
   // totals or correct-score wagers from it.
-  if(/(?:penalt(?:y|ies)|shootout|extra time|after match)/i.test(String(row.feed_status??'')))
+  // Awaiting/active shootout is not a final match result. Once Zizobet says
+  // "After Penalties", the preserved pre-shootout match score is final and may
+  // be archived; the shootout score is stored separately.
+  const feed = String(row.feed_status ?? '').trim().toLowerCase();
+  if(/\bawait(?:ing)?\s+penalt(?:y|ies)\b|\bpenalty\s+shootout(?:\s+in\s+progress)?\b|\bshootout\s+in\s+progress\b/i.test(feed))
    return false;
   // Collector expiry and kickoff extrapolation also set status='ended'!
   // Only a provider-delivered FT signal proves the final score.
