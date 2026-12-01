@@ -443,10 +443,10 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
           <span className="text-[10px] text-text-secondary">{dashboardObservations.length} regjistrime</span>
         </div>
         {dashboardObservations.length > 0 ? (
-          <p className="text-[10px] text-text-secondary">
-            Këto janë prova të lexuara nga Dashboard-i, jo evente të dyta në kronologjinë kanonike.
-          </p>
           <div className="space-y-2">
+            <p className="text-[10px] text-text-secondary">
+              Këto janë prova të lexuara nga Dashboard-i, jo evente të dyta në kronologjinë kanonike.
+            </p>
             {dashboardObservations.map(observation => {
               const labels: Record<string, string> = {
                 provisional: 'E përkohshme · në pritje të Timeline',
@@ -517,6 +517,7 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
               );
             })}
           </div>
+        </div>
         ) : (
           <p className="text-[11px] text-text-secondary">
             Nuk ka vëzhgime të ruajtura nga Dashboard-i për këtë ndeshje.
