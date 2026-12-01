@@ -560,7 +560,7 @@ function gradeOfficialCornerPeriodContract(contract,result){
  return null;
 }
 async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}={}){
- if(provider!=='zizobet'&&!HISTORICAL_TIMED_EVENT_PROVIDERS.has(provider))return null;
+ if(provider!=='zizobet'&&provider!=='zizobet-dashboard'&&!HISTORICAL_TIMED_EVENT_PROVIDERS.has(provider))return null;
  const c=line?.live_contract;
  if(!c||!SUPPORTED_FACT_KINDS.has(c.kind)||!validKind.has(c.event)||typeof execute!=='function')return null;
  const periodCornerResult=gradeOfficialCornerPeriodContract(c,result);
