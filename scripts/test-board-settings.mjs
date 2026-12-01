@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {competitionPriority,selectPublishedMatches,filterBoardSubscriptionPlan} from '../server/board-settings.mjs';
+import {competitionPriority,isPublishableFootballMatch,selectPublishedMatches,filterBoardSubscriptionPlan} from '../server/board-settings.mjs';
 import {competitionDisplayOrder} from '../server/football-competitions.mjs';
 import * as store from '../server/match-store.mjs';
 
@@ -30,6 +30,9 @@ assert.equal(competitionPriority(fixtures[9]).allowed,true,'unlisted Italian cup
 assert.equal(competitionPriority(fixtures[9]).rank,null,'unlisted Italian cup has no invented rank');
 assert.equal(competitionPriority(fixtures[11]).allowed,true,'unlisted LIVE league is visible');
 assert.equal(competitionPriority(fixtures[11]).rank,null,'unlisted LIVE league has no invented rank');
+assert.equal(isPublishableFootballMatch(fixtures[9]),true,'an unranked real football competition remains available to the detail route');
+assert.equal(isPublishableFootballMatch({...fixtures[9],tournament_name:'eSoccer Battle League'}),false,'synthetic competitions remain blocked from match details');
+assert.equal(isPublishableFootballMatch({...fixtures[9],sport_name:'Basketball'}),false,'explicit non-football fixtures remain blocked from match details');
 
 const selected=selectPublishedMatches(fixtures,{prematchLimit:0});
 assert.deepEqual(selected.rows.map(r=>r.match_id),[11,12,8,3,1,5,6,4,7,9,2,10],
