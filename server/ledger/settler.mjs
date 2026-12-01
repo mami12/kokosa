@@ -139,7 +139,7 @@ export function gradeHeldNativeCombo(line,result){
  // A leading asterisk is a Zizobet display marker, not part of the
  // market identity. Parse a derived title without it, while preserving the
  // exact accepted provider title in accepted_contract for audit/reconciliation.
- const parserMarketName=String(saved.providerMarketName).trim().replace(/^\*\s*/,'');
+ const parserMarketName=String(saved.providerMarketName).trim().replace(/^\s*\*+\s*/,'');
  // Double Chance + BTTS is a final-score proposition. Older accepted Zizobet
  // holds can be repaired only when the original provider title and outcome
  // keys still match the ticket and the combined selection parses exactly.
@@ -618,6 +618,7 @@ const norm = (s) =>
 
 /** which family a market belongs to, from the name we stored with the line */
 export function classify(marketName = '') {
+  marketName=String(marketName??'').replace(/^\s*\*+\s*/,'').trim();
   if (isFirstHalfResultBtts(marketName)) return 'HALF_RESULT_BTTS';
   if (isDcBttsMarket(marketName)) return 'DC_BTTS';
   if (isDcHalfBttsMarket(marketName)) return 'DC_HALF_BTTS';
@@ -910,6 +911,7 @@ export function hasRequiredSettlementEvidence(line, result) {
   if(line?.accepted_contract?.settlementHold)
     return gradeHeldNativeCombo(line,result)!==null;
   line=withFrozenPeriod(line);
+  line={...line,market_name:String(line.market_name??'').replace(/^\s*\*+\s*/,'').trim()};
   const aggregateCornerStatus=gradeFinalAggregateCornerTotal(line,result);
   if(aggregateCornerStatus!==undefined)
     return ['WON','LOST','VOID'].includes(aggregateCornerStatus);
@@ -1031,6 +1033,7 @@ export function gradeLine(line, result) {
   if(line?.accepted_contract?.settlementHold)
     return gradeHeldNativeCombo(line,result);
   line=withFrozenPeriod(line);
+  line={...line,market_name:String(line.market_name??'').replace(/^\s*\*+\s*/,'').trim()};
   if(isBookingBetMarket(line))return gradeBookingBet(line,result);
   const aggregateCornerStatus=gradeFinalAggregateCornerTotal(line,result);
   if(aggregateCornerStatus!==undefined)return aggregateCornerStatus;
