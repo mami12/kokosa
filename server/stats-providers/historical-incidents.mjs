@@ -129,7 +129,7 @@ export function apiFootballTimedIncidents(rawEvents,fixture){
   return make(e,index,type,side,minute,injury,type==='card'?colorOf(e.detail):null,e.detail);
  });
 }
-export function bsdTimedIncidents(rawIncidents,commentaryPayload=null){
+export function bsdTimedIncidents(rawIncidents,commentaryPayload=null,availability=null){
  const incidents=Array.isArray(rawIncidents)?rawIncidents:[];
  const commentary=Array.isArray(commentaryPayload?.commentary)?commentaryPayload.commentary:[];
  const sideOf=e=>e?.team==='home'||e?.team==='away'?e.team:
@@ -217,7 +217,8 @@ export function bsdTimedIncidents(rawIncidents,commentaryPayload=null){
   cornerTimelineAvailable:commentaryPayload?.has_play_by_play===true&&Array.isArray(commentaryPayload?.commentary),
   // /incidents/ is the dedicated complete card/goal incident stream; commentary
   // still supplies card rows on matches without corner play-by-play coverage.
-  cardTimelineAvailable:Array.isArray(rawIncidents)||Array.isArray(commentaryPayload?.commentary)
+  cardTimelineAvailable:availability?.available?.incidents===true&&Array.isArray(rawIncidents)||
+   Array.isArray(commentaryPayload?.commentary)
  };
 }
 export function sportApiTimedIncidents(rawEvents){
