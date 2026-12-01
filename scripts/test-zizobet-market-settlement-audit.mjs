@@ -150,6 +150,9 @@ assert.equal(audited.summary.quotedOutcomes,2,
 assert.equal(audited.errors.length,0);
 assert.doesNotMatch(pendingSql,/l\.period/,
  'PENDING audit never queries a non-existent app_ticket_line.period column');
+assert.match(pendingSql,/l\.market_key/);
+assert.match(pendingSql,/l\.outcome_key/,
+ 'PENDING audit loads the exact frozen quote identity before recovering a held contract');
 const frozenPeriod=diagnosePendingSettlementLine({
  ...final,match_id:106,market_name:'1st half - correct score 1:0',
  outcome_name:'1:0',outcome_key:'1:0',line:'',
