@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';import{mkdtemp,mkdir,rm}from'node:fs/promises';import{resolve,join}from'node:path';import{spawnSync}from'node:child_process';import express from'express';
 const parent=resolve('tmp');await mkdir(parent,{recursive:true});const temp=await mkdtemp(join(parent,'board-settings-'));
 Object.assign(process.env,{DB_DRIVER:'local',LOCAL_DATABASE_DIR:join(temp,'database'),DATABASE_URL:'',JWT_SECRET:'isolated-board-settings-test-secret',SEED_DEFAULT_ACCOUNTS:'false',MATCH_STORE:'memory',ODDS_STORE:'memory'});
-const {pool,initSchema,getMatches:getDatabaseMatches,upsertMatches}=await import('../server/db.mjs');
+const {pool,initSchema,getMatches:getDatabaseMatches,upsertMatches,getCounts:getDatabaseCounts,getLeagues:getDatabaseLeagues,getSubscriptionIds:getDatabaseSubscriptionIds}=await import('../server/db.mjs');
 const ledger=await import('../server/ledger/store.mjs');const{signToken,hashPassword}=await import('../server/ledger/auth.mjs');const{ledgerRouter}=await import('../server/ledger/routes.mjs');
 const {refreshBoardSettings,filterPublishedRows}=await import('../server/ledger/board-settings-store.mjs');const{setBoardSettings,boardSettings}=await import('../server/board-settings.mjs');const store=await import('../server/match-store.mjs');
 let server,ended=false;
@@ -90,7 +90,7 @@ try{
  await call('PUT',endpoint,admin,{settings:{prematchLimit:1}});
  setBoardSettings({prematchLimit:0});await refreshBoardSettings();assert.equal(boardSettings().prematchLimit,1);
  // Verify the database-backed catalogue also bypasses the old pagination cap.
- await upsertMatches([{...fixture(901,'italy','Serie A'),competition_rank:40,is_hot:false,is_real:true,status:'prematch'},{...fixture(902,'italy','Coppa Italia'),competition_rank:null,is_hot:false,is_real:true,status:'prematch'}]);assert.equal((await getDatabaseMatches({catalog:true})).length,2,'database catalog includes unranked but ingested football fixtures');assert.deepEqual((await getDatabaseMatches({})).map(row=>row.match_id),[901],'normal database reads still apply the ranked competition filter');
+ await upsertMatches([{...fixture(901,'italy','Serie A'),competition_rank:40,is_hot:false,is_real:true,status:'prematch'},{...fixture(902,'italy','Coppa Italia'),competition_rank:null,is_hot:false,is_real:true,status:'prematch'}]);assert.equal((await getDatabaseMatches({catalog:true})).length,2,'database catalog includes unranked but ingested football fixtures');assert.deepEqual((await getDatabaseMatches({})).map(row=>row.match_id),[901],'normal database reads still apply the ranked competition filter');assert.equal((await getDatabaseCounts()).prematch,2,'database counts include unranked football fixtures');assert.ok((await getDatabaseLeagues()).some(league=>league.slug==='italy'&&league.prematch===2),'database leagues include unranked football fixtures');assert.ok((await getDatabaseSubscriptionIds()).prematch.includes(902),'database feed subscriptions include unranked football fixtures');
  await pool.query("insert into matches(match_id,sport_id,home,away,service,status,start_at) select 10000+n,18,'Home','Away','PREMATCH','prematch',now()+interval '1 day' from generate_series(1,2001) n");
  assert.equal((await getDatabaseMatches({limit:2000})).length,2000);assert.equal((await getDatabaseMatches({catalog:true})).length,2002);
  server.closeAllConnections?.();await new Promise(r=>server.close(r));server=null;await pool.end();ended=true;
