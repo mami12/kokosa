@@ -36,7 +36,9 @@ function fakeDatabase(){
    }
    if(sql.startsWith('insert into app_zizobet_dashboard_observation')&&sql.includes("values($1,$2,'event'")){
     const [matchId,key,kind,team,color,observedAt,clockMinute,clockSecond,beforeCount,afterCount,
-     ordinal,phase,displayMinute,eventMinute,eventSeconds,eventId,player,canonicalEventId,payload]=args;
+     ordinal,phase,displayMinute,eventMinute,eventSeconds,eventId,player,canonicalEventId]=args;
+    const payloadText=[...args].reverse().find(value=>
+     typeof value==='string'&&value.trim().startsWith('{'))??null;
     if(observations.some(row=>row.observation_key===key))return {rowCount:0,rows:[]};
     const row={id:observations.length+1,match_id:Number(matchId),observation_key:key,
      observation_type:'event',kind,team,card_color:color,observed_at:observedAt,
@@ -45,7 +47,8 @@ function fakeDatabase(){
      minute_source:'zizobet_timeline',event_minute:eventMinute,event_seconds:eventSeconds,
      provider_event_id:eventId,player_name:player,status:'timeline-confirmed',
      confirmation_source:'ZIZOBET_TIMELINE',canonical_event_id:canonicalEventId,
-     primary_source:'zizobet-timeline',final_confirmation:null,final_confirmed_at:null,payload:JSON.parse(payload)};
+     primary_source:'zizobet-timeline',final_confirmation:null,final_confirmed_at:null,
+     payload:payloadText?JSON.parse(payloadText):{}};
     observations.push(row);
     return {rowCount:1,rows:[{id:row.id}]};
    }
