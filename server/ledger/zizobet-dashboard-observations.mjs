@@ -521,18 +521,22 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
     const field=row.card_color==='yellow'?'yellow':'red';
     finalCount=asInt(stats?.[field]?.[side]);
    }
+   if(row.kind==='foul')finalCount=asInt(stats?.fouls?.[side]);
    if(finalCount==null)continue;
    if(Number(row.after_count??row.counter_ordinal)<=finalCount){
     const result=await client.query(`update app_zizobet_dashboard_observation
       set status='confirmed-by-final-result',
        confirmation_source='RESULT_FT+ZIZOBET_FINAL_STATS',updated_at=now()
-      where id=$1 and status in ('provisional','manual-review')`,[row.id]);
+      where id=$1 and status in ('provisional','confirmed-by-stable-dashboard','manual-review')`,[row.id]);
     confirmed+=result.rowCount??0;
    }else{
     const result=await client.query(`update app_zizobet_dashboard_observation
-      set status='conflict',confirmation_source='RESULT_FT_DASHBOARD_MISMATCH',
-       updated_at=now() where id=$1 and status in ('provisional','manual-review')`,[row.id]);
-    conflicts+=result.rowCount??0;
+       set status='conflict',confirmation_source='RESULT_FT_DASHBOARD_MISMATCH',
+        updated_at=now() where id=$1 and status in ('provisional','confirmed-by-stable-dashboard','manual-review')
+        returning id`,[row.id]);
+     conflicts+=result.rowCount??0;
+     if(result.rows?.length)await client.query(
+      'update app_match_event_fact set active=false,observed_at=now() where dashboard_observation_id=$1',[row.id]);
    }
   }
   await client.query('commit');
