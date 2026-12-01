@@ -217,6 +217,13 @@ function fakeDatabase(){
     return {rowCount:1,rows:[]};
    }
    if(sql.startsWith('insert into app_live_event_cursor'))return {rowCount:1,rows:[]};
+   if(sql.includes('from app_zizobet_dashboard_snapshot s')&&sql.includes('join app_match_result r')){
+    const rows=snapshots.filter(snapshot=>snapshot.finished===true&&finals.has(snapshot.match_id))
+     .sort((a,b)=>a.match_id-b.match_id||Date.parse(b.observed_at)-Date.parse(a.observed_at))
+     .filter((row,index,all)=>index===all.findIndex(item=>item.match_id===row.match_id))
+     .map(snapshot=>({match_id:snapshot.match_id,...finals.get(snapshot.match_id)}));
+    return {rowCount:rows.length,rows};
+   }
    if(sql.includes("from app_match_result where match_id=$1 and source='ZIZOBET'")){
     const row=finals.get(Number(args[0]))??null;
     return {rowCount:row?1:0,rows:row?[row]:[]};
@@ -416,6 +423,18 @@ assert.deepEqual([
 ],[1,0,0,1]);
 assert.equal(db.facts.filter(row=>row.match_id===8812&&row.kind==='corner'&&row.active).length,0,
  'A final aggregate counter proof must not fabricate per-event fact rows');
+
+// A finished 0-0 match with no incident rows still gets an exact zero-count proof.
+await snapshot(8813,90,0,{home:0,away:0},{corner:{home:0,away:0}},true);
+db.finals.set(8813,{
+ home_score:0,away_score:0,corners_home:0,corners_away:0,
+ cards_home:0,cards_away:0,source:'ZIZOBET',
+ statistics:{yellow:{home:0,away:0},red:{home:0,away:0},fouls:{home:0,away:0}}
+});
+await reconcileZizobetDashboardFinalObservations({database:db});
+const zeroCornerCounts=db.coverage.find(row=>row.match_id===8813&&row.kind==='corner');
+assert.equal(zeroCornerCounts?.dashboard_count_complete,true);
+assert.deepEqual([zeroCornerCounts.dashboard_count_home,zeroCornerCounts.dashboard_count_away],[0,0]);
 
 // 11. A match with no active ticket still has every Dashboard snapshot in durable storage.
 await snapshot(8806,0,0,{home:0,away:0},{corner:{home:0,away:0}});
