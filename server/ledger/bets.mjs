@@ -1468,12 +1468,16 @@ export async function listLogicalTickets({userId = null, managerId = null, statu
 
 /** open tickets (My Bets -> active) */
 export async function listActive(userId, options = {}) {
-  return listLogicalTickets({userId,statuses:['PENDING'],excludeFinishedMatches:true,limit:10000},options);
+  // Ticket status, not fixture completion, determines the tab. A PENDING ticket
+  // stays in Active even after FT while event chronology or settlement proof is missing.
+  return listLogicalTickets({userId,statuses:['PENDING'],limit:10000},options);
 }
 
 /** settled tickets (My Bets -> history): all retained tickets up to the safe response bound */
 export async function listHistory(userId, options = {}) {
-  return listLogicalTickets({userId,statuses:['WON','LOST','VOID','REVERTED','CANCELLED'],includeFinishedMatches:true,limit:10000},options);
+  // History contains financial outcomes only. Finished fixtures do not turn a
+  // still-PENDING ticket into a historical result; it remains in Active.
+  return listLogicalTickets({userId,statuses:['WON','LOST','VOID','REVERTED','CANCELLED'],limit:10000},options);
 }
 
 /** booking code (public) or a ticket id fragment, as the betslip's search box does */

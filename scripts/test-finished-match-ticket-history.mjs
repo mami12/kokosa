@@ -58,15 +58,17 @@ try{
  // Ticket 2 is an accumulator with one unfinished fixture, so it must remain active.
  const history=await listHistory(user,{runQuery:(sql,params)=>db.query(sql,params)});
  const active=await listActive(user,{runQuery:(sql,params)=>db.query(sql,params)});
- assert.deepEqual(history.map(ticket=>ticket.id),[tickets[3],tickets[0]]);
- assert.equal(history.find(ticket=>ticket.id===tickets[0]).status,'PENDING',
-  'finished fixture must be visible without inventing a financial verdict');
- assert.deepEqual(active.map(ticket=>ticket.id),[tickets[2],tickets[1]]);
- assert.ok(!active.some(ticket=>ticket.id===tickets[0]),
-  'all-finished pending tickets must move out of the active tab');
- assert.ok(!history.some(ticket=>ticket.id===tickets[2]),
-  'an accumulator stays active until every fixture has a final result');
- console.log('PASS finished fixtures move to Ticket History while unresolved tickets remain PENDING and multi-match tickets wait for every final result');
+ assert.deepEqual(history.map(ticket=>ticket.id),[tickets[3]],
+  'history contains only tickets with a final financial status');
+ assert.ok(history.every(ticket=>['WON','LOST','VOID','REVERTED','CANCELLED'].includes(ticket.status)),
+  'history must never display PENDING tickets');
+ assert.deepEqual(active.map(ticket=>ticket.id),[tickets[2],tickets[1],tickets[0]],
+  'every PENDING ticket stays in Active, even when all its fixtures have finished');
+ assert.equal(active.find(ticket=>ticket.id===tickets[0]).status,'PENDING',
+  'a finished fixture without sufficient market evidence remains pending in Active');
+ assert.ok(!history.some(ticket=>ticket.id===tickets[0]),
+  'a finished match alone must not move a pending ticket into history');
+ console.log('PASS every PENDING ticket stays in Active; history shows only financially settled tickets');
 }finally{
  await db.close();
 }
