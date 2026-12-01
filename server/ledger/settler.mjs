@@ -122,7 +122,7 @@ export function unverifiedCompositeLine(line={},result={}){
  */
 export function gradeHeldNativeCombo(line,result){
  const saved=line?.accepted_contract,reason=String(saved?.settlementHold??'');
- if(!['NATIVE_PARAMETERS_UNMAPPED','NATIVE_FINAL_RULE_UNMAPPED','NATIVE_HTFT_UNMAPPED','NATIVE_HALF_COMBO_UNMAPPED',
+ if(!['NATIVE_PARAMETERS_UNMAPPED','NATIVE_FINAL_RULE_UNMAPPED','NATIVE_HTFT_UNMAPPED','NATIVE_DC_BTTS_UNMAPPED','NATIVE_HALF_COMBO_UNMAPPED',
       'NATIVE_PERIOD_GOAL_UNMAPPED','NATIVE_STATISTIC_UNMAPPED','NATIVE_SCORE_GRID_UNAVAILABLE','NATIVE_CONTRACT_REVIEW',
       'NATIVE_LIVE_HANDICAP_UNMAPPED','NATIVE_HANDICAP_UNMAPPED'].includes(reason))return null;
  if(String(saved?.sourceProviderId??'').toUpperCase()!=='ZIZOBET')return null;
@@ -140,6 +140,14 @@ export function gradeHeldNativeCombo(line,result){
  // market identity. Parse a derived title without it, while preserving the
  // exact accepted provider title in accepted_contract for audit/reconciliation.
  const parserMarketName=String(saved.providerMarketName).trim().replace(/^\*\s*/,'');
+ // Double Chance + BTTS is a final-score proposition. Older accepted Zizobet
+ // holds can be repaired only when the original provider title and outcome
+ // keys still match the ticket and the combined selection parses exactly.
+ if(reason==='NATIVE_DC_BTTS_UNMAPPED'){
+  if(!isDcBttsMarket(parserMarketName))return null;
+  const selection=parseDcBttsOutcome(saved.providerOutcomeName,saved.providerOutcomeKey);
+  return gradeDcBtts(selection,scoreValue(result?.home_score),scoreValue(result?.away_score));
+ }
  const frozen={
   market_name:parserMarketName,
   outcome_name:saved.providerOutcomeName,
