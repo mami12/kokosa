@@ -457,9 +457,12 @@ const partialActors=await enrichDashboardActors(8812,'bsd',[
  return {rowCount:args[1]===122?1:0,rows:[]};
 }});
 assert.equal(partialActors.updated,1);
-assert.equal(partialWrites.length,1);
-assert.equal(partialWrites[0].args[1],122);
-assert.equal(partialWrites[0].args[6],'Missing Secondary Scorer');
+const partialFactWrites=partialWrites.filter(write=>write.sql.includes('update app_match_event_fact'));
+const partialAuditWrites=partialWrites.filter(write=>write.sql.includes('update app_zizobet_dashboard_observation'));
+assert.equal(partialFactWrites.length,1);
+assert.equal(partialAuditWrites.length,1);
+assert.equal(partialFactWrites[0].args[1],122);
+assert.equal(partialFactWrites[0].args[6],'Missing Secondary Scorer');
 console.log('PASS Dashboard actor enrichment: complete team/kind ordinals only, source provenance, ambiguous order rejected, primary actors preserved');
 
 console.log('PASS Zizobet Dashboard kickoff snapshots, safe deltas, Timeline reconciliation, VAR audit and FT confirmation');
