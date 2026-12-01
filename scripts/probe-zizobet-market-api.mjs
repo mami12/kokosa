@@ -21,6 +21,13 @@ import {isExcludedOfferMarket,isRetiredPlayerOfferMarket} from '../server/market
 import {isFootballMarketName,marketFamily,marketCategories} from '../server/market-catalog.mjs';
 
 const report={generatedAt:new Date().toISOString(),provider:'ZIZOBET',sportId:1,readOnly:true,requests:[],errors:[]};
+const mapLimit=async(items,limit,fn)=>{
+ const out=new Array(items.length);let next=0;
+ await Promise.all(Array.from({length:Math.min(items.length,limit)},async()=>{
+  while(true){const i=next++;if(i>=items.length)return;out[i]=await fn(items[i],i);}
+ }));
+ return out;
+};
 async function take(label,url){
  try{
   const data=await get(url);
@@ -68,12 +75,26 @@ const add=(scope,q,defs={})=>{
  item.exclusionReason=item.excluded?'market-policy exclusion':'allowed by name policy';
 };
 const liveGames=Array.isArray(liveHeader?.Games)?liveHeader.Games:[];
-let liveFootball=0;
-for(const game of liveGames){
- if(Number(game?.Sport)!==1)continue;
- liveFootball++;
- for(const q of game?.hprs??[])add('LIVE',q,new Map());
-}
+const liveFootballGames=liveGames.filter(game=>Number(game?.Sport)===1);
+let liveFootball=liveFootballGames.length;
+for(const game of liveFootballGames)for(const q of game?.hprs??[])add('LIVE',q,new Map());
+// The header only carries the compact board subset. Pull the actual full-game
+// quote grid for each sampled football fixture, matching Kokosa's LIVE feed.
+const liveFullDetails=await mapLimit(liveFootballGames.slice(0,60),5,async game=>{
+ const id=Number(game?.ID??game?.GameID??game?.id);
+ if(!Number.isSafeInteger(id)||id<=0)return {id:null,status:'missing-id'};
+ const detail=await take('live-full-'+id,CACHE+'live/gamenew/'+id);
+ if(!detail)return {id,status:'failed'};
+ if(Number(detail?.Match?.GameID)!==id)return {id,status:'identity-mismatch'};
+ for(const market of detail.mk??[]){
+  const marketId=Number(market.ID??market.id);
+  const name=String(market.Name??market.name??market.nm??'').trim();
+  if(Number.isSafeInteger(marketId)&&marketId>0&&name)liveDefs.set(String(marketId),name);
+ }
+ let quotes=0;
+ for(const q of detail.gmk??[]){add('LIVE_FULL',q,new Map());quotes++;}
+ return {id,status:'ok',quoteRows:quotes,markets:[...new Set((detail.gmk??[]).map(q=>Number(q.mid??q.marketId??q.market_id)).filter(Number.isSafeInteger))].length};
+});
 const prematchSport=preHeader?.EN?.Sports?.['1'];
 const prematchGames=[];
 for(const region of Object.values(prematchSport?.Regions??{}))
@@ -94,6 +115,27 @@ for(let i=0;i<prematchGames.length;i+=prematchBatchSize){
    for(const [outcomeId,q] of Object.entries(rows??{}))add('PREMATCH',{...q,id:outcomeId,mid},preDefMap);
  }catch(error){prematchBatches.push({ids,status:'failed',error:String(error?.message??error)});}
 }
+// Also request full PREMATCH detail for a representative fixture sample.
+// getprematchgameall is intentionally the compact board feed; getprematchgamefull
+// is the full odds tree shown when a user opens the match.
+const prematchFullDetails=await mapLimit(prematchGames.slice(0,60),4,async fixture=>{
+ const fixtureId=Number(fixture.ID);
+ try{
+  const response=await take('prematch-full-'+fixtureId,META+'prematch/getprematchgamefull/319/'+fixtureId);
+  if(!response)return {fixtureId,status:'failed'};
+  const game=decode(response?.game);
+  if(Number(game?.id)!==fixtureId)throw Error('Zizobet PREMATCH full-game identity mismatch');
+  const disabled=new Set((Array.isArray(response.disableMarkets)?response.disableMarkets:[]).map(Number));
+  const marketIds=Object.keys(game?.ev??{});let quoteRows=0;
+  for(const [mid,outcomes] of Object.entries(game?.ev??{})){
+   if(disabled.has(Number(mid)))continue;
+   for(const [outcomeId,q] of Object.entries(outcomes??{})){
+    add('PREMATCH_FULL',{...q,id:outcomeId,mid},preDefMap);quoteRows++;
+   }
+  }
+  return {fixtureId,status:'ok',marketIds:marketIds.map(Number).filter(id=>!disabled.has(id)&&Number.isFinite(id)),quoteRows,disabledMarkets:disabled.size};
+ }catch(error){return {fixtureId,status:'failed',error:String(error?.message??error)};}
+});
 const prematchFullDetails=[];
 for(const fixture of prematchGames.slice(0,60)){
  const fixtureId=Number(fixture.ID);
@@ -127,7 +169,9 @@ report.summary={
  liveDictionary:report.liveMarketDictionary.length,
  prematchDictionary:report.prematchMarketDictionary.length,
  liveQuotedFootball:[...seen.values()].filter(x=>x.scope==='LIVE').length,
+ liveFullQuotedFootball:[...seen.values()].filter(x=>x.scope==='LIVE_FULL').length,
  prematchQuotedSample:[...seen.values()].filter(x=>x.scope==='PREMATCH').length,
+ prematchFullQuotedSample:[...seen.values()].filter(x=>x.scope==='PREMATCH_FULL').length,
  prematchFullMarkets:[...seen.values()].filter(x=>x.scope==='PREMATCH_FULL').length,\n fullPrematchQuotes:[...seen.values()].filter(x=>x.scope==='PREMATCH_FULL').reduce((sum,x)=>sum+x.appearances,0),\n policyAllowed:report.markets.filter(x=>!x.excluded).length,
  policyExcluded:report.markets.filter(x=>x.excluded).length,
  noName:report.errors.length>0
