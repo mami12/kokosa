@@ -178,6 +178,20 @@ try{
  },aggregateResult,{execute:run});
  assert.equal(aggregateRedCards,'WON',
   'Separately reconciled red-card counters support red-card totals');
+ const aggregateAllCards=await gradeStoredEventContract({
+  id:'00000000-0000-4000-8000-000000000077',match_id:aggregateDashboardMatch,
+  market_name:'Total Cards',outcome_name:'Over',
+  live_contract:{version:1,kind:'over',event:'card',cardColor:null,side:null,threshold:2.5}
+ },{...aggregateResult,statistics:{}},{execute:run});
+ assert.equal(aggregateAllCards,'WON',
+  'Aggregate card totals can settle from verified final cards_home/cards_away when color split is absent');
+ const aggregateYellowWithoutSplit=await gradeStoredEventContract({
+  id:'00000000-0000-4000-8000-000000000078',match_id:aggregateDashboardMatch,
+  market_name:'Yellow Cards Exact',outcome_name:'1',
+  live_contract:{version:1,kind:'exact',event:'card',cardColor:'yellow',side:null,target:1}
+ },{...aggregateResult,statistics:{}},{execute:run});
+ assert.equal(aggregateYellowWithoutSplit,null,
+  'A missing yellow/red split cannot settle color-specific card markets');
  const aggregateTimed=await gradeStoredEventContract({
   id:'00000000-0000-4000-8000-000000000076',match_id:aggregateDashboardMatch,
   market_name:'Corners 80-90',outcome_name:'Over',
