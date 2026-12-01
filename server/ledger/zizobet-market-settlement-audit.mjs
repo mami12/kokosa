@@ -251,21 +251,30 @@ export async function runZizobetMarketSettlementAudit({
  });
  offers.push(...liveResults.flat());
  if(preSelected.length){
-  try{
-   const ids=preSelected.map(nativeIdOf);
-   const response=await request(META+'prematch/getprematchgameall/en/319/?games=,'+ids.join(','));
-   const games=decode(response?.game);
-   if(!Array.isArray(games))throw Error('Zizobet PREMATCH full-game response is invalid');
-   const byId=new Map(games.map(game=>[Number(game.id),game]));
-   for(const row of preSelected){
-    const id=nativeIdOf(row),game=byId.get(id);
-    if(!game){errors.push({matchId:String(row.match_id),scope:'PREMATCH',error:'Zizobet PREMATCH market grid missing'});continue;}
-    const normalized=oddsOf(row,flattenPrematchQuotes(game),meta,false,true);
-    offers.push(...normalized.filter(quote=>isEnabled(quote,row))
-     .map(quote=>({scope:'PREMATCH',quote,matchId:String(row.match_id)})));
+  const results=await mapLimit(preSelected,4,async row=>{
+   const id=nativeIdOf(row);
+   try{
+    // The board endpoint only returns the compact main-market set. The
+    // full-detail endpoint is the same one used when Kokosa opens a match's
+    // complete PREMATCH odds tree, so it exposes the allowed market variants
+    // this audit is meant to validate.
+    const response=await request(META+'prematch/getprematchgamefull/319/'+id);
+    const game=decode(response?.game);
+    if(Number(game?.id)!==id)throw Error('Zizobet PREMATCH full-game identity mismatch');
+    const disabled=new Set((Array.isArray(response?.disableMarkets)?response.disableMarkets:[]).map(Number));
+    const quotes=flattenPrematchQuotes(game).filter(quote=>
+     !disabled.has(Number(quote.mid??quote.marketId??quote.market_id)));
+    const normalized=oddsOf(row,quotes,meta,false,true);
+    return {rows:normalized.filter(quote=>isAllowedLine(quote)&&isEnabled(quote,row))
+     .map(quote=>({scope:'PREMATCH',quote,matchId:String(row.match_id)}))};
+   }catch(error){
+    return {rows:[],error:{matchId:String(row.match_id),scope:'PREMATCH',
+     error:String(error?.message??error)}};
    }
-  }catch(error){
-   for(const row of preSelected)errors.push({matchId:String(row.match_id),scope:'PREMATCH',error:String(error?.message??error)});
+  });
+  for(const result of results){
+   offers.push(...result.rows);
+   if(result.error)errors.push(result.error);
   }
  }
  const marketAudit=summarizeAllowedZizobetOffers(offers);
