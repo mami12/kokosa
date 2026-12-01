@@ -13,7 +13,7 @@ import * as ledger from './store.mjs';
 import * as bets from './bets.mjs';
 import * as overrides from './overrides.mjs';
 import { settleMatch, settleAll, manualSettleLine } from './settler.mjs';
-import { recentResults, storeResult, pendingSettlementReview } from './results.mjs';
+import { recentResults, storeResult, storePenaltyShootoutResult, pendingSettlementReview } from './results.mjs';
 import { query } from '../db.mjs';
 import { getMatches as getMatchRows, getMatchById as getMatchRow, boostMatch } from '../matches.mjs';
 import { withOdds, serializeMatch } from '../collector.mjs';
@@ -25,6 +25,7 @@ import {isDecidedLiveMarket, isDecidedLiveOutcome, isDecidedLiveNumberedGoalWind
 import {isExcludedOfferMarket, isRetiredPlayerOfferMarket, isHandicapOfferMarket} from '../market-policy.mjs';
 import {isCurrentSettlementCheckQuote} from './settlement-check.mjs';
 import {dedupeFotMobTimelineAgainstPrimary} from './manual-review-queue.mjs';
+import {isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin} from './penalty-shootout.mjs';
 
 export const adminRouter = express.Router();
 
@@ -930,6 +931,40 @@ adminRouter.post(
 
     res.json({ ...(await settleMatch(matchId)), ok: true });
   }),
+);
+
+/** Save a separately verified shootout score and grade only its native market family. */
+adminRouter.post(
+ '/admin/matches/:id/penalty-shootout',
+ ...admin,
+ guard(async(req,res)=>{
+  const matchId=Number(req.params.id),body=req.body??{};
+  const homeScore=Number(body.homeScore??body.home_score??NaN);
+  const awayScore=Number(body.awayScore??body.away_score??NaN);
+  const homeTeam=String(body.homeTeam??'').trim(),awayTeam=String(body.awayTeam??'').trim();
+  const reason=String(body.reason??'Rezultati i penalltive u konfirmua nga administratori.');
+  const saved=await storePenaltyShootoutResult(matchId,homeScore,awayScore,{
+   homeTeam,awayTeam,actorId:req.user.id,reason
+  });
+  const pending=(await query(
+   "select l.* from app_ticket_line l join app_ticket t on t.id=l.ticket_id "+
+   "where l.match_id=$1 and l.status='PENDING' and t.status='PENDING' "+
+   "and not exists(select 1 from app_settlement_override o where o.line_id=l.id) "+
+   "order by l.id",
+   [matchId]
+  )).rows.filter(isPenaltyShootoutWinningMarginMarket);
+  const settled=[],unresolved=[];
+  for(const line of pending){
+   const status=gradePenaltyShootoutWinningMargin(line,saved);
+   if(!['WON','LOST'].includes(status)){unresolved.push(String(line.id));continue;}
+   const auditReason=`Rezultati i penalltive ${homeTeam} ${homeScore}-${awayScore} ${awayTeam}; ${line.market_name}.`;
+   const out=await manualSettleLine(line.id,status,{actorId:req.user.id,reason:auditReason});
+   settled.push({lineId:out.lineId,ticketId:out.ticketId,status:out.status});
+  }
+  res.json({ok:true,result:{homeTeam:saved.home_team,awayTeam:saved.away_team,
+   homeScore:saved.home_score,awayScore:saved.away_score,source:saved.source,
+   recordedAt:saved.recorded_at},settled,unresolved});
+ })
 );
 
 adminRouter.patch('/admin/matches/:id/visibility',...admin,guard(async(req,res)=>res.json(await overrides.setMatchHidden(req.params.id,req.body?.hidden))));
