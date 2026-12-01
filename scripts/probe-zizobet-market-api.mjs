@@ -94,6 +94,21 @@ for(let i=0;i<prematchGames.length;i+=prematchBatchSize){
    for(const [outcomeId,q] of Object.entries(rows??{}))add('PREMATCH',{...q,id:outcomeId,mid},preDefMap);
  }catch(error){prematchBatches.push({ids,status:'failed',error:String(error?.message??error)});}
 }
+const prematchFullDetails=[];
+for(const fixture of prematchGames.slice(0,60)){
+ const fixtureId=Number(fixture.ID);
+ try{
+  const response=await get(META+'prematch/getprematchgamefull/319/'+fixtureId);
+  const game=decode(response?.game);
+  const marketIds=Object.keys(game?.ev??{});
+  let rows=0;
+  for(const [mid,outcomes] of Object.entries(game?.ev??{}))
+   for(const [outcomeId,q] of Object.entries(outcomes??{})){
+    add('PREMATCH_FULL',{...q,id:outcomeId,mid},preDefMap);rows++;
+   }
+  prematchFullDetails.push({fixtureId,status:'ok',marketIds:marketIds.map(Number).filter(Number.isFinite),quoteRows:rows});
+ }catch(error){prematchFullDetails.push({fixtureId,status:'failed',error:String(error?.message??error)});}
+}
 for(const [id,def] of preDefs){
  const marketId=Number(id);if(!Number.isSafeInteger(marketId)||marketId<=0)continue;
  const name=String(def?.Name??def?.name??def?.nm??'').trim();if(!name)continue;
@@ -103,7 +118,7 @@ for(const [id,def] of preDefs){
   seen.set(key,{scope:'PREMATCH_DICTIONARY',id:marketId,name,appearances:0,examples:[],family:marketFamily({name})?.name??null,categories:marketCategories(name),excluded:isExcludedOfferMarket(fake)||isRetiredPlayerOfferMarket(fake)||!isFootballMarketName(name),exclusionReason:'classification only; full prematch dictionary entry'});
  }
 }
-report.headerCounts={liveGames:liveGames.length,liveFootballGames:liveFootball,prematchFootballGames:prematchGames.length,prematchQueried:prematchGames.length,prematchBatches};
+report.headerCounts={liveGames:liveGames.length,liveFootballGames:liveFootball,prematchFootballGames:prematchGames.length,prematchQueried:prematchGames.length,prematchBatches,prematchFullDetails};
 report.rawSamples={livePositionNames:livePosMap.size};
 report.liveMarketDictionary=(liveMeta?.MarketNames??[]).map(m=>({id:Number(m.it),name:m.nm})).filter(m=>m.id>0);
 report.prematchMarketDictionary=preDefs.map(([id,def])=>({id:Number(id),name:def?.Name??def?.name??def?.nm??'',positions:(def?.pos??[]).slice(0,40)})).filter(m=>m.id>0);
@@ -113,7 +128,7 @@ report.summary={
  prematchDictionary:report.prematchMarketDictionary.length,
  liveQuotedFootball:[...seen.values()].filter(x=>x.scope==='LIVE').length,
  prematchQuotedSample:[...seen.values()].filter(x=>x.scope==='PREMATCH').length,
- policyAllowed:report.markets.filter(x=>!x.excluded).length,
+ prematchFullMarkets:[...seen.values()].filter(x=>x.scope==='PREMATCH_FULL').length,\n fullPrematchQuotes:[...seen.values()].filter(x=>x.scope==='PREMATCH_FULL').reduce((sum,x)=>sum+x.appearances,0),\n policyAllowed:report.markets.filter(x=>!x.excluded).length,
  policyExcluded:report.markets.filter(x=>x.excluded).length,
  noName:report.errors.length>0
 };
