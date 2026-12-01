@@ -35,7 +35,7 @@ function fakeDatabase(){
    }
    if(sql.startsWith('insert into app_zizobet_dashboard_observation')&&sql.includes("values($1,$2,'event'")){
     const [matchId,key,kind,team,color,observedAt,clockMinute,clockSecond,beforeCount,afterCount,
-     ordinal,phase,displayMinute,eventMinute,eventSeconds,eventId,player,payload]=args;
+     ordinal,phase,displayMinute,eventMinute,eventSeconds,eventId,player,canonicalEventId,primarySource,payload]=args;
     if(observations.some(row=>row.observation_key===key))return {rowCount:0,rows:[]};
     const row={id:observations.length+1,match_id:Number(matchId),observation_key:key,
      observation_type:'event',kind,team,card_color:color,observed_at:observedAt,
@@ -43,13 +43,14 @@ function fakeDatabase(){
      after_count:afterCount,counter_ordinal:ordinal,phase,display_minute:displayMinute,
      minute_source:'zizobet_timeline',event_minute:eventMinute,event_seconds:eventSeconds,
      provider_event_id:eventId,player_name:player,status:'timeline-confirmed',
-     confirmation_source:'ZIZOBET_TIMELINE',payload:JSON.parse(payload)};
+     confirmation_source:'ZIZOBET_TIMELINE',canonical_event_id:canonicalEventId,
+     primary_source:primarySource,final_confirmation:null,final_confirmed_at:null,payload:JSON.parse(payload)};
     observations.push(row);
     return {rowCount:1,rows:[{id:row.id}]};
    }
    if(sql.startsWith('insert into app_zizobet_dashboard_observation')){
     const [matchId,key,observationType,kind,team,color,observedAt,clockMinute,clockSecond,
-     beforeCount,afterCount,ordinal,phase,displayMinute,status,payload]=args;
+     beforeCount,afterCount,ordinal,phase,displayMinute,status,canonicalEventId,primarySource,payload]=args;
     if(observations.some(row=>row.observation_key===key))return {rowCount:0,rows:[]};
     const row={id:observations.length+1,match_id:Number(matchId),observation_key:key,
      observation_type:observationType,kind,team,card_color:color,observed_at:observedAt,
@@ -58,7 +59,8 @@ function fakeDatabase(){
      display_minute:displayMinute,minute_source:'zizobet_dashboard',
      event_minute:null,event_seconds:null,provider_event_id:null,player_name:null,
      retracted_at:null,retraction_reason:null,status,confirmation_source:null,
-     payload:JSON.parse(payload)};
+     canonical_event_id:canonicalEventId,primary_source:primarySource,
+     final_confirmation:null,final_confirmed_at:null,payload:JSON.parse(payload)};
     observations.push(row);
     return {rowCount:1,rows:[{id:row.id}]};
    }
@@ -89,12 +91,13 @@ function fakeDatabase(){
     return {rowCount:1,rows:[{n:rows.length}]};
    }
    if(sql.startsWith('insert into app_match_event_fact')){
-    const [matchId,eventId,kind,team,minute,seconds,player,color,phase,observationId,ordinal,minuteSource,clockMinute,clockSecond]=args;
+    const [matchId,eventId,kind,team,minute,seconds,player,color,phase,observationId,ordinal,minuteSource,clockMinute,clockSecond,canonicalEventId]=args;
     let row=facts.find(item=>item.match_id===Number(matchId)&&item.event_id===eventId&&item.kind===kind);
     if(!row){row={match_id:Number(matchId),event_id:eventId,kind};facts.push(row);}
     Object.assign(row,{team,minute,seconds,player_name:player,card_color:color,phase,
      dashboard_observation_id:Number(observationId),counter_ordinal:Number(ordinal),minute_source:minuteSource,
-     source_clock_minute:clockMinute,source_clock_second:clockSecond,provider:'zizobet-dashboard',active:true});
+     source_clock_minute:clockMinute,source_clock_second:clockSecond,provider:'zizobet-dashboard',
+     canonical_event_id:canonicalEventId,active:true});
     return {rowCount:1,rows:[]};
    }
    if(sql.startsWith('update app_match_event_fact set active=false')){
@@ -104,10 +107,12 @@ function fakeDatabase(){
     return {rowCount:row?1:0,rows:[]};
    }
    if(sql.startsWith('update app_match_event_fact set minute=$2')){
-    const [observationId,minute,seconds,phase,player,observedAt]=args;
+    const [observationId,minute,seconds,phase,player,observedAt,canonicalEventId]=args;
     const row=facts.find(item=>item.dashboard_observation_id===Number(observationId));
     if(row)Object.assign(row,{minute,seconds:seconds??row.seconds,phase:phase??row.phase,
-     player_name:player??row.player_name,minute_source:'zizobet_timeline',active:true,observed_at:observedAt});
+     player_name:player??row.player_name,minute_source:'zizobet_timeline',
+     canonical_event_id:canonicalEventId??row.canonical_event_id,
+     active:true,observed_at:observedAt});
     return {rowCount:row?1:0,rows:[]};
    }
    if(sql.startsWith('insert into app_match_event_coverage')){
@@ -173,6 +178,7 @@ function fakeDatabase(){
      const row=observations.find(item=>item.id===Number(id));
      if(row){
       row.status='reversed';row.confirmation_source='ZIZOBET_TIMELINE_RECONCILIATION';
+      row.final_confirmation=null;row.final_confirmed_at=null;
       row.retracted_at=row.retracted_at??updatedAt;
       row.retraction_reason=sql.includes('superseded_by_current_timeline_event')
        ?'superseded_by_current_timeline_event':'timeline_confirms_dashboard_reversal';
@@ -192,7 +198,7 @@ function fakeDatabase(){
        Date.parse(b.observed_at)-Date.parse(a.observed_at))[0];
      if(row){
       row.status='timeline-confirmed';
-      row.confirmation_source='ZIZOBET_TIMELINE';row.event_minute=minute;
+      row.confirmation_source='ZIZOBET_TIMELINE';row.primary_source='zizobet-timeline';row.event_minute=minute;
       row.event_seconds=seconds;row.display_minute=minute;row.minute_source='zizobet_timeline';
       row.phase=phase??row.phase;row.provider_event_id=eventId;row.player_name=player;row.updated_at=updatedAt;
      }
@@ -206,6 +212,7 @@ function fakeDatabase(){
      for(const row of changed){
       const prior=row.status;row.status=prior==='provisional'?'reversed':'conflict';
       row.confirmation_source='ZIZOBET_DASHBOARD_CORRECTION';
+      row.final_confirmation=null;row.final_confirmed_at=null;
       row.retracted_at=prior==='provisional'?updatedAt:row.retracted_at;
       row.retraction_reason=prior==='provisional'?'dashboard_reversal':'dashboard_reversal_after_confirmation';
       row.correction=[...(row.correction??[]),JSON.parse(correction)];
@@ -221,7 +228,9 @@ function fakeDatabase(){
     }
     if(sql.includes("set status='confirmed-by-final-result'")){
      const row=observations.find(item=>item.id===args[0]&&['provisional','manual-review'].includes(item.status));
-     if(row){row.status='confirmed-by-final-result';row.confirmation_source='RESULT_FT+ZIZOBET_FINAL_STATS';}
+     if(row){row.status='confirmed-by-final-result';row.confirmation_source='RESULT_FT+ZIZOBET_FINAL_STATS';
+     row.final_confirmation='RESULT_FT+ZIZOBET_FINAL_STATS';
+     row.final_confirmed_at='2026-12-01T09:00:00.000Z';}
      return {rowCount:row?1:0,rows:[]};
     }
     if(sql.includes("stable_snapshot_count=stable_snapshot_count+1")){
@@ -240,7 +249,8 @@ function fakeDatabase(){
     }
     if(sql.includes("RESULT_FT_DASHBOARD_MISMATCH")){
      const row=observations.find(item=>item.id===args[0]&&['provisional','manual-review'].includes(item.status));
-     if(row){row.status='conflict';row.confirmation_source='RESULT_FT_DASHBOARD_MISMATCH';}
+     if(row){row.status='conflict';row.confirmation_source='RESULT_FT_DASHBOARD_MISMATCH';
+      row.final_confirmation=null;row.final_confirmed_at=null;}
      return {rowCount:row?1:0,rows:[]};
     }
     throw Error('Unexpected Dashboard UPDATE: '+sql);
@@ -318,6 +328,8 @@ assert.equal(second.stored,3);
 assert.equal(db.snapshots.filter(x=>x.match_id===8801).length,2);
 const goal=db.observations.find(row=>row.match_id===8801&&row.kind==='goal');
 assert.equal(goal.status,'provisional');
+assert.equal(goal.canonical_event_id,'zizobet:8801:goal:home:none:1');
+assert.equal(goal.primary_source,'zizobet-dashboard');
 assert.equal(goal.display_minute,12);
 assert.equal(goal.event_minute,null,'Dashboard observation clock must not be mislabeled as official event minute');
 
@@ -338,6 +350,8 @@ const timeline=await confirmZizobetDashboardObservationsFromTimeline(8801,[{
 }],{database:db,now:()=>new Date(at(750))});
 assert.equal(timeline.confirmed,1);
 assert.equal(goal.status,'timeline-confirmed');
+assert.equal(goal.canonical_event_id,'zizobet:8801:goal:home:none:1');
+assert.equal(goal.primary_source,'zizobet-timeline');
 assert.equal(goal.event_minute,12);
 assert.equal(goal.event_seconds,18);
 assert.equal(goal.display_minute,12);
@@ -538,8 +552,11 @@ assert.equal(db.observations.find(row=>row.match_id===8807&&row.kind==='goal').p
 // 13. Admin reads include the new audit provenance, including corrections and retractions.
 const audit=await listZizobetDashboardObservations(8802,{database:db});
 assert.equal(audit.length,1);
-assert.equal(audit[0].retraction_reason,'dashboard_reversal');
-assert.equal(audit[0].observation_type,'event');
+assert.equal(audit[0].retractionReason,'dashboard_reversal');
+assert.equal(audit[0].observationType,'event');
+assert.ok(audit[0].canonicalEventId,'Admin/public audit returns canonical event id');
+assert.equal(audit[0].primarySource,'zizobet-dashboard');
+assert.equal(audit[0].finalConfirmation,null);
 
 // Secondary actors attach by verified per-team event ordinal only; they never
 // replace Dashboard minutes or manufacture incidents.
