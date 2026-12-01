@@ -68,7 +68,7 @@ function fakeDatabase(){
      .map(row=>({...row}));
     return {rowCount:rows.length,rows};
    }
-   if(sql.replace(/\\s+/g,' ').trim().startsWith('select count(*) filter')){
+   if(sql.replace(/\s+/g,' ').trim().startsWith('select count(*) filter')){
     const [matchId,kind]=args;
     const rows=facts.filter(row=>row.match_id===Number(matchId)&&row.kind===kind&&row.active);
     return {rowCount:1,rows:[{
