@@ -123,7 +123,7 @@ export function unverifiedCompositeLine(line={},result={}){
 export function gradeHeldNativeCombo(line,result){
  const saved=line?.accepted_contract,reason=String(saved?.settlementHold??'');
  if(!['NATIVE_PARAMETERS_UNMAPPED','NATIVE_FINAL_RULE_UNMAPPED','NATIVE_HTFT_UNMAPPED','NATIVE_HALF_COMBO_UNMAPPED',
-      'NATIVE_PERIOD_GOAL_UNMAPPED','NATIVE_CONTRACT_REVIEW',
+      'NATIVE_PERIOD_GOAL_UNMAPPED','NATIVE_STATISTIC_UNMAPPED','NATIVE_CONTRACT_REVIEW',
       'NATIVE_LIVE_HANDICAP_UNMAPPED','NATIVE_HANDICAP_UNMAPPED'].includes(reason))return null;
  if(String(saved?.sourceProviderId??'').toUpperCase()!=='ZIZOBET')return null;
  const equal=(a,b)=>String(a??'')===String(b??'');
