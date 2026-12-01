@@ -179,7 +179,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
    reason,conflicts:row.statistics_review?.conflicts??null});
  }
  const matchIds=[...new Set(items.map(item=>Number(item.matchId)).filter(id=>Number.isSafeInteger(id)&&id>0))];
- const eventsByMatch=new Map(),coverageByMatch=new Map();
+ const eventsByMatch=new Map(),coverageByMatch=new Map(),dashboardByMatch=new Map(),penaltyByMatch=new Map();
  if(matchIds.length){
   const eventRows=(await runQuery(`with confirmed as (
     select c.match_id,c.provider as coverage_provider,c.kind as coverage_kind,c.through_minute,c.complete,
@@ -285,11 +285,69 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
   }
   for(const [id,events] of eventsByMatch)
    eventsByMatch.set(id,dedupeFotMobTimelineAgainstPrimary(events));
+
+  // Match-level Dashboard evidence is shared by every ticket on the fixture.
+  // The all-ticket endpoint already returns these rows; this queue must do the
+  // same or individual ticket evidence misleadingly displays "0 observations".
+  const dashboardRows=(await runQuery(`select o.match_id,o.id,o.observation_type,o.kind,o.team,o.card_color,o.observed_at,
+      o.observed_clock_minute,o.observed_clock_second,o.before_count,o.after_count,o.counter_ordinal,
+      o.phase,o.display_minute,o.minute_source,o.event_minute,o.event_seconds,o.retracted_at,o.retraction_reason,
+      o.provider_event_id,o.player_name,o.status,o.confirmation_source,o.primary_source,o.canonical_event_id,
+      o.final_confirmation,o.final_confirmed_at,
+      f.supplemental_player_name,f.supplemental_actor_provider,f.supplemental_verified,
+      f.supplemental_own_goal,f.supplemental_penalty,f.supplemental_method_provider,
+      f.supplemental_method_verified,f.supplemental_method_conflict
+    from app_zizobet_dashboard_observation o
+    left join app_match_event_fact f on f.match_id=o.match_id
+      and f.provider='zizobet-dashboard' and f.dashboard_observation_id=o.id
+      and f.kind=o.kind and f.active=true
+    where o.match_id=any($1::bigint[])
+    order by o.match_id,o.observed_at,o.id`,[matchIds])).rows;
+  for(const row of dashboardRows){
+   const id=String(row.match_id);
+   if(!dashboardByMatch.has(id))dashboardByMatch.set(id,[]);
+   dashboardByMatch.get(id).push({
+    id:Number(row.id),observationType:String(row.observation_type??'event'),
+    kind:String(row.kind),team:String(row.team),cardColor:row.card_color??null,
+    observedAt:row.observed_at,
+    observedClockMinute:row.observed_clock_minute==null?null:Number(row.observed_clock_minute),
+    observedClockSecond:row.observed_clock_second==null?null:Number(row.observed_clock_second),
+    beforeCount:row.before_count==null?null:Number(row.before_count),
+    afterCount:row.after_count==null?null:Number(row.after_count),
+    counterOrdinal:Number(row.counter_ordinal),phase:row.phase??null,
+    displayMinute:row.display_minute==null?null:Number(row.display_minute),
+    minuteSource:row.minute_source??'zizobet_dashboard',
+    retractedAt:row.retracted_at??null,retractionReason:row.retraction_reason??null,
+    eventMinute:row.event_minute==null?null:Number(row.event_minute),
+    eventSeconds:row.event_seconds==null?null:Number(row.event_seconds),
+    providerEventId:row.provider_event_id??null,playerName:row.player_name??null,
+    supplementalPlayerName:row.supplemental_player_name??null,
+    supplementalActorProvider:row.supplemental_actor_provider??null,
+    supplementalVerified:row.supplemental_verified===true,
+    supplementalOwnGoal:typeof row.supplemental_own_goal==='boolean'?row.supplemental_own_goal:null,
+    supplementalPenalty:typeof row.supplemental_penalty==='boolean'?row.supplemental_penalty:null,
+    supplementalMethodProvider:row.supplemental_method_provider??null,
+    supplementalMethodVerified:row.supplemental_method_verified===true,
+    supplementalMethodConflict:row.supplemental_method_conflict===true,
+    status:String(row.status),confirmationSource:row.confirmation_source??null,
+    primarySource:row.primary_source??null,canonicalEventId:row.canonical_event_id??null,
+    finalConfirmation:row.final_confirmation??null,finalConfirmedAt:row.final_confirmed_at??null
+   });
+  }
+  const penaltyRows=(await runQuery(`select match_id,home_team,away_team,home_score,away_score,source,recorded_at
+    from app_match_penalty_result where match_id=any($1::bigint[])`,[matchIds])).rows;
+  for(const row of penaltyRows)penaltyByMatch.set(String(row.match_id),{
+   homeTeam:row.home_team,awayTeam:row.away_team,
+   homeScore:Number(row.home_score),awayScore:Number(row.away_score),
+   source:String(row.source),recordedAt:row.recorded_at
+  });
  }
  for(const item of items){
   const id=String(item.matchId);
   item.eventTimeline=eventsByMatch.get(id)??[];
   item.eventCoverage=[...(coverageByMatch.get(id)?.values()??[])];
+  item.dashboardObservations=dashboardByMatch.get(id)??[];
+  item.penaltyShootoutResult=penaltyByMatch.get(id)??null;
   item.eventTimelineSource=!item.eventTimeline.length?'UNAVAILABLE':
    item.eventTimeline.some(event=>event.provider==='fotmob'||
     event.alsoReportedBy?.includes('fotmob'))||
