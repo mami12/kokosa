@@ -120,6 +120,110 @@ function dashboardFrame(payload){
  };
 }
 
+async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinute,finished,counters,phase}={}){
+ const kinds=['goal','corner','card','foul'];
+ for(const kind of kinds){
+  const pair=kind==='goal'?counters?.score:kind==='corner'?counters?.corner:
+   kind==='foul'?counters?.foul:
+    counters?.yellow&&counters?.red?{
+     home:counters.yellow.home+counters.red.home,
+     away:counters.yellow.away+counters.red.away
+    }:null;
+  if(!pair||!validPair(pair))continue;
+  const rows=(await client.query(\`select id,kind,team,card_color,observed_at,
+    observed_clock_minute,observed_clock_second,counter_ordinal,display_minute,
+    minute_source,event_minute,event_seconds,player_name,phase,status
+   from app_zizobet_dashboard_observation
+   where match_id=$1 and observation_type='event' and kind=$2
+    and status in ('confirmed-by-stable-dashboard','confirmed-by-final-result','timeline-confirmed')
+   order by observed_at,id\`,[matchId,kind])).rows;
+  for(const row of rows){
+   const minute=row.event_minute==null?row.display_minute:Number(row.event_minute);
+   if(!Number.isSafeInteger(Number(minute))||Number(minute)<0||Number(minute)>130)continue;
+   const seconds=row.event_seconds==null
+    ?(row.observed_clock_second==null?null:Number(minute)*60+Number(row.observed_clock_second))
+    :Number(row.event_seconds);
+   const normalizedPhase=String(row.phase??phase??'').toLowerCase();
+   const factPhase=normalizedPhase==='first'?'H1':
+    normalizedPhase==='second'?'H2':
+    normalizedPhase==='extra_time'?'ET':row.phase??null;
+   await client.query(\`insert into app_match_event_fact
+    (match_id,provider,provider_event_id,kind,team,minute,seconds,sequence,
+     player_name,card_color,own_goal,phase,active,dashboard_observation_id,
+     counter_ordinal,minute_source,source_clock_minute,source_clock_second)
+    values($1,'zizobet-dashboard',$2,$3,$4,$5,$6,null,$7,$8,null,$9,true,$10,$11,$12,$13,$14)
+    on conflict(match_id,provider,provider_event_id,kind) do update
+     set team=excluded.team,minute=excluded.minute,seconds=excluded.seconds,
+      player_name=coalesce(excluded.player_name,app_match_event_fact.player_name),
+      card_color=excluded.card_color,phase=excluded.phase,active=true,
+      counter_ordinal=excluded.counter_ordinal,minute_source=excluded.minute_source,
+      source_clock_minute=excluded.source_clock_minute,
+      source_clock_second=excluded.source_clock_second,observed_at=now()\`,
+    [matchId,'dashboard:'+row.id,kind,row.team,Number(minute),seconds,
+     row.player_name??null,row.card_color??null,factPhase,Number(row.id),
+     Number(row.counter_ordinal),row.minute_source??'zizobet_dashboard',
+     row.observed_clock_minute==null?null:Number(row.observed_clock_minute),
+     row.observed_clock_second==null?null:Number(row.observed_clock_second)]);
+  }
+  const counts=(await client.query(\`select
+    count(*) filter(where team='home')::int as home,
+    count(*) filter(where team='away')::int as away,
+    count(*) filter(where card_color='yellow' and team='home')::int as yellow_home,
+    count(*) filter(where card_color='yellow' and team='away')::int as yellow_away,
+    count(*) filter(where card_color='red' and team='home')::int as red_home,
+    count(*) filter(where card_color='red' and team='away')::int as red_away
+   from app_match_event_fact where match_id=$1 and provider='zizobet-dashboard'
+    and kind=$2 and active=true\`,[matchId,kind])).rows[0]??{};
+  const eventCounts={home:Number(counts.home??0),away:Number(counts.away??0)};
+  const aggregateRows=(await client.query(\`select count(*)::int as n
+   from app_zizobet_dashboard_observation
+   where match_id=$1 and observation_type='aggregate_dashboard_correction'
+    and kind=$2\`,[matchId,kind])).rows[0];
+  const unresolvedRows=(await client.query(\`select count(*)::int as n
+   from app_zizobet_dashboard_observation
+   where match_id=$1 and observation_type='event' and kind=$2
+    and status in ('provisional','reversed','conflict','manual-review')\`,[matchId,kind])).rows[0];
+  const expectedHome=Number(pair.home),expectedAway=Number(pair.away);
+  const countsMatch=eventCounts.home===expectedHome&&eventCounts.away===expectedAway;
+  const complete=finished===true&&countsMatch&&Number(aggregateRows?.n??0)===0&&
+   Number(unresolvedRows?.n??0)===0;
+  const colorVerified=kind!=='card'||!!(counters?.yellow&&counters?.red&&
+   Number(counts.yellow_home??0)===Number(counters.yellow.home)&&
+   Number(counts.yellow_away??0)===Number(counters.yellow.away)&&
+   Number(counts.red_home??0)===Number(counters.red.home)&&
+   Number(counts.red_away??0)===Number(counters.red.away));
+  const through=clockMinute==null?(finished===true?130:null):Number(clockMinute);
+  if(through==null)continue;
+  const signature=hash(JSON.stringify({kind,eventCounts,through,complete,colorVerified,
+   ids:rows.map(row=>[row.id,row.event_minute,row.event_seconds,row.status])}));
+  await client.query(\`insert into app_match_event_coverage
+   (match_id,provider,kind,through_minute,count_home,count_away,complete,
+    observed_at,confirmed_at,card_colors_verified,sample_signature,sample_first_seen_at)
+   values($1,'zizobet-dashboard',$2,$3,$4,$5,$6,$7,$8,$9,$10,$7)
+   on conflict(match_id,provider,kind) do update
+    set through_minute=greatest(app_match_event_coverage.through_minute,excluded.through_minute),
+     count_home=excluded.count_home,count_away=excluded.count_away,
+     complete=excluded.complete,observed_at=excluded.observed_at,
+     confirmed_at=case when excluded.complete or $11::boolean then excluded.observed_at else null end,
+     card_colors_verified=excluded.card_colors_verified,
+     sample_signature=excluded.sample_signature,
+     sample_first_seen_at=case when app_match_event_coverage.sample_signature=excluded.sample_signature
+      then coalesce(app_match_event_coverage.sample_first_seen_at,excluded.sample_first_seen_at)
+      else excluded.sample_first_seen_at end\`,
+   [matchId,kind,through,eventCounts.home,eventCounts.away,complete,observedAt,
+    countsMatch?observedAt:null,colorVerified,signature,countsMatch]);
+  await client.query(\`insert into app_match_event_source_state
+   (match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds,observed_at)
+   values($1,'zizobet-dashboard',true,$2,$3,array[$4]::text[],$5)
+   on conflict(match_id,provider) do update set
+    timeline_available=true,timeline_complete=excluded.timeline_complete,
+    timeline_truncated=excluded.timeline_truncated,
+    reconciled_kinds=(select array_agg(distinct x) from unnest(
+     app_match_event_source_state.reconciled_kinds||excluded.reconciled_kinds) x),
+    observed_at=excluded.observed_at\`,
+   [matchId,complete,!countsMatch||Number(aggregateRows?.n??0)>0,kind,observedAt]);
+ }
+}
 /** Store Dashboard deltas as an audit trail, never as fabricated provider incidents. */
 export async function archiveZizobetDashboardObservation(payload,{database=pool}={}){
  const matchId=Number(payload?.matchId);
@@ -216,6 +320,18 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    if(!(result.rowCount??0))await addAggregate(kind,team,color,before,after,
     'counter_decreased_without_matching_dashboard_event');
   };
+  const confirmStable=async(kind,team,color,currentCount)=>{
+   if(!Number.isSafeInteger(currentCount))return;
+   await client.query(`update app_zizobet_dashboard_observation
+    set stable_snapshot_count=stable_snapshot_count+1,
+     status='confirmed-by-stable-dashboard',
+     confirmation_source='ZIZOBET_DASHBOARD_STABLE_SNAPSHOT',
+     updated_at=$5
+    where match_id=$1 and observation_type='event' and kind=$2 and team=$3
+     and coalesce(card_color,'')=coalesce($4,'')
+     and counter_ordinal<=$6 and observed_at<$5 and status='provisional'`,
+    [matchId,kind,team,color,observed,currentCount]);
+  };
   const applyDelta=async(kind,team,color,before,after)=>{
    if(!Number.isSafeInteger(before)||!Number.isSafeInteger(after)||before===after)return;
    const delta=after-before;
@@ -250,10 +366,15 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
        "where match_id=$1 and kind='goal' and team=$2 and observation_type='event' "+
        "and status='provisional' returning id",[matchId,team,detail,observed]);
       stored+=conflict.rowCount??0;
+      if(conflict.rows?.length)for(const row of conflict.rows)
+       await client.query('update app_match_event_fact set active=false,observed_at=$2 where dashboard_observation_id=$1',
+        [row.id,observed]);
      }
     }else{
      await applyDelta('goal','home',null,oldScore.home,score.home);
      await applyDelta('goal','away',null,oldScore.away,score.away);
+     await confirmStable('goal','home',null,score.home);
+     await confirmStable('goal','away',null,score.away);
     }
    }
    for(const [kind,color,beforePair,afterPair] of [
@@ -274,6 +395,11 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
      await addAggregate(kind,team,color,0,value[team],'first_dashboard_snapshot_has_no_zero_baseline');
    }
   }
+
+  await syncConfirmedDashboardFacts(client,matchId,{
+   observedAt:observed,clockMinute,finished:payload.finished===true,
+   counters:{score,corners,yellow,red,foul:fouls},phase
+  });
 
   // Financial verification frames remain restricted to matches with pending
   // tickets. The chronology snapshots above are archived for every live match.
