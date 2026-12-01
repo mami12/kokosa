@@ -364,7 +364,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
        "set status='conflict',confirmation_source='ZIZOBET_DASHBOARD_CORRECTION',"+
        "correction=coalesce(correction,'[]'::jsonb)||jsonb_build_array($3::jsonb),updated_at=$4 "+
        "where match_id=$1 and kind='goal' and team=$2 and observation_type='event' "+
-       "and status='provisional' returning id",[matchId,team,detail,observed]);
+       "and status in ('provisional','confirmed-by-stable-dashboard') returning id",[matchId,team,detail,observed]);
       stored+=conflict.rowCount??0;
       if(conflict.rows?.length)for(const row of conflict.rows)
        await client.query('update app_match_event_fact set active=false,observed_at=$2 where dashboard_observation_id=$1',
