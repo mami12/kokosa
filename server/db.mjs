@@ -286,6 +286,7 @@ export async function saveOdds(rows) {
       prev.render_type !== (row.renderType ?? null) ||
       prev.board_column !== (row.column ?? null) ||
       JSON.stringify(prev.native_parameters ?? null) !== JSON.stringify(row.nativeParameters ?? row.native_parameters ?? null) ||
+      JSON.stringify(prev.native_market_outcomes ?? null) !== JSON.stringify(row.nativeMarketOutcomes ?? row.native_market_outcomes ?? null) ||
       JSON.stringify(prev.native_quote ?? null) !== JSON.stringify(row.nativeQuote ?? row.native_quote ?? null);
     if (!priceChanged && !suspChanged && !metadataChanged) continue;
     changed.push(metadataChanged ? { ...row, metadataChanged:true } : row);
