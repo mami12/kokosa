@@ -215,16 +215,22 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
    kind==='card'&&validPair(finalStats?.yellow)&&validPair(finalStats?.red)
     ?{home:Number(finalStats.yellow.home)+Number(finalStats.red.home),
       away:Number(finalStats.yellow.away)+Number(finalStats.red.away)}:
+   kind==='card'&&asInt(finalResult?.cards_home)!=null&&asInt(finalResult?.cards_away)!=null
+    ?{home:Number(finalResult.cards_home),away:Number(finalResult.cards_away)}:
    kind==='foul'&&validPair(finalStats?.fouls)
     ?{home:Number(finalStats.fouls.home),away:Number(finalStats.fouls.away)}:null;
   const finalCountsMatch=finished===true&&String(finalResult?.source??'').toUpperCase()==='ZIZOBET'&&
    !!finalPair&&finalPair.home===expectedHome&&finalPair.away===expectedAway;
+  // Aggregate card totals can be reconciled even when Zizobet omits the
+  // yellow/red split. Color-specific settlement still requires that split.
   const dashboardColorCountsMatch=kind!=='card'||!!(validPair(counters?.yellow)&&validPair(counters?.red)&&
-   validPair(finalStats?.yellow)&&validPair(finalStats?.red)&&
-   Number(counters.yellow.home)===Number(finalStats.yellow.home)&&
-   Number(counters.yellow.away)===Number(finalStats.yellow.away)&&
-   Number(counters.red.home)===Number(finalStats.red.home)&&
-   Number(counters.red.away)===Number(finalStats.red.away));
+   Number(counters.yellow.home)+Number(counters.red.home)===finalPair?.home&&
+   Number(counters.yellow.away)+Number(counters.red.away)===finalPair?.away&&
+   (!validPair(finalStats?.yellow)||!validPair(finalStats?.red)||
+    (Number(counters.yellow.home)===Number(finalStats.yellow.home)&&
+     Number(counters.yellow.away)===Number(finalStats.yellow.away)&&
+     Number(counters.red.home)===Number(finalStats.red.home)&&
+     Number(counters.red.away)===Number(finalStats.red.away))));
   const noAggregate=Number(aggregateRows?.n??0)===0;
   const noUnresolved=Number(unresolvedRows?.n??0)===0;
   const confirmationSafe=countsMatch&&noAggregate&&noUnresolved;
@@ -811,8 +817,11 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
    if(row.kind==='goal')finalCount=asInt(side==='home'?row.home_score:row.away_score);
    if(row.kind==='corner')finalCount=asInt(side==='home'?row.corners_home:row.corners_away);
    if(row.kind==='card'){
-    const field=row.card_color==='yellow'?'yellow':'red';
-    finalCount=asInt(stats?.[field]?.[side]);
+    if(row.card_color==='yellow')finalCount=asInt(stats?.yellow?.[side]);
+    else if(row.card_color==='red')finalCount=asInt(stats?.red?.[side]);
+    else finalCount=asInt(side==='home'?row.cards_home:row.cards_away) ??
+     (asInt(stats?.yellow?.[side])!=null&&asInt(stats?.red?.[side])!=null
+      ?asInt(stats.yellow[side])+asInt(stats.red[side]):null);
    }
    if(row.kind==='foul')finalCount=asInt(stats?.fouls?.[side]);
    if(finalCount==null)continue;
