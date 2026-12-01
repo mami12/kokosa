@@ -332,9 +332,9 @@ export function oddsOf(row,quotes,meta,live,open=true,diagnostics){
   // Keep the complete raw quote so the provider's original fields survive
   // storage, ticket freezing, and later contract-rule work.
   const nativeQuote=Object.fromEntries(Object.entries(q).filter(([,v])=>v!==undefined));
-  const correctScoreDefinition=/^(?:(?:1st|first|2nd|second) half\\s*[-:.]\\s*)?correct score$/i.test(name);
+  const correctScoreDefinition=/^(?:(?:1st|first|2nd|second) half\s*[-:.]\s*)?correct score$/i.test(name);
   const nativeMarketOutcomes=correctScoreDefinition&&Array.isArray(def.pos)
-   ?[...new Set(def.pos.map(p=>text(p?.nm??p?.name).match(/^(\\d{1,2})\\s*[:\\-]\\s*(\\d{1,2})$/))
+   ?[...new Set(def.pos.map(p=>text(p?.nm??p?.name).match(/^(\d{1,2})\s*[:\-]\s*(\d{1,2})$/))
      .filter(Boolean).map(m=>Number(m[1])+':'+Number(m[2])))]
    :null;
   rows.push({matchId:row.match_id,marketKey:key,marketName:name,line,outcomeKey:'z'+String(nativeOutcomeId),
