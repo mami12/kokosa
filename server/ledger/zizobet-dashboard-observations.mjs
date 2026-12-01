@@ -872,14 +872,19 @@ export async function listZizobetDashboardObservations(matchId,{database=pool,li
  const id=Number(matchId);
  if(!Number.isSafeInteger(id)||id<1)return [];
  const cap=Math.max(1,Math.min(500,Math.trunc(Number(limit)||200)));
- const {rows}=await database.query(`select id,observation_type,kind,team,card_color,observed_at,
-  observed_clock_minute,observed_clock_second,before_count,after_count,counter_ordinal,
-  phase,display_minute,minute_source,event_minute,event_seconds,retracted_at,retraction_reason,
-  provider_event_id,player_name,status,confirmation_source,primary_source,
-  canonical_event_id,final_confirmation,final_confirmed_at
- from app_zizobet_dashboard_observation
- where match_id=$1
- order by observed_at,id limit $2`,[id,cap]);
+ const {rows}=await database.query(`select o.id,o.observation_type,o.kind,o.team,o.card_color,o.observed_at,
+  o.observed_clock_minute,o.observed_clock_second,o.before_count,o.after_count,o.counter_ordinal,
+  o.phase,o.display_minute,o.minute_source,o.event_minute,o.event_seconds,o.retracted_at,o.retraction_reason,
+  o.provider_event_id,o.player_name,o.status,o.confirmation_source,o.primary_source,
+  o.canonical_event_id,o.final_confirmation,o.final_confirmed_at,
+  f.supplemental_own_goal,f.supplemental_penalty,f.supplemental_method_provider,
+  f.supplemental_method_verified,f.supplemental_method_conflict
+ from app_zizobet_dashboard_observation o
+ left join app_match_event_fact f on f.match_id=o.match_id
+  and f.provider='zizobet-dashboard' and f.dashboard_observation_id=o.id
+  and f.kind=o.kind and f.active=true
+ where o.match_id=$1
+ order by o.observed_at,o.id limit $2`,[id,cap]);
  return rows.map(row=>({
   id:Number(row.id),observationType:String(row.observation_type??'event'),
   kind:String(row.kind),team:String(row.team),cardColor:row.card_color??null,
@@ -897,6 +902,11 @@ export async function listZizobetDashboardObservations(matchId,{database=pool,li
   retractedAt:row.retracted_at??null,retractionReason:row.retraction_reason??null,
   status:String(row.status),confirmationSource:row.confirmation_source??null,
   primarySource:row.primary_source??null,canonicalEventId:row.canonical_event_id??null,
-  finalConfirmation:row.final_confirmation??null,finalConfirmedAt:row.final_confirmed_at??null
+  finalConfirmation:row.final_confirmation??null,finalConfirmedAt:row.final_confirmed_at??null,
+  supplementalOwnGoal:typeof row.supplemental_own_goal==='boolean'?row.supplemental_own_goal:null,
+  supplementalPenalty:typeof row.supplemental_penalty==='boolean'?row.supplemental_penalty:null,
+  supplementalMethodProvider:row.supplemental_method_provider??null,
+  supplementalMethodVerified:row.supplemental_method_verified===true,
+  supplementalMethodConflict:row.supplemental_method_conflict===true
  }));
 }
