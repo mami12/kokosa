@@ -636,10 +636,13 @@ async function gradeDashboardFinalCount(line,result,{execute}={}){
  }else if(c.event==='card'){
   const yh=whole(stats?.yellow?.home),ya=whole(stats?.yellow?.away);
   const rh=whole(stats?.red?.home),ra=whole(stats?.red?.away);
-  if([yh,ya,rh,ra].every(value=>value!==null)){
-   if(c.cardColor==='yellow')official={home:yh,away:ya};
-   else if(c.cardColor==='red')official={home:rh,away:ra};
-   else official={home:yh+rh,away:ya+ra};
+  if(c.cardColor==='yellow'&&yh!==null&&ya!==null)official={home:yh,away:ya};
+  else if(c.cardColor==='red'&&rh!==null&&ra!==null)official={home:rh,away:ra};
+  else if(c.cardColor==null){
+   const home=whole(result.cards_home),away=whole(result.cards_away);
+   if(home!==null&&away!==null)official={home,away};
+   else if([yh,ya,rh,ra].every(value=>value!==null))
+    official={home:yh+rh,away:ya+ra};
   }
  }
  if(!official)return null;
