@@ -4,18 +4,24 @@
  * Two-way integer lines push; a quoted 3-way exact selection is distinct.
  */
 const norm=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
- .toLowerCase().replace(/\b(home|away)team\b/g,'$1 team').replace(/[_:—–-]/g,' ').replace(/\s+/g,' ').trim();
+ .toLowerCase().replace(/^\s*\*+\s*/,'').replace(/\b(home|away)team\b/g,'$1 team').replace(/[_:—–-]/g,' ').replace(/\s+/g,' ').trim();
 const real=value=>value==null||value===''?null:
  /^[0-9]+(?:[.,][0-9]+)?$/.test(String(value).trim())?
   Number(String(value).replace(',','.')):null;
 const score=value=>value!==null&&value!==undefined&&value!==''&&
  Number.isSafeInteger(Number(value))&&Number(value)>=0&&Number(value)<200?Number(value):null;
+const anyTeamToScoreTitle=value=>{
+ const title=norm(value).replace(/[()]/g,' ').replace(/\s+/g,' ').trim()
+  .replace(/^(?:full time|match)\s+/,'').replace(/\s+(?:full time|match)$/,'');
+ return /^(?:(?:1st|first|2nd|second) half )?any team to score(?: in)?(?: (?:the )?(?:1st|first|2nd|second) half)?$/.test(title);
+};
 const aliases=(name,known)=>[
  ['home',['home','home team','team 1',known.home,known.home_team]],
  ['away',['away','away team','team 2',known.away,known.away_team]]
 ].flatMap(([side,values])=>values.filter(Boolean).map(v=>[side,norm(v)]));
 export function isPeriodGoalTotal(line){
  const name=norm(line?.market_name??line?.marketName??line?.name);
+ if(anyTeamToScoreTitle(name))return true;
  // A correlated offer is never a simple goal total. Otherwise a native
  // Double Chance + Totals quote is held as "unmapped goal total" before
  // its complete two-leg settlement contract can be frozen.
@@ -33,6 +39,19 @@ export function isPeriodGoalTotal(line){
 export function parsePeriodGoalTotal(line,teams={}){
  if(!isPeriodGoalTotal(line))return null;
  let name=norm(line.market_name??line.marketName??line.name).replace(/[()]/g,' ').replace(/\s+/g,' ').trim();
+ const anyTitle=name.replace(/^(?:full time|match)\s+/,'').replace(/\s+(?:full time|match)$/,'');
+ const anyPrefix=anyTitle.match(/^(1st|first|2nd|second) half any team to score(?: in)?$/);
+ const anySuffix=anyTitle.match(/^any team to score(?: in)?(?: (?:the )?(1st|first|2nd|second) half)?$/);
+ if(anyPrefix||anySuffix){
+  const halfToken=anyPrefix?.[1]??anySuffix?.[1]??null;
+  const half=halfToken===null?0:/^(?:1st|first)$/.test(halfToken)?1:2;
+  const explicit=Number(line.period??0);
+  if(![0,1,2].includes(explicit)||half&&explicit&&explicit!==half)return null;
+  const label=norm(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
+  if(['yes','po'].includes(label))return {version:1,kind:'period-goal-total',event:'goal',half:half||explicit,side:null,threeWay:false,selection:'atLeast',target:1};
+  if(['no','jo'].includes(label))return {version:1,kind:'period-goal-total',event:'goal',half:half||explicit,side:null,threeWay:false,selection:'exact',target:0};
+  return null;
+ }
  // When the title contains "over/under" (e.g. "Total goals over/under (0.5)")
  // the parenthesised number is a decorative label, not the actual line.
  // The authoritative line comes from line.line. Strip the trailing number
