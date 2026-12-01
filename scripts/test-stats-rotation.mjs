@@ -142,6 +142,26 @@ try{
    'Overturned cards do not count even if endpoint event IDs differ');
   h.verify();
  }
+ // Empty BSD payloads without an explicit incidents capability are not zero-card proof.
+ {
+  const h=await harness({
+   env:{BSD_API_KEY:'test-key',WORLDCUP26_DAY_LIMIT:'0'},
+   rows:[row(904,{feed_status:'FT',home_score:0,away_score:0})],
+   stats:()=>({
+    home:{shotsOnTarget:4,fouls:7,shots:10,corners:0,yellow:0,red:0},
+    away:{shotsOnTarget:2,fouls:11,shots:8,corners:0,yellow:0,red:0}
+   }),
+   override:call=>call.path.endsWith('/availability/')?
+    json({available:{incidents:false}}):
+    call.path.endsWith('/commentary/')?json({error:'unavailable'},503):null
+  });
+  const recovered=await h.service.recoverHistoricalMatch(h.matches.get(904),{
+   neededKinds:['card'],expectedScore:{home:0,away:0}
+  });
+  assert.equal(recovered?.byKind?.card,undefined,
+   'Unavailable incident and commentary feeds cannot certify zero cards');
+  h.verify();
+ }
  // A commentary response without play-by-play must not certify corner markets,
  // even if a partial commentary list happens to contain a corner line.
  {
