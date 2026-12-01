@@ -45,6 +45,7 @@ import {verifyLiveIntervalAcceptance} from './live-interval-acceptance.mjs';
 import {primaryLiveCounters} from './primary-live-counters.mjs';
 import {teamStatisticsFromRow} from '../match-statistics.mjs';
 import {nativeZizobetContractRow} from './native-zizobet-contract.mjs';
+import {nativeSettlementBlockReason} from './native-settlement-admission.mjs';
 import {parsePlayerCardContract,parsePlayerGoalContract,parseEventWindow,parseSequenceBet,parseIntervalHandicap} from './live-contract-rules.mjs';
 import {parseCornerComparison} from './corner-comparisons.mjs';
 import {parseFirstHalfCorner,parseHalfEventContract} from './live-contract-rules.mjs';
@@ -631,6 +632,19 @@ async function resolveSelectionInternal(selection, {executor = query} = {}) {
       outcome_key:row.outcome_key??parsed.outcomeKey},
       {home:match.home,away:match.away}))
       settlementHold='NATIVE_FINAL_RULE_UNMAPPED';
+  }
+  // Do not charge for a genuine provider quote unless Kokosa can also grade
+  // its frozen contract. Native Zizobet identity alone is not a settlement rule.
+  const nativeSettlementBlock=nativeSettlementBlockReason({
+    nativeQuoteVerified,settlementHold,liveContract:contract,
+    hasFinalRule:!settlementHold&&!contract?false:true
+  });
+  if(nativeSettlementBlock){
+    throw Object.assign(badRequest('Ky treg nuk ka ende rregull dhe prova të sigurta për shlyerje.'),{
+      code:'MARKET_EVIDENCE_UNSUPPORTED',outcomeId:selection?.outcomeId,
+      marketName:row.market_name??raceName,outcomeName:row.outcome_name??parsed.outcomeKey,
+      reason:nativeSettlementBlock
+    });
   }
   const snapshotAt=Date.now();
   const kickoffAt=Date.parse(match.start_at??'');
