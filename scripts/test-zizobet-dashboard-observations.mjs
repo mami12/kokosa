@@ -32,6 +32,20 @@ function fakeDatabase(){
     snapshots.push(row);
     return {rowCount:1,rows:[{id:row.id}]};
    }
+   if(sql.startsWith('insert into app_zizobet_dashboard_observation')&&sql.includes("values($1,$2,'event'")){
+    const [matchId,key,kind,team,color,observedAt,clockMinute,clockSecond,beforeCount,afterCount,
+     ordinal,phase,displayMinute,eventMinute,eventSeconds,eventId,player,payload]=args;
+    if(observations.some(row=>row.observation_key===key))return {rowCount:0,rows:[]};
+    const row={id:observations.length+1,match_id:Number(matchId),observation_key:key,
+     observation_type:'event',kind,team,card_color:color,observed_at:observedAt,
+     observed_clock_minute:clockMinute,observed_clock_second:clockSecond,before_count:beforeCount,
+     after_count:afterCount,counter_ordinal:ordinal,phase,display_minute:displayMinute,
+     minute_source:'zizobet_timeline',event_minute:eventMinute,event_seconds:eventSeconds,
+     provider_event_id:eventId,player_name:player,status:'timeline-confirmed',
+     confirmation_source:'ZIZOBET_TIMELINE',payload:JSON.parse(payload)};
+    observations.push(row);
+    return {rowCount:1,rows:[{id:row.id}]};
+   }
    if(sql.startsWith('insert into app_zizobet_dashboard_observation')){
     const [matchId,key,observationType,kind,team,color,observedAt,clockMinute,clockSecond,
      beforeCount,afterCount,ordinal,phase,displayMinute,status,payload]=args;
@@ -110,6 +124,19 @@ function fakeDatabase(){
     if(old){old.complete=complete;old.truncated=truncated;if(!old.kinds.includes(kind))old.kinds.push(kind);}
     else sourceStates.push({match_id:Number(matchId),complete,truncated,kinds:[kind],observed_at:observedAt});
     return {rowCount:1,rows:[]};
+   }
+   if(sql.startsWith('select id,kind,team,card_color,before_count')){
+    const [matchId]=args;
+    const rows=observations.filter(row=>row.match_id===Number(matchId)&&
+     row.observation_type==='aggregate_dashboard_correction'&&row.status==='manual-review').map(row=>({...row}));
+    return {rowCount:rows.length,rows};
+   }
+   if(sql.startsWith('update app_zizobet_dashboard_observation')&&sql.includes("ZIZOBET_TIMELINE_RANGE")){
+    const [id,correction,updatedAt]=args;
+    const row=observations.find(item=>item.id===Number(id));
+    if(row){row.status='timeline-confirmed';row.confirmation_source='ZIZOBET_TIMELINE_RANGE';
+     row.correction=[...(row.correction??[]),JSON.parse(correction)];row.updated_at=updatedAt;}
+    return {rowCount:row?1:0,rows:[]};
    }
    if(sql.startsWith('update app_zizobet_dashboard_observation')){
     if(sql.includes("confirmation_source='ZIZOBET_TIMELINE'")){
