@@ -167,7 +167,7 @@ export function diagnosePendingSettlementLine(row){
   evidence,hold:hold||null,matchId:String(row.match_id??''),
   marketName:text(row.market_name)||'Unknown market',
   outcomeName:text(row.outcome_name),line:text(row.line),
-  period:Number(row.period??0),settlementReason:text(row.settlement_reason)||null};
+  period:line.period,settlementReason:text(row.settlement_reason)||null};
 }
 
 async function loadPendingAudit(execute,pendingLimit){
