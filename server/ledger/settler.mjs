@@ -186,6 +186,16 @@ export function gradeHeldNativeCombo(line,result){
    const status=gradeLine(repaired,result);
    if(['WON','LOST'].includes(status))return status;
   }
+  // Exact-score "rest of match" is gradeable from the immutable score
+  // embedded in the provider title and the confirmed full-time score.
+  // Older accepted tickets may carry a generic native-final hold.
+  if(isCorrectScore&&/^correct score rest of match\\s*\\(from\\s*\\d+:\\d+\\)$/i.test(parserMarketName)&&
+     /^\\d{1,2}\\s*[:\\-]\\s*\\d{1,2}$/.test(String(saved.providerOutcomeName??''))){
+   const repaired={...line,...frozen,
+    accepted_contract:{...saved,settlementHold:null}};
+   const status=gradeLine(repaired,result);
+   if(status==='WON'||status==='LOST')return status;
+  }
  }
  // The accepted Zizobet title plus its frozen line and Yes/No selection
  // are sufficient for this explicitly unmapped full-time OR-total family.
