@@ -130,13 +130,13 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
      away:counters.yellow.away+counters.red.away
     }:null;
   if(!pair||!validPair(pair))continue;
-  const rows=(await client.query(\`select id,kind,team,card_color,observed_at,
+  const rows=(await client.query(`select id,kind,team,card_color,observed_at,
     observed_clock_minute,observed_clock_second,counter_ordinal,display_minute,
     minute_source,event_minute,event_seconds,player_name,phase,status
    from app_zizobet_dashboard_observation
    where match_id=$1 and observation_type='event' and kind=$2
     and status in ('confirmed-by-stable-dashboard','confirmed-by-final-result','timeline-confirmed')
-   order by observed_at,id\`,[matchId,kind])).rows;
+   order by observed_at,id`,[matchId,kind])).rows;
   for(const row of rows){
    const minute=row.event_minute==null?row.display_minute:Number(row.event_minute);
    if(!Number.isSafeInteger(Number(minute))||Number(minute)<0||Number(minute)>130)continue;
@@ -147,7 +147,7 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
    const factPhase=normalizedPhase==='first'?'H1':
     normalizedPhase==='second'?'H2':
     normalizedPhase==='extra_time'?'ET':row.phase??null;
-   await client.query(\`insert into app_match_event_fact
+   await client.query(`insert into app_match_event_fact
     (match_id,provider,provider_event_id,kind,team,minute,seconds,sequence,
      player_name,card_color,own_goal,phase,active,dashboard_observation_id,
      counter_ordinal,minute_source,source_clock_minute,source_clock_second)
@@ -158,14 +158,14 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
       card_color=excluded.card_color,phase=excluded.phase,active=true,
       counter_ordinal=excluded.counter_ordinal,minute_source=excluded.minute_source,
       source_clock_minute=excluded.source_clock_minute,
-      source_clock_second=excluded.source_clock_second,observed_at=now()\`,
+      source_clock_second=excluded.source_clock_second,observed_at=now()`,
     [matchId,'dashboard:'+row.id,kind,row.team,Number(minute),seconds,
      row.player_name??null,row.card_color??null,factPhase,Number(row.id),
      Number(row.counter_ordinal),row.minute_source??'zizobet_dashboard',
      row.observed_clock_minute==null?null:Number(row.observed_clock_minute),
      row.observed_clock_second==null?null:Number(row.observed_clock_second)]);
   }
-  const counts=(await client.query(\`select
+  const counts=(await client.query(`select
     count(*) filter(where team='home')::int as home,
     count(*) filter(where team='away')::int as away,
     count(*) filter(where card_color='yellow' and team='home')::int as yellow_home,
@@ -173,16 +173,16 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
     count(*) filter(where card_color='red' and team='home')::int as red_home,
     count(*) filter(where card_color='red' and team='away')::int as red_away
    from app_match_event_fact where match_id=$1 and provider='zizobet-dashboard'
-    and kind=$2 and active=true\`,[matchId,kind])).rows[0]??{};
+    and kind=$2 and active=true`,[matchId,kind])).rows[0]??{};
   const eventCounts={home:Number(counts.home??0),away:Number(counts.away??0)};
-  const aggregateRows=(await client.query(\`select count(*)::int as n
+  const aggregateRows=(await client.query(`select count(*)::int as n
    from app_zizobet_dashboard_observation
    where match_id=$1 and observation_type='aggregate_dashboard_correction'
-    and kind=$2\`,[matchId,kind])).rows[0];
-  const unresolvedRows=(await client.query(\`select count(*)::int as n
+    and kind=$2`,[matchId,kind])).rows[0];
+  const unresolvedRows=(await client.query(`select count(*)::int as n
    from app_zizobet_dashboard_observation
    where match_id=$1 and observation_type='event' and kind=$2
-    and status in ('provisional','reversed','conflict','manual-review')\`,[matchId,kind])).rows[0];
+    and status in ('provisional','reversed','conflict','manual-review')`,[matchId,kind])).rows[0];
   const expectedHome=Number(pair.home),expectedAway=Number(pair.away);
   const countsMatch=eventCounts.home===expectedHome&&eventCounts.away===expectedAway;
   const complete=finished===true&&countsMatch&&Number(aggregateRows?.n??0)===0&&
@@ -196,7 +196,7 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
   if(through==null)continue;
   const signature=hash(JSON.stringify({kind,eventCounts,through,complete,colorVerified,
    ids:rows.map(row=>[row.id,row.event_minute,row.event_seconds,row.status])}));
-  await client.query(\`insert into app_match_event_coverage
+  await client.query(`insert into app_match_event_coverage
    (match_id,provider,kind,through_minute,count_home,count_away,complete,
     observed_at,confirmed_at,card_colors_verified,sample_signature,sample_first_seen_at)
    values($1,'zizobet-dashboard',$2,$3,$4,$5,$6,$7,$8,$9,$10,$7)
@@ -209,10 +209,10 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
      sample_signature=excluded.sample_signature,
      sample_first_seen_at=case when app_match_event_coverage.sample_signature=excluded.sample_signature
       then coalesce(app_match_event_coverage.sample_first_seen_at,excluded.sample_first_seen_at)
-      else excluded.sample_first_seen_at end\`,
+      else excluded.sample_first_seen_at end`,
    [matchId,kind,through,eventCounts.home,eventCounts.away,complete,observedAt,
     countsMatch?observedAt:null,colorVerified,signature,countsMatch]);
-  await client.query(\`insert into app_match_event_source_state
+  await client.query(`insert into app_match_event_source_state
    (match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds,observed_at)
    values($1,'zizobet-dashboard',true,$2,$3,array[$4]::text[],$5)
    on conflict(match_id,provider) do update set
@@ -220,7 +220,7 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
     timeline_truncated=excluded.timeline_truncated,
     reconciled_kinds=(select array_agg(distinct x) from unnest(
      app_match_event_source_state.reconciled_kinds||excluded.reconciled_kinds) x),
-    observed_at=excluded.observed_at\`,
+    observed_at=excluded.observed_at`,
    [matchId,complete,!countsMatch||Number(aggregateRows?.n??0)>0,kind,observedAt]);
  }
 }
