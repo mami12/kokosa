@@ -85,7 +85,7 @@ function MatchIncidentTimeline({match, observations, lang}: {
   observations: DashboardObservation[];
   lang: string;
 }) {
-  const primary = (match.events ?? []).flatMap((event:any, index) => {
+  const primaryRaw = (match.events ?? []).flatMap((event:any, index) => {
     const kind = incidentKind(event);
     const minute = Number(event.minute);
     if (!kind || !['home','away'].includes(event.team) ||
@@ -94,12 +94,6 @@ function MatchIncidentTimeline({match, observations, lang}: {
       (String(event.type).toLowerCase() === 'red_card' ? 'red' :
        String(event.type).toLowerCase() === 'yellow_card' ? 'yellow' : null);
     const seconds = event.seconds == null ? null : Math.floor(Number(event.seconds) % 60);
-    const methodObservation = kind === 'goal'
-      ? (observations ?? []).find(observation =>
-        observation.kind === 'goal' && observation.team === event.team &&
-        ((observation.providerEventId && String(observation.providerEventId) === String(event.id)) ||
-         (observation.eventMinute != null && Number(observation.eventMinute) === minute)))
-      : null;
     return [{
       id: String(event.id ?? 'timeline:' + index),
       kind, team: event.team as 'home'|'away', minute,
@@ -109,9 +103,38 @@ function MatchIncidentTimeline({match, observations, lang}: {
       playerName: event.player ?? event.playerName ?? event.player_name ?? null,
       sourceLabel: String(event.provider ?? event.source ?? 'ZIZOBET Timeline').toUpperCase(),
       statusLabel: event.verified === true ? (lang === 'en' ? 'Confirmed' : 'E konfirmuar') : '',
-      methodLabel: supplementalGoalMethodLabel(methodObservation, lang),
+      methodLabel: null,
       ordinal: undefined,
+      providerEventId: event.providerEventId ?? event.provider_event_id ?? event.id ?? null,
+      sequence: Number.isSafeInteger(Number(event.sequence)) ? Number(event.sequence) : null,
     }];
+  });
+
+  // Recreate the same per-kind/team/color ordering key used by the backend.
+  // Minute-only matching is unsafe when a team scores twice in the same minute.
+  const primaryOrdinals = new Map<string, number>();
+  const primary = [...primaryRaw].sort((a,b) =>
+    a.minute - b.minute ||
+    (a.second == null ? Infinity : a.second) - (b.second == null ? Infinity : b.second) ||
+    (a.sequence == null ? Infinity : a.sequence) - (b.sequence == null ? Infinity : b.sequence) ||
+    a.id.localeCompare(b.id)
+  ).map(event => {
+    const colorKey = event.kind === 'card' ? (event.cardColor ?? '') : '';
+    const groupKey = [event.kind,event.team,colorKey].join('|');
+    const ordinal = (primaryOrdinals.get(groupKey) ?? 0) + 1;
+    primaryOrdinals.set(groupKey,ordinal);
+    const canonicalEventId = `zizobet:${match.id}:${event.kind}:${event.team}:${colorKey || 'none'}:${ordinal}`;
+    const methodObservation = event.kind === 'goal'
+      ? (observations ?? []).find(observation =>
+        observation.kind === 'goal' && observation.team === event.team &&
+        (observation.canonicalEventId === canonicalEventId ||
+         (observation.providerEventId != null &&
+          String(observation.providerEventId) === String(event.providerEventId))))
+      : null;
+    return {
+      ...event, ordinal, canonicalEventId,
+      methodLabel: supplementalGoalMethodLabel(methodObservation,lang),
+    };
   });
 
   const dashboard = (observations ?? []).flatMap(observation => {
@@ -126,8 +149,10 @@ function MatchIncidentTimeline({match, observations, lang}: {
     const exactPrimaryMatch = primary.some(event =>
       event.kind === kind && event.team === observation.team &&
       (kind !== 'card' || (event.cardColor ?? null) === color) &&
-      ((observation.providerEventId && event.id === String(observation.providerEventId)) ||
-       (observation.eventMinute != null && event.minute === Number(observation.eventMinute)))
+      ((observation.canonicalEventId != null &&
+        event.canonicalEventId === observation.canonicalEventId) ||
+       (observation.providerEventId != null &&
+        String(event.providerEventId) === String(observation.providerEventId)))
     );
     if (observation.status === 'timeline-confirmed' && exactPrimaryMatch) return [];
     const secondValue = observation.eventSeconds != null
