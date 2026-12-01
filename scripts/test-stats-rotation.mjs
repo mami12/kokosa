@@ -85,7 +85,7 @@ try{
    {id:'bsd-corner-1',type:'corner',period:1,minute:14,added_time:null,second:8,team:'home'},
    {id:'bsd-yellow-1',type:'yellow_card',period:1,minute:23,added_time:null,second:11,team:'home',
     player:{id:21,name:'Booked Home'}},
-   {id:'bsd-red-1',type:'red_card',period:2,minute:88,added_time:null,second:42,team:'away',
+   {id:'bsd-red-1',type:'red_card',period:2,minute:90,added_time:4,second:42,team:'away',
     player:{id:22,name:'Sent Off Away'}}
   ];
   const finalStats={
@@ -107,13 +107,13 @@ try{
    'BSD card chronology reconciles independently from the same provider');
   assert.deepEqual(recovered.byKind.corner.cornerEvents.map(event=>[
    event.providerEventId,event.team,event.minute,event.seconds
-  ]),[['bsd-corner-1','home',14,848]]);
+  ]),[['bsd-corner-1','home',14,8]]);
   assert.deepEqual(recovered.byKind.card.cardEvents.map(event=>[
-   event.providerEventId,event.team,event.cardColor,event.seconds
+   event.providerEventId,event.team,event.cardColor,event.minute,event.injury,event.seconds
   ]),[
-   ['bsd-yellow-1','home','yellow',1391],
-   ['bsd-red-1','away','red',5322]
-  ]);
+   ['bsd-yellow-1','home','yellow',23,0,11],
+   ['bsd-red-1','away','red',90,4,42]
+  ],'BSD seconds remain within the displayed minute and added time stays separate');
   assert.ok(h.calls.some(call=>call.path.endsWith('/commentary/')),
    'Historical corner/card recovery requests the BSD commentary endpoint');
   h.verify();
