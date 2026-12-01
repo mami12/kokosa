@@ -53,3 +53,89 @@ export async function enrichPrimaryActors(matchId,source,primaryFacts,events,{ex
  }
  return {updated};
 }
+
+const eventActor=e=>actorName(e?.playerName??e?.player_name??e?.player);
+const dashboardGroup=e=>[e.kind??e.type,e.team,e.cardColor??e.card_color??''].join('|');
+
+/** Enrich already-confirmed Dashboard facts by ordinal, never by provider minute.
+ * A secondary fixture must contain the exact same complete team/kind/color group;
+ * ambiguous same-minute order is rejected. This writes actor provenance only.
+ */
+export async function enrichDashboardActors(matchId,source,dashboardFacts,events,{execute}={}){
+ const id=Number(matchId),providers=new Set(['fotmob','bsd','apifootball','sportapi','goalapi','worldcup26']);
+ if(!Number.isSafeInteger(id)||id<=0||!providers.has(String(source).toLowerCase())||
+    typeof execute!=='function'||!Array.isArray(dashboardFacts)||!Array.isArray(events))
+  return {updated:0,reason:'UNVERIFIED_FIXTURE_OR_EVIDENCE'};
+ const factsByGroup=new Map(),eventsByGroup=new Map();
+ for(const fact of dashboardFacts){
+  if(!['goal','card'].includes(fact?.kind)||!['home','away'].includes(fact.team)||
+     !Number.isSafeInteger(Number(fact.counter_ordinal??fact.counterOrdinal))||
+     Number(fact.counter_ordinal??fact.counterOrdinal)<1||
+     fact.active===false||fact.player_name||fact.supplemental_verified===true||
+     actorName(fact.supplemental_player_name))continue;
+  if(fact.kind==='card'&&!['yellow','red'].includes(fact.card_color))continue;
+  const key=dashboardGroup(fact);
+  if(!factsByGroup.has(key))factsByGroup.set(key,[]);
+  factsByGroup.get(key).push(fact);
+ }
+ for(const event of events){
+  const kind=event?.kind??event?.type;
+  if(!['goal','card'].includes(kind)||!['home','away'].includes(event.team))continue;
+  if(kind==='card'&&!['yellow','red'].includes(event.cardColor??event.card_color))continue;
+  const minute=Number(event.minute);
+  if(!Number.isSafeInteger(minute)||minute<0||minute>130)continue;
+  const seconds=event.seconds==null?null:Number(event.seconds);
+  if(seconds!==null&&(!Number.isFinite(seconds)||seconds<0))continue;
+  const row={...event,kind,minute,seconds,actor:eventActor(event),
+   cardColor:event.cardColor??event.card_color??null,
+   sourceOrder:Number.isSafeInteger(Number(event.sourceOrder))?Number(event.sourceOrder):0};
+  const key=dashboardGroup(row);
+  if(!eventsByGroup.has(key))eventsByGroup.set(key,[]);
+  eventsByGroup.get(key).push(row);
+ }
+ let updated=0;
+ for(const [key,facts] of factsByGroup){
+  const candidates=eventsByGroup.get(key)??[];
+  if(!facts.length||candidates.length!==facts.length)continue;
+  facts.sort((a,b)=>Number(a.counter_ordinal??a.counterOrdinal)-Number(b.counter_ordinal??b.counterOrdinal));
+  if(facts.some((fact,index)=>Number(fact.counter_ordinal??fact.counterOrdinal)!==index+1))continue;
+  candidates.sort((a,b)=>a.minute-b.minute||
+    (a.seconds==null?Infinity:a.seconds)-(b.seconds==null?Infinity:b.seconds)||
+    a.sourceOrder-b.sourceOrder);
+  // Two events with the same minute and no distinct seconds cannot safely be
+  // assigned actors by ordinal. A secondary feed's row order alone is not proof.
+  let ambiguous=false;
+  for(let i=1;i<candidates.length;i++){
+   const previous=candidates[i-1],current=candidates[i];
+   if(previous.minute===current.minute&&
+      (previous.seconds==null||current.seconds==null||previous.seconds===current.seconds)){
+    ambiguous=true;break;
+   }
+  }
+  if(ambiguous)continue;
+  for(let index=0;index<facts.length;index++){
+   const fact=facts[index],candidate=candidates[index];
+   if(!candidate.actor||!fact.dashboard_observation_id)continue;
+   const result=await execute(`update app_match_event_fact
+    set supplemental_player_name=$7,supplemental_actor_provider=$8,
+     supplemental_verified=true,observed_at=now()
+    where match_id=$1 and provider='zizobet-dashboard'
+     and dashboard_observation_id=$2 and kind=$3 and team=$4
+     and card_color is not distinct from $5 and counter_ordinal=$6
+     and active=true and coalesce(supplemental_verified,false)=false
+     and supplemental_player_name is null`,
+   [id,Number(fact.dashboard_observation_id),fact.kind,fact.team,
+    fact.card_color??null,index+1,candidate.actor,String(source).toLowerCase()]);
+   const changed=Number(result?.rowCount??0);
+   if(!changed)continue;
+   updated+=changed;
+   await execute(`update app_zizobet_dashboard_observation o
+    set payload=coalesce(o.payload,'{}'::jsonb)||jsonb_build_object(
+      'supplementalActorName',$2::text,'supplementalActorProvider',$3::text),
+      updated_at=now()
+    where o.id=$1 and o.player_name is null`,
+   [Number(fact.dashboard_observation_id),candidate.actor,String(source).toLowerCase()]);
+  }
+ }
+ return {updated};
+}
