@@ -81,19 +81,21 @@ export async function enrichDashboardActors(matchId,source,dashboardFacts,events
   const kind=event?.kind??event?.type;
   if(!['goal','card'].includes(kind)||!['home','away'].includes(event.team))continue;
   if(kind==='card'&&!['yellow','red'].includes(event.cardColor??event.card_color))continue;
-  if(kind==='goal'&&(event.ownGoal===true||event.own===true))continue;
   const minute=Number(event.minute);
   if(!Number.isSafeInteger(minute)||minute<0||minute>130)continue;
   const seconds=event.seconds==null?null:Number(event.seconds);
   if(seconds!==null&&(!Number.isFinite(seconds)||seconds<0))continue;
-  const row={...event,kind,minute,seconds,actor:eventActor(event),
+  const ownGoal=typeof event.ownGoal==='boolean'?event.ownGoal:
+   typeof event.own==='boolean'?event.own:null;
+  const penalty=typeof event.penalty==='boolean'?event.penalty:null;
+  const row={...event,kind,minute,seconds,actor:eventActor(event),ownGoal,penalty,
    cardColor:event.cardColor??event.card_color??null,
    sourceOrder:Number.isSafeInteger(Number(event.sourceOrder))?Number(event.sourceOrder):0};
   const key=dashboardGroup(row);
   if(!eventsByGroup.has(key))eventsByGroup.set(key,[]);
   eventsByGroup.get(key).push(row);
  }
- let updated=0;
+ let updated=0,methodUpdated=0;
  for(const [key,facts] of factsByGroup){
   const candidates=eventsByGroup.get(key)??[];
   if(!facts.length||candidates.length!==facts.length)continue;
@@ -117,7 +119,37 @@ export async function enrichDashboardActors(matchId,source,dashboardFacts,events
    const fact=facts[index],candidate=candidates[index];
    // Keep authoritative actor rows in the ordinal map, but never issue an
    // enrichment write for them or replace a prior supplement.
-   if(!candidate.actor||!fact.dashboard_observation_id||fact.player_name||
+   // Goal method metadata is attached as a separately sourced hint. It is
+   // never written into the Zizobet-owned own_goal/penalty columns.
+   if(fact.kind==='goal'&&fact.canonical_event_id&&
+      typeof candidate.ownGoal==='boolean'&&typeof candidate.penalty==='boolean'&&
+      fact.supplemental_method_verified!==true){
+    const methodResult=await execute(`update app_match_event_fact
+     set supplemental_own_goal=$3,supplemental_penalty=$4,
+      supplemental_method_provider=$5,supplemental_method_verified=true,
+      supplemental_method_conflict=
+       (own_goal is not null and own_goal is distinct from $3) or
+       (penalty is not null and penalty is distinct from $4),
+      observed_at=now()
+     where match_id=$1 and canonical_event_id=$2 and kind='goal'
+      and provider in ('zizobet','zizobet-dashboard') and active=true
+      and (coalesce(supplemental_method_verified,false)=false
+       or supplemental_method_provider=$5)`,
+    [id,String(fact.canonical_event_id),candidate.ownGoal,candidate.penalty,String(source).toLowerCase()]);
+    const methodChanged=Number(methodResult?.rowCount??0);
+    if(methodChanged){
+     methodUpdated+=methodChanged;
+     if(fact.dashboard_observation_id){
+      await execute(`update app_zizobet_dashboard_observation
+       set payload=coalesce(payload,'{}'::jsonb)||jsonb_build_object(
+        'supplementalOwnGoal',$2::boolean,'supplementalPenalty',$3::boolean,
+        'supplementalMethodProvider',$4::text),updated_at=now()
+       where id=$1`,
+      [Number(fact.dashboard_observation_id),candidate.ownGoal,candidate.penalty,String(source).toLowerCase()]);
+     }
+    }
+   }
+   if(!candidate.actor||candidate.ownGoal===true||!fact.dashboard_observation_id||fact.player_name||
       fact.supplemental_verified===true||actorName(fact.supplemental_player_name))continue;
    const result=await execute(`update app_match_event_fact
     set supplemental_player_name=$7,supplemental_actor_provider=$8,
@@ -141,5 +173,5 @@ export async function enrichDashboardActors(matchId,source,dashboardFacts,events
    [Number(fact.dashboard_observation_id),candidate.actor,String(source).toLowerCase()]);
   }
  }
- return {updated};
+ return {updated,methodUpdated};
 }
