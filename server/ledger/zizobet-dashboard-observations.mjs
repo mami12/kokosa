@@ -999,8 +999,11 @@ export function dashboardPenaltyResultFromConfirmedObservations(snapshot,placeme
  const homeTeam=String(finalResult?.home_team??parsed[0].home_team_name??payload.homeTeam??'').trim();
  const awayTeam=String(finalResult?.away_team??parsed[0].away_team_name??payload.awayTeam??'').trim();
  if(!homeTeam||!awayTeam||homeTeam===awayTeam)return null;
- const earliestPlacement=Math.min(...parsed.map(item=>new Date(item.placed_at).getTime()));
- if(!Number.isFinite(earliestPlacement))return null;
+ const placementTimes=parsed.map(item=>new Date(item.placed_at).getTime());
+ const earliestPlacement=Math.min(...placementTimes),latestPlacement=Math.max(...placementTimes);
+ const snapshotTime=new Date(snapshot.observed_at).getTime();
+ if(!Number.isFinite(earliestPlacement)||!Number.isFinite(latestPlacement)||
+    !Number.isFinite(snapshotTime)||snapshotTime<latestPlacement)return null;
  const goalRows=(Array.isArray(observations)?observations:[]).filter(row=>row?.kind==='goal');
  if(goalRows.some(row=>row.observation_type==='aggregate_dashboard_correction'&&
     new Date(row.observed_at).getTime()>=earliestPlacement))return null;
@@ -1010,7 +1013,8 @@ export function dashboardPenaltyResultFromConfirmedObservations(snapshot,placeme
     Number(row.counter_ordinal)>start&&Number(row.counter_ordinal)<=end);
   if(relevant.some(row=>row.observation_type!=='event'||
       !confirmedDashboardStatuses.has(String(row.status))||
-      row.retracted_at!=null))return null;
+      row.retracted_at!=null||!Number.isFinite(new Date(row.observed_at).getTime())||
+      new Date(row.observed_at).getTime()>snapshotTime))return null;
   const ordinals=relevant.map(row=>Number(row.counter_ordinal)).sort((a,b)=>a-b);
   const wanted=Array.from({length:expected},(_,index)=>start+index+1);
   if(ordinals.length!==wanted.length||ordinals.some((value,index)=>value!==wanted[index]))return null;
