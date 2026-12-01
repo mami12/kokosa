@@ -567,6 +567,75 @@ function gradeOfficialCornerPeriodContract(contract,result){
  }
  return null;
 }
+const DASHBOARD_FINAL_COUNT_KINDS=new Set(['over','under','exact','atLeast','range','team-total-goals']);
+async function gradeDashboardFinalCount(line,result,{execute}={}){
+ const c=line?.live_contract;
+ if(!c||!DASHBOARD_FINAL_COUNT_KINDS.has(c.kind)||!['goal','corner','card','foul'].includes(c.event)||
+    !result||String(result.source??'').toUpperCase()!=='ZIZOBET'||typeof execute!=='function')return null;
+ const {rows}=await execute(`select dashboard_count_home,dashboard_count_away,
+   dashboard_yellow_home,dashboard_yellow_away,dashboard_red_home,dashboard_red_away,
+   dashboard_count_complete,dashboard_count_confirmed_at
+  from app_match_event_coverage
+  where match_id=$1 and provider='zizobet-dashboard' and kind=$2`,[line.match_id,c.event]);
+ const proof=rows?.[0];
+ if(!proof||proof.dashboard_count_complete!==true||proof.dashboard_count_confirmed_at==null)return null;
+ let stats=result.statistics;
+ if(typeof stats==='string'){try{stats=JSON.parse(stats);}catch{return null;}}
+ const whole=value=>value!=null&&Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):null;
+ let official=null;
+ if(c.event==='goal'){
+  const home=whole(result.home_score),away=whole(result.away_score);
+  if(home!==null&&away!==null)official={home,away};
+ }else if(c.event==='corner'){
+  const home=whole(result.corners_home),away=whole(result.corners_away);
+  if(home!==null&&away!==null)official={home,away};
+ }else if(c.event==='foul'){
+  const home=whole(stats?.fouls?.home),away=whole(stats?.fouls?.away);
+  if(home!==null&&away!==null)official={home,away};
+ }else if(c.event==='card'){
+  const yh=whole(stats?.yellow?.home),ya=whole(stats?.yellow?.away);
+  const rh=whole(stats?.red?.home),ra=whole(stats?.red?.away);
+  if([yh,ya,rh,ra].every(value=>value!==null)){
+   if(c.cardColor==='yellow')official={home:yh,away:ya};
+   else if(c.cardColor==='red')official={home:rh,away:ra};
+   else official={home:yh+rh,away:ya+ra};
+  }
+ }
+ if(!official)return null;
+ let dashboard;
+ if(c.event==='card'&&c.cardColor==='yellow')dashboard={
+  home:whole(proof.dashboard_yellow_home),away:whole(proof.dashboard_yellow_away)};
+ else if(c.event==='card'&&c.cardColor==='red')dashboard={
+  home:whole(proof.dashboard_red_home),away:whole(proof.dashboard_red_away)};
+ else dashboard={home:whole(proof.dashboard_count_home),away:whole(proof.dashboard_count_away)};
+ if(dashboard.home===null||dashboard.away===null||
+    dashboard.home!==official.home||dashboard.away!==official.away)return null;
+ const count=c.side==='home'?dashboard.home:c.side==='away'?dashboard.away:dashboard.home+dashboard.away;
+ const decision=truth=>truth?'WON':'LOST';
+ if(c.kind==='over'||c.kind==='under'||c.kind==='team-total-goals'){
+  const target=Number(c.threshold??c.target);
+  if(!Number.isFinite(target))return null;
+  const choice=c.kind==='team-total-goals'?(c.choice??'over'):c.kind;
+  if(!['over','under'].includes(choice))return null;
+  if(count>target)return choice==='over'?'WON':'LOST';
+  if(count===target&&Number.isInteger(target))return 'VOID';
+  return choice==='under'?'WON':'LOST';
+ }
+ if(c.kind==='exact'){
+  if(!Number.isInteger(c.target)||c.target<0)return null;
+  if(count>c.target)return 'LOST';
+  return decision(count===c.target);
+ }
+ if(c.kind==='atLeast'){
+  if(!Number.isInteger(c.target)||c.target<0)return null;
+  return decision(count>=c.target);
+ }
+ if(c.kind==='range'){
+  if(!Number.isInteger(c.min)||!Number.isInteger(c.max)||c.min<0||c.max<c.min)return null;
+  return decision(count>=c.min&&count<=c.max);
+ }
+ return null;
+}
 async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}={}){
  if(provider!=='zizobet'&&provider!=='zizobet-dashboard'&&!HISTORICAL_TIMED_EVENT_PROVIDERS.has(provider))return null;
  const c=line?.live_contract;
@@ -1303,6 +1372,12 @@ const {rows:primaryTimelineState}=await execute(
 const primaryTimeline=primaryTimelineState[0];
 if(c&&['goal','corner','card','foul'].includes(c.event)&&
    !String(c.kind??'').startsWith('player-')&&typeof execute==='function'){
+ const dashboardCount=await gradeDashboardFinalCount(line,result,{execute});
+ if(['WON','LOST','VOID'].includes(dashboardCount)){
+  result._settlementEventSources??={};
+  result._settlementEventSources[c.event]=['zizobet-dashboard-final-counters'];
+  return dashboardCount;
+ }
  const coverage=(await execute(`select complete,confirmed_at
   from app_match_event_coverage
   where match_id=$1 and provider='zizobet-dashboard' and kind=$2`,
