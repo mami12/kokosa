@@ -405,10 +405,13 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    let primaryFacts=[],primaryGoal=null,primaryActors=[],dashboardActors=[],goalCoverage=null;
    const actorSQL="select provider_event_id,kind,minute,team,card_color,player_name,aiscore_player_name,aiscore_verified,own_goal,supplemental_player_name,supplemental_verified from app_match_event_fact where match_id=$1 and provider='zizobet' and kind in ('goal','card','foul','corner') and active=true";
    const refreshActors=async()=>{primaryActors=(await runQuery(actorSQL,[Number(id)])).rows;return primaryActors;};
-   const dashboardActorSQL="select dashboard_observation_id,kind,minute,team,card_color,counter_ordinal,player_name,supplemental_player_name,supplemental_actor_provider,supplemental_verified,active from app_match_event_fact where match_id=$1 and provider='zizobet-dashboard' and kind in ('goal','card') and active=true";
+   const dashboardActorSQL="select dashboard_observation_id,kind,minute,team,card_color,counter_ordinal,canonical_event_id,own_goal,penalty,player_name,supplemental_player_name,supplemental_actor_provider,supplemental_verified,supplemental_own_goal,supplemental_penalty,supplemental_method_provider,supplemental_method_verified,supplemental_method_conflict,active from app_match_event_fact where match_id=$1 and provider='zizobet-dashboard' and kind in ('goal','card') and active=true";
    const refreshDashboardActors=async()=>{dashboardActors=(await runQuery(dashboardActorSQL,[Number(id)])).rows;return dashboardActors;};
    const needsDashboardActors=()=>dashboardActors.some(f=>['goal','card'].includes(f.kind)&&
      !f.player_name&&!(f.supplemental_verified&&f.supplemental_player_name));
+   const needsDashboardGoalMethods=()=>dashboardActors.some(f=>f.kind==='goal'&&
+     f.canonical_event_id&&f.supplemental_method_verified!==true&&
+     (typeof f.own_goal!=='boolean'||typeof f.penalty!=='boolean'));
    const needsActors=()=>primaryActors.some(f=>['goal','card','foul'].includes(f.kind)&&
      !f.player_name&&!(f.aiscore_verified&&f.aiscore_player_name)&&
      !(f.supplemental_verified&&f.supplemental_player_name));
@@ -440,7 +443,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    // Even when Zizobet reports goals but its incident timeline is missing,
    // an opened match still needs a source-labelled scorer history.
    // Enrichment attaches only to a Zizobet incident, never an inferred goal.
-   const needsAnyActors=()=>needsActors()||needsDashboardActors();
+   const needsAnyActors=()=>needsActors()||needsDashboardActors()||needsDashboardGoalMethods();
    const needsFotMobActors=()=>primaryActors.some(f=>f.kind==='card'&&
      !f.player_name&&!(f.aiscore_verified&&f.aiscore_player_name)&&
      !(f.supplemental_verified&&f.supplemental_player_name));
