@@ -309,7 +309,7 @@ await snapshot(8808,75,1,{home:0,away:0},{corner:{home:1,away:0}});
 const stableCorner=db.observations.find(row=>row.match_id===8808&&row.kind==='corner');
 const stableFact=db.facts.find(row=>row.dashboard_observation_id===stableCorner.id);
 assert.equal(stableCorner.status,'confirmed-by-stable-dashboard');
-assert.ok(stableFact?.active);
+assert.ok(stableFact?.active,JSON.stringify({stableCorner,facts:db.facts.filter(row=>row.match_id===8808),observations:db.observations.filter(row=>row.match_id===8808)}));
 await snapshot(8808,90,1,{home:0,away:0},{corner:{home:0,away:0}});
 assert.equal(stableCorner.status,'conflict');
 assert.equal(stableFact.active,false,'reversed Dashboard fact must not remain settleable');
