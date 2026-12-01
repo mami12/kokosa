@@ -214,10 +214,10 @@ export async function saveOdds(rows) {
     before.map((b) => [`${b.match_id}|${b.market_key}|${b.line}|${b.outcome_key}`, b]),
   );
 
-  for (const part of chunkRows(rows, 21)) {
+  for (const part of chunkRows(rows, 22)) {
     const values = [];
     const tuples = part.map((row, i) => {
-      const base = i * 21;
+      const base = i * 22;
       values.push(
         row.matchId, row.marketKey, row.marketName, row.line ?? '', row.outcomeKey,
         row.outcomeName, row.price ?? null, row.suspended === true,
@@ -230,9 +230,10 @@ export async function saveOdds(rows) {
         row.nativeMarketName ?? row.native_market_name ?? null,
         row.nativeOutcomeName ?? row.native_outcome_name ?? null,
         row.nativeParameters ?? row.native_parameters ?? null,
+        row.nativeMarketOutcomes ?? row.native_market_outcomes ?? null,
         row.nativeQuote ?? row.native_quote ?? null,
       );
-      return `(${base + 1},${base + 2},${base + 3},${base + 4},${base + 5},${base + 6},${base + 7},${base + 8},${base + 9},${base + 10},${base + 11},${base + 12},${base + 13},${base + 14},${base + 15},${base + 16},${base + 17},${base + 18},${base + 19},${base + 20},${base + 21}, now())`;
+      return `(${Array.from({length:22},(_,n)=>`${base+n+1}`).join(',')}, now())`;
     });
 
     await query(
@@ -240,7 +241,7 @@ export async function saveOdds(rows) {
          (match_id, market_key, market_name, line, outcome_key, outcome_name, price, suspended,
           is_base, grp_order, render_type, period, board_column, subgames,
           provider_id, native_market_id, native_outcome_id, native_market_name,
-          native_outcome_name, native_parameters, native_quote, updated_at)
+          native_outcome_name, native_parameters, native_market_outcomes, native_quote, updated_at)
        values ${tuples.join(',')}
        on conflict (match_id, market_key, line, outcome_key) do update set
          market_name  = excluded.market_name,
@@ -258,6 +259,7 @@ export async function saveOdds(rows) {
          native_market_name = excluded.native_market_name,
          native_outcome_name = excluded.native_outcome_name,
          native_parameters = excluded.native_parameters,
+         native_market_outcomes = excluded.native_market_outcomes,
          native_quote = excluded.native_quote,
          updated_at   = now()`,
       values,
