@@ -6,7 +6,7 @@ create table if not exists app_zizobet_dashboard_observation (
  id bigserial primary key,
  match_id bigint not null,
  observation_key text not null unique,
- kind text not null check(kind in ('goal','corner','card')),
+ kind text not null check(kind in ('goal','corner','card','foul')),
  team text not null check(team in ('home','away')),
  card_color text check(card_color in ('yellow','red')),
  observed_at timestamptz not null,
@@ -20,7 +20,7 @@ create table if not exists app_zizobet_dashboard_observation (
  provider_event_id text,
  player_name text,
  status text not null default 'provisional' check(status in
-  ('provisional','timeline-confirmed','confirmed-by-final-result','reversed','conflict','manual-review')),
+  ('provisional','timeline-confirmed','confirmed-by-stable-dashboard','confirmed-by-final-result','reversed','conflict','manual-review')),
  confirmation_source text,
  correction jsonb,
  payload jsonb not null default '{}',
@@ -33,6 +33,14 @@ alter table app_zizobet_dashboard_observation add column if not exists display_m
 alter table app_zizobet_dashboard_observation add column if not exists minute_source text not null default 'zizobet_dashboard';
 alter table app_zizobet_dashboard_observation add column if not exists retracted_at timestamptz;
 alter table app_zizobet_dashboard_observation add column if not exists retraction_reason text;
+alter table app_zizobet_dashboard_observation add column if not exists stable_snapshot_count integer not null default 0;
+alter table app_zizobet_dashboard_observation drop constraint if exists app_zizobet_dashboard_observation_kind_check;
+alter table app_zizobet_dashboard_observation add constraint app_zizobet_dashboard_observation_kind_check
+ check(kind in ('goal','corner','card','foul'));
+alter table app_zizobet_dashboard_observation drop constraint if exists app_zizobet_dashboard_observation_status_check;
+alter table app_zizobet_dashboard_observation add constraint app_zizobet_dashboard_observation_status_check
+ check(status in ('provisional','timeline-confirmed','confirmed-by-stable-dashboard',
+  'confirmed-by-final-result','reversed','conflict','manual-review'));
 create table if not exists app_zizobet_dashboard_snapshot (
  id bigserial primary key,
  match_id bigint not null,
@@ -53,6 +61,8 @@ create table if not exists app_zizobet_dashboard_snapshot (
  payload jsonb not null default '{}',
  created_at timestamptz not null default now()
 );
+alter table app_zizobet_dashboard_snapshot add column if not exists fouls_home integer;
+alter table app_zizobet_dashboard_snapshot add column if not exists fouls_away integer;
 create index if not exists app_zizobet_dashboard_snapshot_match_idx
  on app_zizobet_dashboard_snapshot(match_id,observed_at desc,id desc);
 create index if not exists app_zizobet_dashboard_observation_match_idx
@@ -63,11 +73,12 @@ create index if not exists app_zizobet_dashboard_observation_pending_idx
 
 const hash=value=>createHash('sha256').update(String(value)).digest('hex');
 const validPair=value=>value&&['home','away'].every(side=>
- Number.isSafeInteger(Number(value[side]))&&Number(value[side])>=0);
+ value[side]!==null&&value[side]!==undefined&&value[side]!==''&&
+  Number.isSafeInteger(Number(value[side]))&&Number(value[side])>=0);
 const asInt=value=>value==null||value===''||!Number.isSafeInteger(Number(value))||Number(value)<0?null:Number(value);
 const kindForChange=change=>{
  const kind=String(change?.kind??'').toLowerCase();
- if(['goal','corner','card'].includes(kind))return kind;
+ if(['goal','corner','card','foul'].includes(kind))return kind;
  return null;
 };
 const cardColorForChange=change=>{
@@ -81,6 +92,7 @@ function dashboardFrame(payload){
  const card=validPair(payload.counters?.card)?{home:Number(payload.counters.card.home),away:Number(payload.counters.card.away)}:null;
  const yellow=validPair(payload.counters?.yellow)?{home:Number(payload.counters.yellow.home),away:Number(payload.counters.yellow.away)}:null;
  const red=validPair(payload.counters?.red)?{home:Number(payload.counters.red.home),away:Number(payload.counters.red.away)}:null;
+ const foul=validPair(payload.counters?.foul)?{home:Number(payload.counters.foul.home),away:Number(payload.counters.foul.away)}:null;
  const minute=asInt(payload.observedClock?.minute);
  const second=asInt(payload.observedClock?.second);
  return {
@@ -123,7 +135,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
   return {stored:0,snapshots:0,frames:0,reason:'INVALID_OBSERVED_CLOCK'};
  const pair=(value)=>validPair(value)?{home:Number(value.home),away:Number(value.away)}:null;
  const score=pair(payload.score),corners=pair(payload.counters?.corner),
-  yellow=pair(payload.counters?.yellow),red=pair(payload.counters?.red);
+  yellow=pair(payload.counters?.yellow),red=pair(payload.counters?.red),fouls=pair(payload.counters?.foul);
  const phase=['first','second','extra_time','penalties'].includes(payload.phase)?payload.phase:null;
  const client=await database.connect();
  let stored=0,frames=0,snapshots=0;
@@ -149,8 +161,8 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
   ];
   const snapshotResult=await client.query('insert into app_zizobet_dashboard_snapshot '+
    '(match_id,snapshot_key,observed_at,observed_clock_minute,observed_clock_second,phase,finished,'+
-   'score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away,payload) '+
-   'values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb) '+
+   'score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away,fouls_home,fouls_away,payload) '+
+   'values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb) '+
    'on conflict(snapshot_key) do nothing returning id',snapshotValues);
   snapshots=snapshotResult.rowCount??0;
   if(!snapshots){
@@ -198,7 +210,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
     'updated_at=$6::timestamptz '+
     "where match_id=$1 and observation_type='event' and kind=$2 and team=$3 "+
     "and coalesce(card_color,'')=coalesce($4,'') "+
-    "and counter_ordinal>$7 and status in ('provisional','timeline-confirmed','confirmed-by-final-result') "+
+    "and counter_ordinal>$7 and status in ('provisional','timeline-confirmed','confirmed-by-stable-dashboard','confirmed-by-final-result') "+
     'returning id',[matchId,kind,team,color,correction,observed,after]);
    stored+=result.rowCount??0;
    if(!(result.rowCount??0))await addAggregate(kind,team,color,before,after,
@@ -221,7 +233,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    const oldScore={home:asInt(previous.score_home),away:asInt(previous.score_away)};
    const oldCorners={home:asInt(previous.corners_home),away:asInt(previous.corners_away)};
    const oldYellow={home:asInt(previous.yellow_home),away:asInt(previous.yellow_away)};
-   const oldRed={home:asInt(previous.red_home),away:asInt(previous.red_away)};
+   const oldRed={home:asInt(previous.red_home),away:asInt(previous.red_away)};\n   const oldFouls={home:asInt(previous.fouls_home),away:asInt(previous.fouls_away)};
    if(score&&oldScore.home!=null&&oldScore.away!=null){
     const homeDelta=score.home-oldScore.home,awayDelta=score.away-oldScore.away;
     const complex=(homeDelta<0&&awayDelta>0)||(awayDelta<0&&homeDelta>0);
@@ -245,7 +257,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
     }
    }
    for(const [kind,color,beforePair,afterPair] of [
-    ['corner',null,oldCorners,corners],['card','yellow',oldYellow,yellow],['card','red',oldRed,red]
+    ['corner',null,oldCorners,corners],['card','yellow',oldYellow,yellow],['card','red',oldRed,red],['foul',null,oldFouls,fouls]
    ]){
     if(!beforePair||!afterPair)continue;
     for(const team of ['home','away'])
@@ -255,7 +267,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    // If the first persisted poll already contains non-zero counters, its
    // individual event minutes are unknowable. Record one aggregate review item.
    for(const [kind,color,value] of [
-    ['goal',null,score],['corner',null,corners],['card','yellow',yellow],['card','red',red]
+    ['goal',null,score],['corner',null,corners],['card','yellow',yellow],['card','red',red],['foul',null,fouls]
    ]){
     if(!value)continue;
     for(const team of ['home','away'])if(value[team]>0)
