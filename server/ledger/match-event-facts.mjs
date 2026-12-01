@@ -61,6 +61,11 @@ alter table app_match_event_fact add column if not exists fotmob_verified boolea
 alter table app_match_event_fact add column if not exists supplemental_player_name text;
 alter table app_match_event_fact add column if not exists supplemental_actor_provider text;
 alter table app_match_event_fact add column if not exists supplemental_verified boolean not null default false;
+alter table app_match_event_fact add column if not exists supplemental_own_goal boolean;
+alter table app_match_event_fact add column if not exists supplemental_penalty boolean;
+alter table app_match_event_fact add column if not exists supplemental_method_provider text;
+alter table app_match_event_fact add column if not exists supplemental_method_verified boolean not null default false;
+alter table app_match_event_fact add column if not exists supplemental_method_conflict boolean not null default false;
 alter table app_match_event_fact add column if not exists canonical_event_id text;
 create index if not exists app_match_event_fact_canonical_idx
  on app_match_event_fact(match_id,canonical_event_id)
