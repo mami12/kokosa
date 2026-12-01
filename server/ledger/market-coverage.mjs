@@ -23,6 +23,14 @@ export function auditQuotedMarket(raw){
   market_key:clean(raw.market_key),line:clean(raw.line),
   outcome_name:clean(raw.outcome_name),outcome_key:clean(raw.outcome_key),
   period:raw.period??0};
+ const scoreGrid=Array.isArray(raw.native_market_outcomes)?raw.native_market_outcomes
+  .map(value=>String(value).trim().match(/^(\\d{1,2})\\s*[:\\-]\\s*(\\d{1,2})$/))
+  .filter(Boolean).map(match=>[Number(match[1]),Number(match[2])]):[];
+ if(scoreGrid.length&&scoreGrid.length<=500&&
+    /^(?:(?:1st|first|2nd|second) half\\s*[-:.]\\s*)?correct score$|^correct score rest of match\\s*\\(from\\s*\\d+:\\d+\\)$/i.test(line.market_name)&&
+    /^(?:any\\s+)?other(?:\\s+score|\\s+(?:home|away)\\s+win|\\s+draw)?$/i.test(line.outcome_name)){
+  line.live_contract={version:1,kind:'correct-score-grid',grid:scoreGrid};
+ }
  if(!line.market_name||!line.outcome_name)
   return {status:'NEEDS_RULE',reason:'NO_NATIVE_OUTCOME'};
  const counts={goal:{home:0,away:0},corner:{home:0,away:0},card:{home:0,away:0}};
