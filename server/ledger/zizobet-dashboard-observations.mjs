@@ -930,12 +930,13 @@ export async function reconcileZizobetDashboardPenaltyResults({database=pool}={}
   });
   if(!candidate){refused++;continue;}
   const result=await database.query(`insert into app_match_penalty_result
-    (match_id,home_team,away_team,home_score,away_score,source,actor_id,reason,recorded_at)
-   values($1,$2,$3,$4,$5,'ZIZOBET',null,$6,$7)
+    (match_id,home_team,away_team,home_score,away_score,source,actor_id,reason,recorded_at,base_home_score,base_away_score)
+   values($1,$2,$3,$4,$5,'ZIZOBET',null,$6,$7,$8,$9)
    on conflict(match_id) do update set
     home_team=excluded.home_team,away_team=excluded.away_team,
     home_score=excluded.home_score,away_score=excluded.away_score,
     source='ZIZOBET',actor_id=null,reason=excluded.reason,
+    base_home_score=excluded.base_home_score,base_away_score=excluded.base_away_score,
     recorded_at=case
      when (app_match_penalty_result.home_team,app_match_penalty_result.away_team,
        app_match_penalty_result.home_score,app_match_penalty_result.away_score)
@@ -947,7 +948,7 @@ export async function reconcileZizobetDashboardPenaltyResults({database=pool}={}
     Number(row.match_id),candidate.homeTeam,candidate.awayTeam,
     candidate.homeScore,candidate.awayScore,
     `Verified from finished Zizobet Dashboard shootout; regular score ${candidate.baseHomeScore}-${candidate.baseAwayScore}`,
-    candidate.recordedAt
+    candidate.recordedAt,candidate.baseHomeScore,candidate.baseAwayScore
    ]);
   stored+=result.rowCount??0;
  }
