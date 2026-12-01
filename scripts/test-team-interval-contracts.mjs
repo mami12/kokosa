@@ -113,6 +113,28 @@ assert.equal(recoveredCard?.kind,'window');
 assert.equal(recoveredCard?.event,'card');
 assert.deepEqual(recoveredCard?.entryBaseline,{home:1,away:0},
  'A held first-10-minute card bet excludes cards already recorded before acceptance');
+const gradeRecovered=async(contract,{home,away,windowCount,colorWindowCount=0})=>{
+ const observed='2026-11-08T17:22:00Z';
+ return gradeStoredEventContract({id:'recovered',match_id:999,live_contract:contract},null,{
+  execute:async(sql,args)=>{
+   assert.match(sql,/with covered as/);
+   assert.equal(args[16],true,'Recovered LIVE intervals pass their saved purchase-time baseline');
+   assert.equal(args[17],contract.entryBaseline.home);
+   assert.equal(args[18],contract.entryBaseline.away);
+   return {rows:[{
+    home,away,total:home+away,count_home:home,count_away:away,
+    through_minute:23,complete:false,open_recovery_gap:false,
+    observed_at:observed,confirmed_at:observed,second_poll_at:observed,
+    window_count:windowCount,color_window_count:colorWindowCount,
+    phase_ambiguous:false,card_colors_verified:false
+   }]};
+  }
+ });
+};
+assert.equal(await gradeRecovered(recoveredCard,{
+ home:2,away:0,windowCount:1
+ }),'WON','the recovered YES card-in-first-10 contract grades a post-acceptance card');
+
 assert.equal(recoveredCard?.from,0);
 assert.equal(recoveredCard?.to,9);
 
@@ -125,6 +147,10 @@ assert.equal(recoveredCorner?.event,'corner');
 assert.equal(recoveredCorner?.side,'away');
 assert.deepEqual(recoveredCorner?.entryBaseline,{home:4,away:2},
  'A held team-corner interval must retain its purchase-time per-team baseline');
+assert.equal(await gradeRecovered(recoveredCorner,{
+ home:5,away:3,windowCount:1
+ }),'WON','the recovered away-corner Over uses only events after the accepted baseline');
+
 
 const recoveredRolling= recoverLegacyZizobetEventContract(legacyQuote(
  'Corner in next 10 minutes','Yes',
