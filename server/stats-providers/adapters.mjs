@@ -117,7 +117,10 @@ export function normalizeGoalApi(f,list,lineups){
   const player=side==='home'?x.homeScorer:x.awayScorer,playerId=side==='home'?x.homeScorerId:x.awayScorerId;
   const assist=side==='home'?x.homeAssist:x.awayAssist,info=String(x.info??'');
   const period=/extra|shoot|penalt.*shoot/i.test(x.scoreInfoTime??'')?'extra':/1st|first/i.test(x.scoreInfoTime??'')?'H1':/2nd|second/i.test(x.scoreInfoTime??'')?'H2':phase(parseInt(x.time));
-  return {id:x.id,type:'goal',team:side,player,playerId,assist:assist??null,assistId:side==='home'?x.homeAssistId:x.awayAssistId,assistKnown:!!assist||/^penalty$/i.test(info),minute:parseInt(x.time),injury:Number(String(x.time).match(/\+\s*(\d+)/)?.[1]??0),phase:period,own:/own goal/i.test(info),penalty:/^penalty$/i.test(info)};
+  const hasMethodInfo=info.trim().length>0;
+  return {id:x.id,type:'goal',team:side,player,playerId,assist:assist??null,assistId:side==='home'?x.homeAssistId:x.awayAssistId,assistKnown:!!assist||/^penalty$/i.test(info),minute:parseInt(x.time),injury:Number(String(x.time).match(/\+\s*(\d+)/)?.[1]??0),phase:period,
+   own:hasMethodInfo?/own goal/i.test(info):undefined,
+   penalty:hasMethodInfo?/^penalty$/i.test(info):undefined};
  });
  const participants=[];
  for(const side of ['home','away'])for(const p of lineups[side]?.startingLineups??[]){
@@ -143,7 +146,14 @@ export function normalizeBsd(f,inc,stats,lineups,availability){
  return {source:'bsd',events,participants,final:f.status==='finished',complete:f.status==='finished',goalsAvailable:availability.available?.incidents===true,homeScore:f.home_score,awayScore:f.away_score,methodsVerified:goalCapabilities({events}).methods};
 }
 export function normalizeApiFootball(f,list,lineups){
- const events=list.filter(x=>x.type==='Goal').map((x,i)=>({id:String(i),type:'goal',team:x.team?.id===f.teams.home.id?'home':x.team?.id===f.teams.away.id?'away':null,minute:x.time?.elapsed,injury:x.time?.extra??0,phase:phase(x.time?.elapsed),player:x.player?.name,playerId:x.player?.id,assist:x.assist?.name??null,assistId:x.assist?.id,assistKnown:!!x.assist,own:x.detail==='Own Goal',penalty:x.detail==='Penalty'}));
+ const events=list.filter(x=>x.type==='Goal').map((x,i)=>{
+  const detail=String(x.detail??'').trim().toLowerCase();
+  const methodKnown=['normal goal','goal','own goal','penalty'].includes(detail);
+  return {id:String(i),type:'goal',team:x.team?.id===f.teams.home.id?'home':x.team?.id===f.teams.away.id?'away':null,
+   minute:x.time?.elapsed,injury:x.time?.extra??0,phase:phase(x.time?.elapsed),player:x.player?.name,
+   playerId:x.player?.id,assist:x.assist?.name??null,assistId:x.assist?.id,assistKnown:!!x.assist,
+   own:methodKnown?detail==='own goal':undefined,penalty:methodKnown?detail==='penalty':undefined};
+ });
  const participants=[];for(const t of lineups)for(const p of t.startXI??[])participants.push({id:p.player?.id,name:p.player?.name,team:t.team?.id===f.teams.home.id?'home':'away',played:true});
  for(const x of list.filter(x=>x.type==='subst'))participants.push({id:x.assist?.id,name:x.assist?.name,played:true});
  return {source:'apifootball',events,participants,final:f.fixture.status.short==='FT',complete:f.fixture.status.short==='FT',goalsAvailable:list.length>0,homeScore:f.goals.home,awayScore:f.goals.away,methodsVerified:false};
