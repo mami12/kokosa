@@ -123,7 +123,7 @@ export function unverifiedCompositeLine(line={},result={}){
 export function gradeHeldNativeCombo(line,result){
  const saved=line?.accepted_contract,reason=String(saved?.settlementHold??'');
  if(!['NATIVE_PARAMETERS_UNMAPPED','NATIVE_FINAL_RULE_UNMAPPED','NATIVE_HTFT_UNMAPPED','NATIVE_HALF_COMBO_UNMAPPED',
-      'NATIVE_PERIOD_GOAL_UNMAPPED','NATIVE_STATISTIC_UNMAPPED','NATIVE_CONTRACT_REVIEW',
+      'NATIVE_PERIOD_GOAL_UNMAPPED','NATIVE_STATISTIC_UNMAPPED','NATIVE_SCORE_GRID_UNAVAILABLE','NATIVE_CONTRACT_REVIEW',
       'NATIVE_LIVE_HANDICAP_UNMAPPED','NATIVE_HANDICAP_UNMAPPED'].includes(reason))return null;
  if(String(saved?.sourceProviderId??'').toUpperCase()!=='ZIZOBET')return null;
  const equal=(a,b)=>String(a??'')===String(b??'');
@@ -166,6 +166,19 @@ export function gradeHeldNativeCombo(line,result){
  }
  // The accepted Zizobet title plus its frozen line and Yes/No selection
  // are sufficient for this explicitly unmapped full-time OR-total family.
+ if(reason==='NATIVE_SCORE_GRID_UNAVAILABLE'){
+  const isCorrectScore=/^(?:(?:1st|first|2nd|second) half\\s*[-:.]\\s*)?correct score$|^correct score rest of match\\s*\\(from\\s*\\d+:\\d+\\)$/i.test(parserMarketName);
+  const grid=Array.isArray(saved.nativeMarketOutcomes)
+   ?saved.nativeMarketOutcomes.map(value=>String(value).trim().match(/^(\\d{1,2})\\s*[:\\-]\\s*(\\d{1,2})$/))
+     .filter(Boolean).map(m=>[Number(m[1]),Number(m[2])]):[];
+  if(isCorrectScore&&grid.length&&grid.length<=500){
+   const repaired={...line,...frozen,
+    live_contract:{version:1,kind:'correct-score-grid',grid},
+    accepted_contract:{...saved,settlementHold:null}};
+   const status=gradeLine(repaired,result);
+   if(['WON','LOST'].includes(status))return status;
+  }
+ }
  if(reason==='NATIVE_PARAMETERS_UNMAPPED'||reason==='NATIVE_FINAL_RULE_UNMAPPED'){
   const orSelection=parseOrTotalSelection(frozen);
   if(orSelection)return gradeOrTotalSelection(orSelection,result?.home_score,result?.away_score);
