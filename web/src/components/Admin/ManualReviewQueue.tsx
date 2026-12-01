@@ -46,12 +46,20 @@ type EventCoverage = {
 };
 type DashboardObservation = {
   id: number;
+  observationType?: 'event' | 'aggregate_dashboard_correction' | string;
   kind: 'goal' | 'corner' | 'card' | string;
   team: 'home' | 'away' | string;
   cardColor?: string | null;
   observedAt: string;
   observedClockMinute: number | null;
   observedClockSecond: number | null;
+  beforeCount?: number;
+  afterCount?: number;
+  phase?: string | null;
+  displayMinute?: number | null;
+  minuteSource?: string | null;
+  retractedAt?: string | null;
+  retractionReason?: string | null;
   counterOrdinal: number;
   eventMinute: number | null;
   eventSeconds: number | null;
@@ -435,6 +443,9 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
           <span className="text-[10px] text-text-secondary">{dashboardObservations.length} regjistrime</span>
         </div>
         {dashboardObservations.length > 0 ? (
+          <p className="text-[10px] text-text-secondary">
+            Këto janë prova të lexuara nga Dashboard-i, jo evente të dyta në kronologjinë kanonike.
+          </p>
           <div className="space-y-2">
             {dashboardObservations.map(observation => {
               const labels: Record<string, string> = {
@@ -456,6 +467,10 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                     ? (observation.cardColor === 'red' ? 'Kartoni i kuq'
                       : observation.cardColor === 'yellow' ? 'Kartoni i verdhë' : 'Karton')
                     : observation.kind;
+              const aggregateCorrection = observation.observationType === 'aggregate_dashboard_correction';
+              const eventLabel = aggregateCorrection
+                ? 'Korrigjim agregat · ' + kindLabel
+                : kindLabel + ' #' + observation.counterOrdinal;
               const clockMinute = observation.observedClockMinute;
               const clockSecond = observation.observedClockSecond;
               const observedClock = clockMinute == null ? 'Ora nuk u ruajt'
@@ -468,7 +483,7 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                 <div key={observation.id} className="rounded-md border border-tertiary bg-primary/70 px-3 py-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold text-white">
-                      {kindLabel} #{observation.counterOrdinal} · {observation.team === 'home'
+                      {eventLabel} · {observation.team === 'home'
                         ? item.homeTeamName || 'Vendasit' : item.awayTeamName || 'Miqtë'}
                     </span>
                     <span className="text-[10px] tabular-nums text-white">
@@ -479,6 +494,19 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                     <span className={statusClass}>{labels[status] ?? status}</span>
                     <span className="text-text-secondary">Vërejtur: {formatDateTime(observation.observedAt)}</span>
                     {eventTime && <span className="text-emerald-200">Minuta nga Timeline: {eventTime}</span>}
+                    {aggregateCorrection && (
+                      <span className="text-amber-200">
+                        Numëruesi: {observation.beforeCount ?? '—'} → {observation.afterCount ?? '—'}.
+                        Ngjarjet individuale nuk u hamendësuan.
+                      </span>
+                    )}
+                    {observation.phase && <span className="text-text-secondary">Faza: {observation.phase}</span>}
+                    {observation.retractionReason && (
+                      <span className="text-rose-200">Korrigjimi: {observation.retractionReason}</span>
+                    )}
+                    {observation.retractedAt && (
+                      <span className="text-text-secondary">U tërhoq: {formatDateTime(observation.retractedAt)}</span>
+                    )}
                     {observation.playerName && <span className="text-white">{observation.playerName}</span>}
                     {observation.providerEventId && <span className="text-text-secondary">ID: {observation.providerEventId}</span>}
                     {observation.confirmationSource && <span className="text-text-secondary">Burimi: {observation.confirmationSource}</span>}
