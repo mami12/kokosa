@@ -180,6 +180,20 @@ function fakeDatabase(){
      if(row){row.status='confirmed-by-final-result';row.confirmation_source='RESULT_FT+ZIZOBET_FINAL_STATS';}
      return {rowCount:row?1:0,rows:[]};
     }
+    if(sql.includes("stable_snapshot_count=stable_snapshot_count+1")){
+     const [matchId,kind,team,color,updatedAt,ordinal]=args;
+     const changed=observations.filter(row=>row.match_id===Number(matchId)&&
+      row.observation_type==='event'&&row.kind===kind&&row.team===team&&
+      (row.card_color??'')===(color??'')&&row.counter_ordinal<=ordinal&&
+      row.status==='provisional'&&Date.parse(row.observed_at)<Date.parse(updatedAt));
+     for(const row of changed){
+      row.status='confirmed-by-stable-dashboard';
+      row.confirmation_source='ZIZOBET_DASHBOARD_STABLE_SNAPSHOT';
+      row.stable_snapshot_count=(row.stable_snapshot_count??0)+1;
+      row.updated_at=updatedAt;
+     }
+     return {rowCount:changed.length,rows:changed.map(row=>({id:row.id}))};
+    }
     if(sql.includes("RESULT_FT_DASHBOARD_MISMATCH")){
      const row=observations.find(item=>item.id===args[0]&&['provisional','manual-review'].includes(item.status));
      if(row){row.status='conflict';row.confirmation_source='RESULT_FT_DASHBOARD_MISMATCH';}
