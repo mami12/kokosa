@@ -919,7 +919,7 @@ export function hasRequiredSettlementEvidence(line, result) {
   // A native quote awaiting rule review must never be graded by a
   // coincidentally similar legacy market-name fallback.
   if(line?.accepted_contract?.settlementHold)
-    return gradeHeldNativeCombo(line,result)!==null;
+    return (gradeHeldNativeCombo(line,result)??gradeVerifiedHeldNativeFinalRule(line,result))!==null;
   line=withFrozenPeriod(line);
   line={...line,market_name:String(line.market_name??'').replace(/^\s*\*+\s*/,'').trim()};
   const aggregateCornerStatus=gradeFinalAggregateCornerTotal(line,result);
