@@ -84,99 +84,189 @@ function dashboardFrame(payload){
 export async function archiveZizobetDashboardObservation(payload,{database=pool}={}){
  const matchId=Number(payload?.matchId);
  if(!Number.isSafeInteger(matchId)||matchId<1||payload?.source!=='zizobet-dashboard')
-  return {stored:0,frames:0,reason:'INVALID_OBSERVATION'};
+  return {stored:0,snapshots:0,frames:0,reason:'INVALID_OBSERVATION'};
  const observed=new Date(payload.observedAt??Date.now());
- if(!Number.isFinite(observed.getTime()))return {stored:0,frames:0,reason:'INVALID_OBSERVED_AT'};
+ if(!Number.isFinite(observed.getTime()))return {stored:0,snapshots:0,frames:0,reason:'INVALID_OBSERVED_AT'};
  const clockMinute=asInt(payload.observedClock?.minute);
  const clockSecond=asInt(payload.observedClock?.second);
  if(clockMinute!=null&&(clockMinute<0||clockMinute>180)||
     clockMinute==null&&clockSecond!=null||
     clockSecond!=null&&(clockSecond<0||clockSecond>59))
-  return {stored:0,frames:0,reason:'INVALID_OBSERVED_CLOCK'};
- const changes=Array.isArray(payload.changes)?payload.changes:[];
+  return {stored:0,snapshots:0,frames:0,reason:'INVALID_OBSERVED_CLOCK'};
+ const pair=(value)=>validPair(value)?{home:Number(value.home),away:Number(value.away)}:null;
+ const score=pair(payload.score),corners=pair(payload.counters?.corner),
+  yellow=pair(payload.counters?.yellow),red=pair(payload.counters?.red);
+ const phase=['first','second','extra_time','penalties'].includes(payload.phase)?payload.phase:null;
  const client=await database.connect();
- let stored=0,frames=0;
+ let stored=0,frames=0,snapshots=0;
  try{
   await client.query('begin');
-  for(const change of changes){
-   const kind=kindForChange(change),team=change?.team==='home'||change?.team==='away'?change.team:null;
-   const color=kind==='card'?cardColorForChange(change):null;
-   const before=asInt(change?.beforeCount),after=asInt(change?.afterCount);
-   if(!kind||!team||before==null||after==null||before===after||
-      kind==='card'&&!color)continue;
-   if(after>before){
-    for(let ordinal=before+1;ordinal<=after;ordinal++){
-     const observationKey=hash([matchId,kind,team,color??'',before,ordinal,observed.toISOString()].join('|'));
-     const values=[matchId,observationKey,kind,team,color,observed,clockMinute,clockSecond,
-      ordinal-1,ordinal,ordinal,JSON.stringify({source:'zizobet-dashboard',delta:1,
-       observedClock:{minute:clockMinute,second:clockSecond},dashboardStatus:payload.finished===true?'FT':'LIVE'})];
-     const result=await client.query(`insert into app_zizobet_dashboard_observation
-      (match_id,observation_key,kind,team,card_color,observed_at,observed_clock_minute,
-       observed_clock_second,before_count,after_count,counter_ordinal,payload)
-      values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb)
-      on conflict(observation_key) do nothing returning id`,values);
-     stored+=result.rowCount??0;
-    }
+  // Dashboard callbacks are asynchronous. Serialize by match and derive deltas
+  // from the last durable snapshot, not process memory, so a restart cannot
+  // silently erase the comparison baseline.
+  await client.query('select pg_advisory_xact_lock(hashtext($1))',['zizobet-dashboard:'+matchId]);
+  const previous=(await client.query(
+   'select * from app_zizobet_dashboard_snapshot where match_id=$1 order by observed_at desc,id desc limit 1',
+   [matchId])).rows[0]??null;
+  if(previous&&observed.getTime()<=new Date(previous.observed_at).getTime()){
+   await client.query('commit');
+   return {stored:0,snapshots:0,frames:0,stale:true};
+  }
+  const snapshotKey=hash([matchId,observed.toISOString()].join('|'));
+  const snapshotValues=[
+   matchId,snapshotKey,observed,clockMinute,clockSecond,phase,payload.finished===true,
+   score?.home??null,score?.away??null,corners?.home??null,corners?.away??null,
+   yellow?.home??null,yellow?.away??null,red?.home??null,red?.away??null,
+   JSON.stringify(payload)
+  ];
+  const snapshotResult=await client.query('insert into app_zizobet_dashboard_snapshot '+
+   '(match_id,snapshot_key,observed_at,observed_clock_minute,observed_clock_second,phase,finished,'+
+   'score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away,payload) '+
+   'values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb) '+
+   'on conflict(snapshot_key) do nothing returning id',snapshotValues);
+  snapshots=snapshotResult.rowCount??0;
+  if(!snapshots){
+   await client.query('commit');
+   return {stored:0,snapshots:0,frames:0,duplicate:true};
+  }
+
+  const createObservation=async({kind,team,color=null,before,after,observationType='event',
+   status='provisional',reason=null})=>{
+   const ordinal=after;
+   const observationKey=hash([matchId,kind,team,color??'',observationType,before,after,observed.toISOString()].join('|'));
+   const detail={
+    source:'zizobet-dashboard',observationType,delta:after-before,
+    observedClock:{minute:clockMinute,second:clockSecond},phase,
+    dashboardStatus:payload.finished===true?'FT':'LIVE',
+    dashboardBefore:{kind,team,color,count:before},
+    dashboardAfter:{kind,team,color,count:after},
+    ...(reason?{reason}: {})
+   };
+   const result=await client.query('insert into app_zizobet_dashboard_observation '+
+    '(match_id,observation_key,observation_type,kind,team,card_color,observed_at,'+
+    'observed_clock_minute,observed_clock_second,before_count,after_count,counter_ordinal,'+
+    'phase,display_minute,minute_source,status,payload) '+
+    "values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'zizobet_dashboard',$15,$16::jsonb) "+
+    'on conflict(observation_key) do nothing returning id',
+    [matchId,observationKey,observationType,kind,team,color,observed,clockMinute,
+     clockSecond,before,after,ordinal,phase,clockMinute,status,JSON.stringify(detail)]);
+   stored+=result.rowCount??0;
+  };
+  const addAggregate=async(kind,team,color,before,after,reason)=>{
+   await createObservation({kind,team,color,before,after,
+    observationType:'aggregate_dashboard_correction',status:'manual-review',reason});
+  };
+  const reverse=async(kind,team,color,before,after)=>{
+   const correction=JSON.stringify({
+    reason:'dashboard_reversal',beforeCount:before,afterCount:after,
+    observedAt:observed.toISOString(),observedClock:{minute:clockMinute,second:clockSecond}
+   });
+   const result=await client.query('update app_zizobet_dashboard_observation '+
+    "set status=case when status='provisional' then 'reversed' else 'conflict' end,"+
+    "confirmation_source='ZIZOBET_DASHBOARD_CORRECTION',"+
+    "retracted_at=case when status='provisional' then $6::timestamptz else retracted_at end,"+
+    "retraction_reason=case when status='provisional' then 'dashboard_reversal' else 'dashboard_reversal_after_confirmation' end,"+
+    "correction=coalesce(correction,'[]'::jsonb)||jsonb_build_array($5::jsonb),"+
+    'updated_at=$6::timestamptz '+
+    "where match_id=$1 and observation_type='event' and kind=$2 and team=$3 "+
+    "and coalesce(card_color,'')=coalesce($4,'') "+
+    "and counter_ordinal>$7 and status in ('provisional','timeline-confirmed','confirmed-by-final-result') "+
+    'returning id',[matchId,kind,team,color,correction,observed,after]);
+   stored+=result.rowCount??0;
+   if(!(result.rowCount??0))await addAggregate(kind,team,color,before,after,
+    'counter_decreased_without_matching_dashboard_event');
+  };
+  const applyDelta=async(kind,team,color,before,after)=>{
+   if(!Number.isSafeInteger(before)||!Number.isSafeInteger(after)||before===after)return;
+   const delta=after-before;
+   if(delta===1){
+    await createObservation({kind,team,color,before,after});
+   }else if(delta>1){
+    // The skipped polls may hide several events and their exact order/minutes.
+    // Keep one audit correction; never fabricate an individual row per count.
+    await addAggregate(kind,team,color,before,after,'dashboard_counter_jump_missing_intermediate_snapshots');
    }else{
-    // A decreasing Dashboard counter is a correction (for example a VAR goal
-    // reversal). Keep the old observation and explicitly revoke its provisional
-    // authority; a Timeline-confirmed event becomes a conflict for manual review.
-    const result=await client.query(`update app_zizobet_dashboard_observation
-      set status=case when status='provisional' then 'reversed' else 'conflict' end,
-       confirmation_source='ZIZOBET_DASHBOARD_CORRECTION',
-       correction=coalesce(correction,'[]'::jsonb)||jsonb_build_array($5::jsonb),
-       updated_at=$6::timestamptz
-      where match_id=$1 and kind=$2 and team=$3
-       and coalesce(card_color,'')=coalesce($4,'')
-       and counter_ordinal>$7 and status in ('provisional','timeline-confirmed','confirmed-by-final-result')
-      returning id`,[matchId,kind,team,color,JSON.stringify({
-        beforeCount:before,afterCount:after,observedAt:observed.toISOString(),
-        observedClock:{minute:clockMinute,second:clockSecond}
-       }),observed,after]);
-    stored+=result.rowCount??0;
+    await reverse(kind,team,color,before,after);
+   }
+  };
+  if(previous){
+   const oldScore={home:asInt(previous.score_home),away:asInt(previous.score_away)};
+   const oldCorners={home:asInt(previous.corners_home),away:asInt(previous.corners_away)};
+   const oldYellow={home:asInt(previous.yellow_home),away:asInt(previous.yellow_away)};
+   const oldRed={home:asInt(previous.red_home),away:asInt(previous.red_away)};
+   if(score&&oldScore.home!=null&&oldScore.away!=null){
+    const homeDelta=score.home-oldScore.home,awayDelta=score.away-oldScore.away;
+    const complex=(homeDelta<0&&awayDelta>0)||(awayDelta<0&&homeDelta>0);
+    if(complex&&(homeDelta!==0||awayDelta!==0)){
+     for(const [team,before,after] of [['home',oldScore.home,score.home],['away',oldScore.away,score.away]]){
+      if(before===after)continue;
+      await addAggregate('goal',team,null,before,after,'complex_dashboard_score_transition_requires_timeline');
+      const detail=JSON.stringify({reason:'complex_dashboard_score_transition',
+       beforeScore:oldScore,afterScore:score,observedAt:observed.toISOString()});
+      const conflict=await client.query('update app_zizobet_dashboard_observation '+
+       "set status='conflict',confirmation_source='ZIZOBET_DASHBOARD_CORRECTION',"+
+       "correction=coalesce(correction,'[]'::jsonb)||jsonb_build_array($4::jsonb),updated_at=$5 "+
+       "where match_id=$1 and kind='goal' and team=$2 and observation_type='event' "+
+       "and status='provisional' returning id",[matchId,team,detail,observed]);
+      stored+=conflict.rowCount??0;
+     }
+    }else{
+     await applyDelta('goal','home',null,oldScore.home,score.home);
+     await applyDelta('goal','away',null,oldScore.away,score.away);
+    }
+   }
+   for(const [kind,color,beforePair,afterPair] of [
+    ['corner',null,oldCorners,corners],['card','yellow',oldYellow,yellow],['card','red',oldRed,red]
+   ]){
+    if(!beforePair||!afterPair)continue;
+    for(const team of ['home','away'])
+     await applyDelta(kind,team,color,beforePair[team],afterPair[team]);
+   }
+  }else{
+   // If the first persisted poll already contains non-zero counters, its
+   // individual event minutes are unknowable. Record one aggregate review item.
+   for(const [kind,color,value] of [
+    ['goal',null,score],['corner',null,corners],['card','yellow',yellow],['card','red',red]
+   ]){
+    if(!value)continue;
+    for(const team of ['home','away'])if(value[team]>0)
+     await addAggregate(kind,team,color,0,value[team],'first_dashboard_snapshot_has_no_zero_baseline');
    }
   }
 
-  // A watched bet needs independently timestamped Dashboard polls even when
-  // counters are unchanged. That lets the settlement gate verify the same
-  // candidate over five minutes without manufacturing extra events.
-  const watching=(await client.query(`select 1 from app_ticket_line l
-   join app_ticket t on t.id=l.ticket_id
-   where l.match_id=$1 and l.status='PENDING' and t.status='PENDING' limit 1`,[matchId])).rowCount>0;
+  // Financial verification frames remain restricted to matches with pending
+  // tickets. The chronology snapshots above are archived for every live match.
+  const watching=(await client.query('select 1 from app_ticket_line l '+
+   'join app_ticket t on t.id=l.ticket_id '+
+   "where l.match_id=$1 and l.status='PENDING' and t.status='PENDING' limit 1",[matchId])).rowCount>0;
   if(watching){
-   const corrections=await client.query(`select count(*)::int as revision
-    from app_zizobet_dashboard_observation
-    where match_id=$1 and status in ('reversed','conflict')`,[matchId]);
+   const corrections=await client.query('select count(*)::int as revision '+
+    'from app_zizobet_dashboard_observation where match_id=$1 and status in (\'reversed\',\'conflict\')',[matchId]);
    const correctionRevision=Number(corrections.rows?.[0]?.revision??0);
    const frame=dashboardFrame({...payload,observedClock:{minute:clockMinute,second:clockSecond},
     correctionRevision});
-   // Hash only material evidence. Clock ticks are sampled at the settlement
-   // recheck cadence (50s), while a counter, phase or VAR change is archived
-   // immediately. This avoids one database row for every 1-second clock tick.
    const fingerprintFrame={...frame};
    delete fingerprintFrame.clock;
    delete fingerprintFrame.observedClock;
    const fingerprint=hash(JSON.stringify(fingerprintFrame));
-   const saved=await client.query(`insert into app_live_event_frame(match_id,fingerprint,payload,observed_at)
-    select $1,$2,$3::jsonb,$4::timestamptz
-    where $2 is distinct from (
-      select fingerprint from app_live_event_frame
-      where match_id=$1 order by observed_at desc,id desc limit 1
-    ) or not exists(select 1 from app_live_event_frame where match_id=$1)
-      or coalesce((select observed_at from app_live_event_frame
-       where match_id=$1 order by observed_at desc,id desc limit 1),
-       '-infinity'::timestamptz)<=$4::timestamptz-interval '45 seconds'`,[matchId,fingerprint,JSON.stringify(frame),observed]);
+   const saved=await client.query('insert into app_live_event_frame(match_id,fingerprint,payload,observed_at) '+
+    'select $1,$2,$3::jsonb,$4::timestamptz '+
+    'where $2 is distinct from (select fingerprint from app_live_event_frame '+
+    'where match_id=$1 order by observed_at desc,id desc limit 1) '+
+    'or not exists(select 1 from app_live_event_frame where match_id=$1) '+
+    'or coalesce((select observed_at from app_live_event_frame where match_id=$1 '+
+    'order by observed_at desc,id desc limit 1),\'-infinity\'::timestamptz)<=$4::timestamptz-interval \'45 seconds\'',
+    [matchId,fingerprint,JSON.stringify(frame),observed]);
    frames=saved.rowCount??0;
-   await client.query(`insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)
-    on conflict(match_id) do update set last_seen_at=excluded.last_seen_at
-    where app_live_event_cursor.last_seen_at<excluded.last_seen_at`,[matchId,observed]);
+   await client.query('insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2) '+
+    'on conflict(match_id) do update set last_seen_at=excluded.last_seen_at '+
+    'where app_live_event_cursor.last_seen_at<excluded.last_seen_at',[matchId,observed]);
   }
   await client.query('commit');
-  return {stored,frames};
+  return {stored,snapshots,frames};
  }catch(error){await client.query('rollback').catch(()=>{});throw error;}
  finally{client.release();}
 }
-
 /** Correlate provisional Dashboard increments with the real provider Timeline. */
 export async function confirmZizobetDashboardObservationsFromTimeline(matchId,events,{database=pool,now=()=>new Date()}={}){
  const id=Number(matchId);
@@ -216,13 +306,15 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
    const result=await client.query(`update app_zizobet_dashboard_observation
     set status=case when status in ('reversed','conflict') then 'conflict' else 'timeline-confirmed' end,
      confirmation_source='ZIZOBET_TIMELINE',
-     event_minute=$6,event_seconds=$7,provider_event_id=$8,player_name=$9,
-     updated_at=$10
-    where match_id=$1 and kind=$2 and team=$3
-     and coalesce(card_color,'')=coalesce($4,'') and counter_ordinal=$5
-     and status in ('provisional','confirmed-by-final-result','reversed','conflict')
+     event_minute=$6,event_seconds=$7,display_minute=$6,minute_source='zizobet_timeline',
+     phase=coalesce($10,phase),provider_event_id=$8,player_name=$9,updated_at=$11
+    where id=(select id from app_zizobet_dashboard_observation
+     where match_id=$1 and observation_type='event' and kind=$2 and team=$3
+      and coalesce(card_color,'')=coalesce($4,'') and counter_ordinal=$5
+      and status in ('provisional','confirmed-by-final-result','reversed','conflict')
+     order by observed_at desc,id desc limit 1)
     returning status`,[id,event.kind,event.team,event.color,event.ordinal,event.minute,
-     event.seconds,event.eventId,event.player,now()]);
+     event.seconds,event.eventId,event.player,event.phase??null,now()]);
    for(const row of result.rows){
     if(row.status==='timeline-confirmed')confirmed++;
     else conflicts++;
@@ -240,7 +332,7 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
  const client=await database.connect();
  let confirmed=0,conflicts=0,examined=0;
  try{
-  const {rows}=await client.query(`select o.match_id,o.id,o.kind,o.team,o.card_color,o.counter_ordinal,
+  const {rows}=await client.query(`select o.match_id,o.id,o.kind,o.team,o.card_color,o.counter_ordinal,o.observation_type,o.after_count,
     r.home_score,r.away_score,r.corners_home,r.corners_away,r.cards_home,r.cards_away,
     r.statistics,r.source
    from app_zizobet_dashboard_observation o
@@ -261,7 +353,7 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
     finalCount=asInt(stats?.[field]?.[side]);
    }
    if(finalCount==null)continue;
-   if(Number(row.counter_ordinal)<=finalCount){
+   if(Number(row.after_count??row.counter_ordinal)<=finalCount){
     const result=await client.query(`update app_zizobet_dashboard_observation
       set status='confirmed-by-final-result',
        confirmation_source='RESULT_FT+ZIZOBET_FINAL_STATS',updated_at=now()
