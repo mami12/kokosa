@@ -317,6 +317,10 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
     "and counter_ordinal>$7 and status in ('provisional','timeline-confirmed','confirmed-by-stable-dashboard','confirmed-by-final-result') "+
     'returning id',[matchId,kind,team,color,correction,observed,after]);
    stored+=result.rowCount??0;
+   if(result.rows?.length)for(const row of result.rows){
+    await client.query('update app_match_event_fact set active=false,observed_at=$2 where dashboard_observation_id=$1',
+     [row.id,observed]);
+   }
    if(!(result.rowCount??0))await addAggregate(kind,team,color,before,after,
     'counter_decreased_without_matching_dashboard_event');
   };
