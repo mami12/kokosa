@@ -1,6 +1,6 @@
 import {displayTeamStatistics,displayGoalIntervals} from './display-stats.mjs';
 import {primaryGoalDisplay} from './primary-goal-display.mjs';
-import {enrichPrimaryActors} from './primary-actor-enrichment.mjs';
+import {enrichPrimaryActors,enrichDashboardActors} from './primary-actor-enrichment.mjs';
 import {SUPPLEMENTAL_INCIDENT_SQL,fotMobIncidents,fotMobLivetickerIncidents,backupIncidents,rawProviderIncidents,storeSupplementalIncidents} from './supplemental-incidents.mjs';
 import {teamStatisticsFromRow,verifiedFinalStatistics} from '../match-statistics.mjs';
 import {compareFinalStatistics,settlementStatisticFields} from '../ledger/settlement-review.mjs';
@@ -168,13 +168,18 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   }
   return uniqueFixture(row,list);
  }
- async function collect(provider,m,ttl=0){
+ async function collect(provider,m,ttl=0,options={}){
   const get=path=>api(provider,path,ttl);
   if(provider==='bsd'){
    const f=await get(`/events/${m.id}/`),availability=await get(`/events/${m.id}/availability/`);
    const inc=await get(`/events/${m.id}/incidents/`),stats=await get(`/events/${m.id}/stats/`),lineups=await get(`/events/${m.id}/lineups/`);
-   return {...normalizeBsd(f,inc,stats,lineups,availability),...bsdTimedIncidents(inc.incidents),
-     otherIncidents:rawProviderIncidents(provider,inc.incidents),sourcePayload:{incidents:inc,statistics:stats}};
+   let commentary=null;
+   if(options.includeCommentary===true){
+    try{commentary=await get(`/events/${m.id}/commentary/`);}
+    catch{commentary={has_play_by_play:false,commentary:null};}
+   }
+   return {...normalizeBsd(f,inc,stats,lineups,availability),...bsdTimedIncidents(inc.incidents,commentary,availability),
+     otherIncidents:rawProviderIncidents(provider,inc.incidents),sourcePayload:{incidents:inc,commentary,statistics:stats}};
   }
   if(provider==='goalapi'){
    const detail=await get('/fixtures/'+m.id),e=await get('/fixtures/'+m.id+'/events'),l=await get('/fixtures/'+m.id+'/lineups');
@@ -397,9 +402,13 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    }
    // Zizobet remains first choice. A complete fallback timeline is stored
    // separately and is considered only when the primary event kind is missing.
-   let primaryFacts=[],primaryGoal=null,primaryActors=[],goalCoverage=null;
+   let primaryFacts=[],primaryGoal=null,primaryActors=[],dashboardActors=[],goalCoverage=null;
    const actorSQL="select provider_event_id,kind,minute,team,card_color,player_name,aiscore_player_name,aiscore_verified,own_goal,supplemental_player_name,supplemental_verified from app_match_event_fact where match_id=$1 and provider='zizobet' and kind in ('goal','card','foul','corner') and active=true";
    const refreshActors=async()=>{primaryActors=(await runQuery(actorSQL,[Number(id)])).rows;return primaryActors;};
+   const dashboardActorSQL="select dashboard_observation_id,kind,minute,team,card_color,counter_ordinal,player_name,supplemental_player_name,supplemental_actor_provider,supplemental_verified,active from app_match_event_fact where match_id=$1 and provider='zizobet-dashboard' and kind in ('goal','card') and active=true";
+   const refreshDashboardActors=async()=>{dashboardActors=(await runQuery(dashboardActorSQL,[Number(id)])).rows;return dashboardActors;};
+   const needsDashboardActors=()=>dashboardActors.some(f=>['goal','card'].includes(f.kind)&&
+     !f.player_name&&!(f.supplemental_verified&&f.supplemental_player_name));
    const needsActors=()=>primaryActors.some(f=>['goal','card','foul'].includes(f.kind)&&
      !f.player_name&&!(f.aiscore_verified&&f.aiscore_player_name)&&
      !(f.supplemental_verified&&f.supplemental_player_name));
@@ -409,6 +418,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
       "from app_match_event_coverage where match_id=$1 and provider='zizobet' and kind='goal'",
       [Number(id)])).rows[0];
     await refreshActors();
+    await refreshDashboardActors();
     if(coverage){
      goalCoverage=coverage;
      primaryFacts=(await runQuery(
@@ -430,7 +440,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    // Even when Zizobet reports goals but its incident timeline is missing,
    // an opened match still needs a source-labelled scorer history.
    // Enrichment attaches only to a Zizobet incident, never an inferred goal.
-   const needsAnyActors=()=>needsActors();
+   const needsAnyActors=()=>needsActors()||needsDashboardActors();
    const needsFotMobActors=()=>primaryActors.some(f=>f.kind==='card'&&
      !f.player_name&&!(f.aiscore_verified&&f.aiscore_player_name)&&
      !(f.supplemental_verified&&f.supplemental_player_name));
@@ -580,6 +590,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
         // the settlement ledger only after independent score and counter checks.
         await enrichPrimaryActors(Number(id),'fotmob',primaryActors,cardIncidents,{execute:runQuery});
         await refreshActors();
+        await enrichDashboardActors(Number(id),'fotmob',dashboardActors,cardIncidents,{execute:runQuery});
+        await refreshDashboardActors();
        }catch(error){
         console.warn('[supplemental incident archive]',String(error?.message??error));
        }
@@ -673,6 +685,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    }
    if(needsAnyActors()){
     const fallback=await providerOrder('missing-player-events');
+    if(env.BSD_API_KEY)fallback.splice(0,fallback.length,'bsd',...fallback.filter(provider=>provider!=='bsd'));
     for(const provider of fallback){
      try{
       const fixture=mapping[provider]??await discover(provider,row);
@@ -686,6 +699,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
        await enrichPrimaryActors(Number(id),provider,primaryActors,incidents,
          {execute:runQuery});
        await refreshActors();
+       await enrichDashboardActors(Number(id),provider,dashboardActors,incidents,{execute:runQuery});
+       await refreshDashboardActors();
       }
       if(!needsAnyActors())break;
      }catch(error){
@@ -775,7 +790,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    try{
     const fixture=await discover(provider,row);
     if(!fixture||!(await finalFixture(provider,fixture)))continue;
-    const evidence=await collect(provider,fixture);
+    const evidence=await collect(provider,fixture,0,{includeCommentary:requestedKinds.some(kind=>kind==='corner'||kind==='card')});
     const validScore=value=>value!=null&&value!==''&&Number.isSafeInteger(Number(value))&&Number(value)>=0&&Number(value)<=99;
     if(evidence.final!==true||evidence.complete!==true||
        !validScore(evidence.homeScore)||!validScore(evidence.awayScore))continue;

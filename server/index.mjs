@@ -1236,8 +1236,10 @@ async function boot() {
       },
       onHistoryConfirmed:info=>{
         if(!ledgerReady||shuttingDown)return;
-        if(Array.isArray(info?.events)&&info.events.length){
-          trackBackground(confirmZizobetDashboardObservationsFromTimeline(info.matchId,info.events)
+        const confirmedKinds=Array.isArray(info?.kinds)?info.kinds:[];
+        if((Array.isArray(info?.events)&&info.events.length)||confirmedKinds.length){
+          trackBackground(confirmZizobetDashboardObservationsFromTimeline(info.matchId,
+            Array.isArray(info?.events)?info.events:[],{confirmedKinds})
             .catch(error=>console.warn('[zizobet] confirmed Dashboard reconciliation:',info?.matchId,error?.message)));
         }
         const newlyConfirmed=Array.isArray(info?.newlyConfirmed)?info.newlyConfirmed:[];

@@ -1,5 +1,6 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
+import {enrichDashboardActors} from '../server/stats-providers/primary-actor-enrichment.mjs';
 import {
  archiveZizobetDashboardObservation,
  confirmZizobetDashboardObservationsFromTimeline,
@@ -8,222 +9,595 @@ import {
 } from '../server/ledger/zizobet-dashboard-observations.mjs';
 
 function fakeDatabase(){
- const observations=[];
- const frames=[];
- const finals=new Map();
+ const observations=[],snapshots=[],frames=[],facts=[],coverage=[],sourceStates=[],finals=new Map(),watching=new Set();
  const client={
   async query(sql,args=[]){
    if(['begin','commit','rollback'].includes(sql))return {rowCount:0,rows:[]};
-   if(sql.startsWith('insert into app_zizobet_dashboard_observation')){
-    const [matchId,key,kind,team,color,observedAt,clockMinute,clockSecond,beforeCount,afterCount,ordinal,payload]=args;
+   if(sql.includes('pg_advisory_xact_lock'))return {rowCount:1,rows:[{}]};
+   if(sql.startsWith('select * from app_zizobet_dashboard_snapshot')){
+    const id=Number(args[0]);
+    const row=snapshots.filter(x=>x.match_id===id).sort((a,b)=>Date.parse(b.observed_at)-Date.parse(a.observed_at))[0]??null;
+    return {rowCount:row?1:0,rows:row?[row]:[]};
+   }
+   if(sql.startsWith('insert into app_zizobet_dashboard_snapshot')){
+    const [matchId,key,observedAt,clockMinute,clockSecond,phase,finished,
+     scoreHome,scoreAway,cornersHome,cornersAway,yellowHome,yellowAway,redHome,redAway,
+     foulsHome,foulsAway,payload]=args;
+    if(snapshots.some(row=>row.snapshot_key===key))return {rowCount:0,rows:[]};
+    const row={id:snapshots.length+1,match_id:Number(matchId),snapshot_key:key,
+     observed_at:observedAt,observed_clock_minute:clockMinute,observed_clock_second:clockSecond,
+     phase,finished,score_home:scoreHome,score_away:scoreAway,corners_home:cornersHome,
+     corners_away:cornersAway,yellow_home:yellowHome,yellow_away:yellowAway,
+     red_home:redHome,red_away:redAway,fouls_home:foulsHome,fouls_away:foulsAway,
+     payload:JSON.parse(payload)};
+    snapshots.push(row);
+    return {rowCount:1,rows:[{id:row.id}]};
+   }
+   if(sql.startsWith('insert into app_zizobet_dashboard_observation')&&sql.includes("values($1,$2,'event'")){
+    const [matchId,key,kind,team,color,observedAt,clockMinute,clockSecond,beforeCount,afterCount,
+     ordinal,phase,displayMinute,eventMinute,eventSeconds,eventId,player,payload]=args;
     if(observations.some(row=>row.observation_key===key))return {rowCount:0,rows:[]};
-    observations.push({id:observations.length+1,match_id:Number(matchId),observation_key:key,
-     kind,team,card_color:color,observed_at:observedAt,observed_clock_minute:clockMinute,
-     observed_clock_second:clockSecond,before_count:beforeCount,after_count:afterCount,
-     counter_ordinal:ordinal,event_minute:null,event_seconds:null,provider_event_id:null,
-     player_name:null,status:'provisional',confirmation_source:null,payload});
-    return {rowCount:1,rows:[{id:observations.length}]};
+    const row={id:observations.length+1,match_id:Number(matchId),observation_key:key,
+     observation_type:'event',kind,team,card_color:color,observed_at:observedAt,
+     observed_clock_minute:clockMinute,observed_clock_second:clockSecond,before_count:beforeCount,
+     after_count:afterCount,counter_ordinal:ordinal,phase,display_minute:displayMinute,
+     minute_source:'zizobet_timeline',event_minute:eventMinute,event_seconds:eventSeconds,
+     provider_event_id:eventId,player_name:player,status:'timeline-confirmed',
+     confirmation_source:'ZIZOBET_TIMELINE',payload:JSON.parse(payload)};
+    observations.push(row);
+    return {rowCount:1,rows:[{id:row.id}]};
+   }
+   if(sql.startsWith('insert into app_zizobet_dashboard_observation')){
+    const [matchId,key,observationType,kind,team,color,observedAt,clockMinute,clockSecond,
+     beforeCount,afterCount,ordinal,phase,displayMinute,status,payload]=args;
+    if(observations.some(row=>row.observation_key===key))return {rowCount:0,rows:[]};
+    const row={id:observations.length+1,match_id:Number(matchId),observation_key:key,
+     observation_type:observationType,kind,team,card_color:color,observed_at:observedAt,
+     observed_clock_minute:clockMinute,observed_clock_second:clockSecond,
+     before_count:beforeCount,after_count:afterCount,counter_ordinal:ordinal,phase,
+     display_minute:displayMinute,minute_source:'zizobet_dashboard',
+     event_minute:null,event_seconds:null,provider_event_id:null,player_name:null,
+     retracted_at:null,retraction_reason:null,status,confirmation_source:null,
+     payload:JSON.parse(payload)};
+    observations.push(row);
+    return {rowCount:1,rows:[{id:row.id}]};
+   }
+   if(sql.startsWith('select id,kind,card_color,observed_at')||sql.startsWith('select id,kind,team,card_color,observed_at')){
+    const [matchId,kind]=args;
+    const rows=observations.filter(row=>row.match_id===Number(matchId)&&row.kind===kind&&
+     row.observation_type==='event'&&['confirmed-by-stable-dashboard','confirmed-by-final-result','timeline-confirmed'].includes(row.status))
+     .map(row=>({...row}));
+    return {rowCount:rows.length,rows};
+   }
+   if(sql.replace(/\s+/g,' ').trim().startsWith('select count(*) filter')){
+    const [matchId,kind]=args;
+    const rows=facts.filter(row=>row.match_id===Number(matchId)&&row.kind===kind&&row.active);
+    return {rowCount:1,rows:[{
+     home:rows.filter(row=>row.team==='home').length,away:rows.filter(row=>row.team==='away').length,
+     yellow_home:rows.filter(row=>row.team==='home'&&row.card_color==='yellow').length,
+     yellow_away:rows.filter(row=>row.team==='away'&&row.card_color==='yellow').length,
+     red_home:rows.filter(row=>row.team==='home'&&row.card_color==='red').length,
+     red_away:rows.filter(row=>row.team==='away'&&row.card_color==='red').length
+    }]};
+   }
+   if(sql.startsWith('select count(*)::int as n')){
+    const [matchId,kind]=args;
+    const aggregate=sql.includes("observation_type='aggregate_dashboard_correction'");
+    const rows=observations.filter(row=>row.match_id===Number(matchId)&&row.kind===kind&&
+     (aggregate?row.observation_type==='aggregate_dashboard_correction'&&row.status!=='timeline-confirmed':
+      row.observation_type==='event'&&['provisional','reversed','conflict','manual-review'].includes(row.status)));
+    return {rowCount:1,rows:[{n:rows.length}]};
+   }
+   if(sql.startsWith('insert into app_match_event_fact')){
+    const [matchId,eventId,kind,team,minute,seconds,player,color,phase,observationId,ordinal,minuteSource,clockMinute,clockSecond]=args;
+    let row=facts.find(item=>item.match_id===Number(matchId)&&item.event_id===eventId&&item.kind===kind);
+    if(!row){row={match_id:Number(matchId),event_id:eventId,kind};facts.push(row);}
+    Object.assign(row,{team,minute,seconds,player_name:player,card_color:color,phase,
+     dashboard_observation_id:Number(observationId),counter_ordinal:Number(ordinal),minute_source:minuteSource,
+     source_clock_minute:clockMinute,source_clock_second:clockSecond,provider:'zizobet-dashboard',active:true});
+    return {rowCount:1,rows:[]};
+   }
+   if(sql.startsWith('update app_match_event_fact set active=false')){
+    const [observationId,observedAt]=args;
+    const row=facts.find(item=>item.dashboard_observation_id===Number(observationId));
+    if(row){row.active=false;row.observed_at=observedAt;}
+    return {rowCount:row?1:0,rows:[]};
+   }
+   if(sql.startsWith('update app_match_event_fact set minute=$2')){
+    const [observationId,minute,seconds,phase,player,observedAt]=args;
+    const row=facts.find(item=>item.dashboard_observation_id===Number(observationId));
+    if(row)Object.assign(row,{minute,seconds:seconds??row.seconds,phase:phase??row.phase,
+     player_name:player??row.player_name,minute_source:'zizobet_timeline',active:true,observed_at:observedAt});
+    return {rowCount:row?1:0,rows:[]};
+   }
+   if(sql.startsWith('insert into app_match_event_coverage')){
+    const [matchId,kind,through,home,away,complete,observedAt,confirmedAt,cardColorsVerified,signature,confirmationSafe,
+     dashboardHome,dashboardAway,yellowHome,yellowAway,redHome,redAway,countComplete,countConfirmedAt]=args;
+    const row={match_id:Number(matchId),provider:'zizobet-dashboard',kind,through_minute:through,
+     count_home:home,count_away:away,complete,observed_at:observedAt,confirmed_at:confirmationSafe?observedAt:null,
+     card_colors_verified:cardColorsVerified,sample_signature:signature,
+     dashboard_count_home:dashboardHome,dashboard_count_away:dashboardAway,
+     dashboard_yellow_home:yellowHome,dashboard_yellow_away:yellowAway,
+     dashboard_red_home:redHome,dashboard_red_away:redAway,
+     dashboard_count_complete:countComplete,dashboard_count_confirmed_at:countConfirmedAt};
+    const old=coverage.find(item=>item.match_id===Number(matchId)&&item.kind===kind);
+    if(old)Object.assign(old,row);else coverage.push(row);
+    return {rowCount:1,rows:[]};
+   }
+   if(sql.startsWith('insert into app_match_event_source_state')){
+    const [matchId,complete,truncated,kind,observedAt]=args;
+    const old=sourceStates.find(item=>item.match_id===Number(matchId));
+    if(old){old.complete=complete;old.truncated=truncated;if(!old.kinds.includes(kind))old.kinds.push(kind);}
+    else sourceStates.push({match_id:Number(matchId),complete,truncated,kinds:[kind],observed_at:observedAt});
+    return {rowCount:1,rows:[]};
+   }
+   if(sql.startsWith('select id from app_zizobet_dashboard_observation')&&sql.includes("status='timeline-confirmed'")){
+    const [matchId,kind,team,color,ordinal]=args;
+    const rows=observations.filter(row=>row.match_id===Number(matchId)&&
+     row.observation_type==='event'&&row.kind===kind&&row.team===team&&
+     (row.card_color??'')===(color??'')&&row.counter_ordinal===ordinal&&
+     row.status==='timeline-confirmed').sort((a,b)=>Date.parse(b.observed_at)-Date.parse(a.observed_at));
+    return {rowCount:rows.length,rows:rows.slice(0,1).map(row=>({id:row.id}))};
+   }
+   if(sql.startsWith('select id from app_zizobet_dashboard_observation')&&sql.includes("status='timeline-confirmed'")){
+    const [matchId,kind,team,color,ordinal]=args;
+    const rows=observations.filter(row=>row.match_id===Number(matchId)&&
+     row.observation_type==='event'&&row.kind===kind&&row.team===team&&
+     (row.card_color??'')===(color??'')&&row.counter_ordinal===ordinal&&
+     row.status==='timeline-confirmed').sort((a,b)=>Date.parse(b.observed_at)-Date.parse(a.observed_at));
+    return {rowCount:rows.length,rows:rows.slice(0,1).map(row=>({id:row.id}))};
+   }
+   if(sql.startsWith('select id,kind,team,card_color,counter_ordinal,status')){
+    const [matchId,kinds]=args;
+    const rows=observations.filter(row=>row.match_id===Number(matchId)&&
+     row.observation_type==='event'&&kinds.includes(row.kind)&&
+     ['reversed','conflict'].includes(row.status)).map(row=>({...row}));
+    return {rowCount:rows.length,rows};
+   }
+   if(sql.startsWith('select id,kind,team,card_color,before_count')){
+    const [matchId]=args;
+    const rows=observations.filter(row=>row.match_id===Number(matchId)&&
+     row.observation_type==='aggregate_dashboard_correction'&&row.status==='manual-review').map(row=>({...row}));
+    return {rowCount:rows.length,rows};
+   }
+   if(sql.startsWith('update app_zizobet_dashboard_observation')&&sql.includes("ZIZOBET_TIMELINE_RANGE")){
+    const [id,correction,updatedAt]=args;
+    const row=observations.find(item=>item.id===Number(id));
+    if(row){row.status='timeline-confirmed';row.confirmation_source='ZIZOBET_TIMELINE_RANGE';
+     row.correction=[...(row.correction??[]),JSON.parse(correction)];row.updated_at=updatedAt;}
+    return {rowCount:row?1:0,rows:[]};
    }
    if(sql.startsWith('update app_zizobet_dashboard_observation')){
-    if(sql.includes("confirmation_source='ZIZOBET_TIMELINE'")){
-     const [matchId,kind,team,color,ordinal,minute,seconds,eventId,player,updatedAt]=args;
-     const changed=observations.filter(row=>row.match_id===Number(matchId)&&row.kind===kind&&
-      row.team===team&&(row.card_color??'')===(color??'')&&row.counter_ordinal===ordinal&&
-      ['provisional','confirmed-by-final-result','reversed','conflict'].includes(row.status));
-     for(const row of changed){
-      row.status=['reversed','conflict'].includes(row.status)?'conflict':'timeline-confirmed';
-      row.confirmation_source='ZIZOBET_TIMELINE';
-      row.event_minute=minute;row.event_seconds=seconds;row.provider_event_id=eventId;
-      row.player_name=player;row.updated_at=updatedAt;
+    if(sql.includes("ZIZOBET_TIMELINE_RECONCILIATION")&&sql.includes("returning id")){
+     const [id,updatedAt,correction]=args;
+     const row=observations.find(item=>item.id===Number(id));
+     if(row){
+      row.status='reversed';row.confirmation_source='ZIZOBET_TIMELINE_RECONCILIATION';
+      row.retracted_at=row.retracted_at??updatedAt;
+      row.retraction_reason=sql.includes('superseded_by_current_timeline_event')
+       ?'superseded_by_current_timeline_event':'timeline_confirms_dashboard_reversal';
+      row.correction=[...(row.correction??[]),JSON.parse(correction)];row.updated_at=updatedAt;
      }
-     return {rowCount:changed.length,rows:changed.map(row=>({status:row.status}))};
+     return {rowCount:row?1:0,rows:row?[{id:row.id}]:[]};
     }
-    if(sql.includes("confirmation_source='ZIZOBET_DASHBOARD_CORRECTION'")){
+    if(sql.includes("confirmation_source='ZIZOBET_TIMELINE'")){
+     const [matchId,kind,team,color,ordinal,minute,seconds,eventId,player,phase,updatedAt]=args;
+     const row=observations.filter(x=>x.match_id===Number(matchId)&&x.observation_type==='event'&&
+      x.kind===kind&&x.team===team&&(x.card_color??'')===(color??'')&&x.counter_ordinal===ordinal&&
+      ['provisional','confirmed-by-stable-dashboard','confirmed-by-final-result','reversed','conflict'].includes(x.status))
+      .sort((a,b)=>Math.abs(Number(a.display_minute??a.observed_clock_minute??minute)-minute)-
+       Math.abs(Number(b.display_minute??b.observed_clock_minute??minute)-minute)||
+       Math.abs(Number(a.observed_clock_second??0)-Number(seconds??0)%60)-
+       Math.abs(Number(b.observed_clock_second??0)-Number(seconds??0)%60)||
+       Date.parse(b.observed_at)-Date.parse(a.observed_at))[0];
+     if(row){
+      row.status='timeline-confirmed';
+      row.confirmation_source='ZIZOBET_TIMELINE';row.event_minute=minute;
+      row.event_seconds=seconds;row.display_minute=minute;row.minute_source='zizobet_timeline';
+      row.phase=phase??row.phase;row.provider_event_id=eventId;row.player_name=player;row.updated_at=updatedAt;
+     }
+     return {rowCount:row?1:0,rows:row?[{status:row.status}]:[]};
+    }
+    if(sql.includes("retracted_at=case")){
      const [matchId,kind,team,color,correction,updatedAt,after]=args;
-     const changed=observations.filter(row=>row.match_id===Number(matchId)&&row.kind===kind&&
-      row.team===team&&(row.card_color??'')===(color??'')&&row.counter_ordinal>after&&
-      ['provisional','timeline-confirmed','confirmed-by-final-result'].includes(row.status));
+     const changed=observations.filter(row=>row.match_id===Number(matchId)&&row.observation_type==='event'&&
+      row.kind===kind&&row.team===team&&(row.card_color??'')===(color??'')&&
+      row.counter_ordinal>after&&['provisional','timeline-confirmed','confirmed-by-stable-dashboard','confirmed-by-final-result'].includes(row.status));
      for(const row of changed){
-      row.status=row.status==='provisional'?'reversed':'conflict';
+      const prior=row.status;row.status=prior==='provisional'?'reversed':'conflict';
       row.confirmation_source='ZIZOBET_DASHBOARD_CORRECTION';
-      row.correction=correction;row.updated_at=updatedAt;
+      row.retracted_at=prior==='provisional'?updatedAt:row.retracted_at;
+      row.retraction_reason=prior==='provisional'?'dashboard_reversal':'dashboard_reversal_after_confirmation';
+      row.correction=[...(row.correction??[]),JSON.parse(correction)];
      }
      return {rowCount:changed.length,rows:changed.map(row=>({id:row.id}))};
     }
-    if(sql.includes("status='confirmed-by-final-result'")){
-     const row=observations.find(item=>item.id===args[0]&&item.status==='provisional');
+    if(sql.includes("where match_id=$1 and kind='goal'")&&sql.includes("status='conflict'")){
+     const [matchId,team,detail,updatedAt]=args;
+     const changed=observations.filter(row=>row.match_id===Number(matchId)&&row.kind==='goal'&&
+      row.team===team&&row.observation_type==='event'&&row.status==='provisional');
+     for(const row of changed){row.status='conflict';row.confirmation_source='ZIZOBET_DASHBOARD_CORRECTION';row.updated_at=updatedAt;}
+     return {rowCount:changed.length,rows:changed.map(row=>({id:row.id}))};
+    }
+    if(sql.includes("set status='confirmed-by-final-result'")){
+     const row=observations.find(item=>item.id===args[0]&&['provisional','manual-review'].includes(item.status));
      if(row){row.status='confirmed-by-final-result';row.confirmation_source='RESULT_FT+ZIZOBET_FINAL_STATS';}
      return {rowCount:row?1:0,rows:[]};
     }
-    if(sql.includes("status='conflict'")){
-     const row=observations.find(item=>item.id===args[0]&&item.status==='provisional');
+    if(sql.includes("stable_snapshot_count=stable_snapshot_count+1")){
+     const [matchId,kind,team,color,updatedAt,ordinal]=args;
+     const changed=observations.filter(row=>row.match_id===Number(matchId)&&
+      row.observation_type==='event'&&row.kind===kind&&row.team===team&&
+      (row.card_color??'')===(color??'')&&row.counter_ordinal<=ordinal&&
+      row.status==='provisional'&&Date.parse(row.observed_at)<Date.parse(updatedAt));
+     for(const row of changed){
+      row.status='confirmed-by-stable-dashboard';
+      row.confirmation_source='ZIZOBET_DASHBOARD_STABLE_SNAPSHOT';
+      row.stable_snapshot_count=(row.stable_snapshot_count??0)+1;
+      row.updated_at=updatedAt;
+     }
+     return {rowCount:changed.length,rows:changed.map(row=>({id:row.id}))};
+    }
+    if(sql.includes("RESULT_FT_DASHBOARD_MISMATCH")){
+     const row=observations.find(item=>item.id===args[0]&&['provisional','manual-review'].includes(item.status));
      if(row){row.status='conflict';row.confirmation_source='RESULT_FT_DASHBOARD_MISMATCH';}
      return {rowCount:row?1:0,rows:[]};
     }
-    throw Error('Unexpected dashboard observation UPDATE: '+sql);
+    throw Error('Unexpected Dashboard UPDATE: '+sql);
    }
    if(sql.replace(/\s+/g,' ').trim().startsWith('select count(*)::int as revision from app_zizobet_dashboard_observation')){
     const revision=observations.filter(row=>row.match_id===Number(args[0])&&
      ['reversed','conflict'].includes(row.status)).length;
     return {rowCount:1,rows:[{revision}]};
    }
-   if(sql.startsWith('select 1 from app_ticket_line'))return {rowCount:1,rows:[{}]};
+   if(sql.startsWith('select 1 from app_ticket_line'))return {rowCount:watching.has(Number(args[0]))?1:0,rows:[]};
    if(sql.startsWith('insert into app_live_event_frame')){
     frames.push({match_id:Number(args[0]),fingerprint:args[1],payload:JSON.parse(args[2]),observed_at:args[3]});
     return {rowCount:1,rows:[]};
    }
    if(sql.startsWith('insert into app_live_event_cursor'))return {rowCount:1,rows:[]};
+   if(sql.includes('from app_zizobet_dashboard_snapshot s')&&sql.includes('join app_match_result r')){
+    const rows=snapshots.filter(snapshot=>snapshot.finished===true&&finals.has(snapshot.match_id))
+     .sort((a,b)=>a.match_id-b.match_id||Date.parse(b.observed_at)-Date.parse(a.observed_at))
+     .filter((row,index,all)=>index===all.findIndex(item=>item.match_id===row.match_id))
+     .map(snapshot=>({match_id:snapshot.match_id,...finals.get(snapshot.match_id)}));
+    return {rowCount:rows.length,rows};
+   }
+   if(sql.includes("from app_match_result where match_id=$1 and source='ZIZOBET'")){
+    const row=finals.get(Number(args[0]))??null;
+    return {rowCount:row?1:0,rows:row?[row]:[]};
+   }
    if(sql.includes('from app_zizobet_dashboard_observation o')&&sql.includes('join app_match_result r')){
-    const rows=observations.filter(row=>row.status==='provisional').flatMap(row=>{
+    const rows=observations.filter(row=>['provisional','confirmed-by-stable-dashboard','manual-review'].includes(row.status)).flatMap(row=>{
      const result=finals.get(row.match_id);
      return result?[{
-      match_id:row.match_id,id:row.id,kind:row.kind,team:row.team,
-      card_color:row.card_color,counter_ordinal:row.counter_ordinal,
+      match_id:row.match_id,id:row.id,kind:row.kind,team:row.team,card_color:row.card_color,
+      counter_ordinal:row.counter_ordinal,observation_type:row.observation_type,after_count:row.after_count,
       ...result
      }]:[];
     });
     return {rowCount:rows.length,rows};
    }
-   if(sql.startsWith('select id,kind,team,card_color,observed_at')){
-    const [matchId]=args;
-    return {rowCount:observations.filter(row=>row.match_id===Number(matchId)).length,
-     rows:observations.filter(row=>row.match_id===Number(matchId)).map(row=>({
-      id:row.id,kind:row.kind,team:row.team,card_color:row.card_color,
-      observed_at:row.observed_at,observed_clock_minute:row.observed_clock_minute,
-      observed_clock_second:row.observed_clock_second,counter_ordinal:row.counter_ordinal,
-      event_minute:row.event_minute,event_seconds:row.event_seconds,
-      provider_event_id:row.provider_event_id,player_name:row.player_name,
-      status:row.status,confirmation_source:row.confirmation_source
-     }))};
+   if(sql.startsWith('select id,observation_type,kind,team,card_color,observed_at')){
+    const [matchId,limit]=args;
+    const rows=observations.filter(row=>row.match_id===Number(matchId)).slice(0,Number(limit)).map(row=>({...row}));
+    return {rowCount:rows.length,rows};
    }
-   throw Error('Unexpected dashboard SQL: '+sql.slice(0,160));
+   throw Error('Unexpected Dashboard SQL: '+sql.slice(0,180));
   },
   release(){}
  };
  return {
-  observations,frames,finals,
+  observations,snapshots,frames,facts,coverage,sourceStates,finals,watching,
   async connect(){return client;},
   async query(sql,args){return client.query(sql,args);}
  };
 }
 
-const observedAt='2026-11-30T18:55:42.000Z';
 const db=fakeDatabase();
-const stored=await archiveZizobetDashboardObservation({
- matchId:8801,source:'zizobet-dashboard',observedAt,
- observedClock:{minute:96,second:32},finished:false,
- score:{home:1,away:0},
- counters:{corner:{home:8,away:5},yellow:{home:2,away:1},red:{home:0,away:0},card:{home:2,away:1}},
- changes:[
-  {kind:'goal',team:'home',beforeCount:0,afterCount:1},
-  {kind:'corner',team:'away',beforeCount:4,afterCount:5},
-  {kind:'card',team:'home',cardColor:'yellow',beforeCount:1,afterCount:2}
- ]
+const at=(seconds)=>new Date(Date.parse('2026-12-01T09:00:00.000Z')+seconds*1000).toISOString();
+const snapshot=(matchId,seconds,clock,score,counters,finished=false)=>archiveZizobetDashboardObservation({
+ matchId,source:'zizobet-dashboard',observedAt:at(seconds),
+ observedClock:{minute:clock,second:seconds%60},phase:clock<45?'first':'second',
+ finished,score,counters
 },{database:db});
-assert.deepEqual(stored,{stored:3,frames:1});
-assert.equal(db.observations.length,3);
-const goal=db.observations.find(row=>row.kind==='goal');
+
+// 1. The zero baseline is saved at kickoff; a goal, corner and yellow card
+// are discovered and archived from the next live Dashboard snapshot, without
+// waiting for minute 88 and without requiring an active ticket.
+let first=await snapshot(8801,0,0,{home:0,away:0},{
+ corner:{home:0,away:0},yellow:{home:0,away:0},red:{home:0,away:0}
+});
+assert.equal(first.snapshots,1);
+assert.equal(first.frames,0);
+const second=await snapshot(8801,720,12,{home:1,away:0},{
+ corner:{home:1,away:0},yellow:{home:1,away:0},red:{home:0,away:0}
+});
+assert.equal(second.snapshots,1);
+assert.equal(second.stored,3);
+assert.equal(db.snapshots.filter(x=>x.match_id===8801).length,2);
+const goal=db.observations.find(row=>row.match_id===8801&&row.kind==='goal');
 assert.equal(goal.status,'provisional');
-assert.equal(goal.observed_clock_minute,96);
-assert.equal(goal.observed_clock_second,32);
-assert.equal(goal.event_minute,null,'Dashboard clock is not invented as the actual event minute');
-assert.equal(db.frames[0].payload.source,'zizobet-dashboard');
-assert.deepEqual(db.frames[0].payload.teams.goal,{home:1,away:0});
+assert.equal(goal.display_minute,12);
+assert.equal(goal.event_minute,null,'Dashboard observation clock must not be mislabeled as official event minute');
 
-// A missing clock does not discard a genuine scoreboard delta. Its clock
-// stays unknown, and counter-only settlement will reject it for lack of time.
-const noClock=await archiveZizobetDashboardObservation({
- matchId:8802,source:'zizobet-dashboard',observedAt,
- observedClock:{minute:null,second:null},finished:false,
- score:{home:0,away:1},counters:{},
- changes:[{kind:'goal',team:'away',beforeCount:0,afterCount:1}]
-},{database:db});
-assert.equal(noClock.stored,1);
-const unknownClock=db.observations.find(row=>row.match_id===8802);
-assert.equal(unknownClock.observed_clock_minute,null);
-assert.equal(unknownClock.observed_clock_second,null);
+// 2. Two corners observed during the same match minute remain distinct,
+// because their counter ordinal and their observation records differ.
+const third=await snapshot(8801,735,12,{home:1,away:0},{
+ corner:{home:2,away:0},yellow:{home:1,away:0},red:{home:0,away:0}
+});
+const corners=db.observations.filter(row=>row.match_id===8801&&row.kind==='corner'&&row.observation_type==='event');
+assert.equal(corners.length,2);
+assert.deepEqual(corners.map(row=>row.counter_ordinal),[1,2]);
+assert.equal(corners[0].observed_clock_minute,corners[1].observed_clock_minute);
 
-// Reconcile with a fully confirmed Timeline: actual event minute/seconds,
-// provider ID and scorer come from Timeline, not from the Dashboard clock.
+// 3. Timeline arrives later: it replaces the Dashboard display minute, keeps
+// the original Dashboard observation clock for audit, and doesn't add a second event.
 const timeline=await confirmZizobetDashboardObservationsFromTimeline(8801,[{
- id:'provider-goal-94',type:'goal',team:'home',minute:94,seconds:18,player:'Player From Timeline'
-}],{database:db,now:()=>new Date('2026-11-30T18:56:00.000Z')});
+ id:'provider-goal-12',type:'goal',team:'home',minute:12,seconds:18,player:'Player From Timeline',phase:'first'
+}],{database:db,now:()=>new Date(at(750))});
 assert.equal(timeline.confirmed,1);
 assert.equal(goal.status,'timeline-confirmed');
-assert.equal(goal.event_minute,94);
+assert.equal(goal.event_minute,12);
 assert.equal(goal.event_seconds,18);
-assert.equal(goal.provider_event_id,'provider-goal-94');
+assert.equal(goal.display_minute,12);
+assert.equal(goal.minute_source,'zizobet_timeline');
+assert.equal(goal.provider_event_id,'provider-goal-12');
 assert.equal(goal.player_name,'Player From Timeline');
+assert.equal(db.observations.filter(row=>row.match_id===8801&&row.kind==='goal').length,1);
 
-// A Timeline row without a provider ID still confirms the matching incident,
-// but its internal anonymous fingerprint must never be stored as provider ID.
-await archiveZizobetDashboardObservation({
- matchId:8805,source:'zizobet-dashboard',observedAt,
- observedClock:{minute:89,second:12},finished:false,score:{home:1,away:0},counters:{},
- changes:[{kind:'goal',team:'home',beforeCount:0,afterCount:1}]
-},{database:db});
-const anonymousTimeline=await confirmZizobetDashboardObservationsFromTimeline(8805,[{
- id:'anonymous:internal-fingerprint',type:'goal',team:'home',minute:88,
- seconds:5285,player:'Timeline Actor'
-}],{database:db,now:()=>new Date('2026-11-30T18:56:01.000Z')});
-assert.equal(anonymousTimeline.confirmed,1);
-const noProviderId=db.observations.find(row=>row.match_id===8805);
-assert.equal(noProviderId.status,'timeline-confirmed');
-assert.equal(noProviderId.provider_event_id,null,
- 'A generated anonymous fingerprint is not exposed as a Zizobet provider event ID');
-assert.equal(noProviderId.event_minute,88);
-assert.equal(noProviderId.event_seconds,5285);
-assert.equal(noProviderId.player_name,'Timeline Actor');
+// 4. VAR reversal before Timeline: keep the audit row, retract it from
+// active evidence and store the exact correction clock.
+await snapshot(8802,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8802,60,1,{home:1,away:0},{corner:{home:0,away:0}});
+const provisionalVar=db.observations.find(row=>row.match_id===8802&&row.kind==='goal');
+await snapshot(8802,90,1,{home:0,away:0},{corner:{home:0,away:0}});
+assert.equal(provisionalVar.status,'reversed');
+assert.equal(provisionalVar.retraction_reason,'dashboard_reversal');
+assert.equal(new Date(provisionalVar.retracted_at).toISOString(),at(90));
 
-// A later Dashboard decrease is preserved as a VAR/correction audit row,
-// not silently deleted or left as a valid provisional goal.
-const reversed=await archiveZizobetDashboardObservation({
- matchId:8801,source:'zizobet-dashboard',observedAt:'2026-11-30T18:56:05.000Z',
- observedClock:{minute:96,second:55},finished:false,score:{home:0,away:0},counters:{},
- changes:[{kind:'goal',team:'home',beforeCount:1,afterCount:0}]
-},{database:db});
-assert.equal(reversed.stored,1);
-assert.equal(goal.status,'conflict','A Timeline-confirmed event contradicted by Dashboard reversal must be reviewed');
-const afterCorrectionTimeline=await confirmZizobetDashboardObservationsFromTimeline(8801,[{
- id:'provider-goal-94',type:'goal',team:'home',minute:94,seconds:18,player:'Player From Timeline'
-}],{database:db,now:()=>new Date('2026-11-30T18:56:06.000Z')});
-assert.equal(afterCorrectionTimeline.conflicts,1);
-assert.equal(goal.status,'conflict',
- 'A later Timeline refresh must not erase the historical Dashboard/VAR conflict');
-assert.equal(db.frames.at(-1)?.payload.correctionRevision,1,
- 'A Dashboard correction increments the persistent correction revision used by settlement verification');
+// 5. A previously stable Dashboard fact is removed from active financial evidence
+// when the next primary Dashboard counter reverses it.
+await snapshot(8808,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8808,60,1,{home:0,away:0},{corner:{home:1,away:0}});
+await snapshot(8808,75,1,{home:0,away:0},{corner:{home:1,away:0}});
+const stableCorner=db.observations.find(row=>row.match_id===8808&&row.kind==='corner');
+const stableFact=db.facts.find(row=>row.dashboard_observation_id===stableCorner.id);
+assert.equal(stableCorner.status,'confirmed-by-stable-dashboard');
+assert.ok(stableFact?.active,JSON.stringify({stableCorner,facts:db.facts.filter(row=>row.match_id===8808),observations:db.observations.filter(row=>row.match_id===8808)}));
+await snapshot(8808,90,1,{home:0,away:0},{corner:{home:0,away:0}});
+assert.equal(stableCorner.status,'conflict');
+assert.equal(stableFact.active,false,'reversed Dashboard fact must not remain settleable');
+assert.equal(db.coverage.find(row=>row.match_id===8808&&row.kind==='corner')?.confirmed_at,null,
+ 'conflicting chronology must not publish a confirmed coverage timestamp');
 
-// A separate late event without Timeline can be corroborated by FT counters.
-// The final result does not invent its actual event time or provider ID.
-await archiveZizobetDashboardObservation({
- matchId:8803,source:'zizobet-dashboard',observedAt,
- observedClock:{minute:97,second:4},finished:true,score:{home:0,away:1},counters:{},
- changes:[{kind:'goal',team:'away',beforeCount:0,afterCount:1}]
-},{database:db});
-db.finals.set(8803,{
- home_score:0,away_score:1,corners_home:null,corners_away:null,
- cards_home:null,cards_away:null,statistics:{},source:'ZIZOBET'
+// A complete zero-event Timeline clears a Dashboard VAR conflict but keeps
+// its old observation as a retracted audit row, not an active event.
+await snapshot(8814,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8814,60,1,{home:1,away:0},{corner:{home:0,away:0}});
+await snapshot(8814,61,1,{home:1,away:0},{corner:{home:0,away:0}});
+const varGoal=db.observations.find(row=>row.match_id===8814&&row.kind==='goal');
+const varFact=db.facts.find(row=>row.dashboard_observation_id===varGoal.id);
+assert.equal(varGoal.status,'confirmed-by-stable-dashboard');
+await snapshot(8814,65,1,{home:0,away:0},{corner:{home:0,away:0}});
+assert.equal(varGoal.status,'conflict');
+assert.equal(varFact.active,false);
+const emptyTimeline=await confirmZizobetDashboardObservationsFromTimeline(8814,[],{
+ database:db,confirmedKinds:['goal'],now:()=>new Date(at(70))
+});
+assert.equal(emptyTimeline.conflicts,1);
+assert.equal(varGoal.status,'reversed');
+assert.equal(varGoal.retraction_reason,'timeline_confirms_dashboard_reversal');
+assert.equal(varFact.active,false);
+assert.equal(db.coverage.find(row=>row.match_id===8814&&row.kind==='goal')?.count_home,0);
+
+// A replacement event with the same counter ordinal must attach to the newer
+// Dashboard observation nearest its Timeline minute, not resurrect the old VAR row.
+await snapshot(8815,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8815,60,1,{home:1,away:0},{corner:{home:0,away:0}});
+await snapshot(8815,61,1,{home:1,away:0},{corner:{home:0,away:0}});
+const oldGoal=db.observations.find(row=>row.match_id===8815&&row.kind==='goal');
+const oldFact=db.facts.find(row=>row.dashboard_observation_id===oldGoal.id);
+await snapshot(8815,65,1,{home:0,away:0},{corner:{home:0,away:0}});
+assert.equal(oldGoal.status,'conflict');
+assert.equal(oldFact.active,false);
+await snapshot(8815,75,7,{home:1,away:0},{corner:{home:0,away:0}});
+await snapshot(8815,76,8,{home:1,away:0},{corner:{home:0,away:0}});
+const newGoal=db.observations.filter(row=>row.match_id===8815&&row.kind==='goal'&&row.id!==oldGoal.id)
+ .sort((a,b)=>b.id-a.id)[0];
+assert.ok(newGoal);
+const replacementTimeline=await confirmZizobetDashboardObservationsFromTimeline(8815,[{
+ id:'replacement-goal',type:'goal',team:'home',minute:75,seconds:4507,player:'Replacement Scorer'
+}],{database:db,confirmedKinds:['goal'],now:()=>new Date(at(80))});
+assert.equal(replacementTimeline.confirmed,1);
+assert.equal(newGoal.status,'timeline-confirmed');
+assert.equal(newGoal.event_minute,75);
+assert.equal(oldGoal.status,'reversed');
+assert.equal(db.facts.filter(row=>row.match_id===8815&&row.kind==='goal'&&row.active).length,1);
+assert.equal(db.facts.find(row=>row.match_id===8815&&row.dashboard_observation_id===newGoal.id)?.minute,75);
+
+// 6. A multi-goal score jump is an aggregate correction, not invented
+// individual goals at one clock. It waits for Timeline/final reconciliation.
+await snapshot(8803,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8803,120,2,{home:2,away:1},{corner:{home:0,away:0}});
+const jumpRows=db.observations.filter(row=>row.match_id===8803&&row.kind==='goal');
+assert.equal(jumpRows.filter(row=>row.observation_type==='event').length,0);
+assert.equal(jumpRows.filter(row=>row.observation_type==='aggregate_dashboard_correction').length,2);
+assert.ok(jumpRows.every(row=>row.status==='manual-review'));
+
+// 7. Final Zizobet result reconciles a late Dashboard goal without inventing
+// a Timeline minute, scorer, or provider event ID.
+await snapshot(8804,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8804,5700,95,{home:1,away:0},{corner:{home:0,away:0}},true);
+db.finals.set(8804,{
+ home_score:1,away_score:0,corners_home:0,corners_away:0,cards_home:0,cards_away:0,
+ statistics:{yellow:{home:0,away:0},red:{home:0,away:0}},source:'ZIZOBET'
 });
 const final=await reconcileZizobetDashboardFinalObservations({database:db});
 assert.equal(final.confirmed,1);
-const finalGoal=db.observations.find(row=>row.match_id===8803);
+const finalGoal=db.observations.find(row=>row.match_id===8804&&row.kind==='goal');
 assert.equal(finalGoal.status,'confirmed-by-final-result');
+assert.equal(finalGoal.display_minute,95);
 assert.equal(finalGoal.event_minute,null);
-assert.equal(finalGoal.event_seconds,null);
 assert.equal(finalGoal.provider_event_id,null);
-assert.equal((await listZizobetDashboardObservations(8801,{database:db})).length,3,
- 'Audit listing retains conflicted, provisional and corrected Dashboard observations.');
 
-db.finals.set(8804,{
- home_score:0,away_score:0,corners_home:0,corners_away:0,
- cards_home:0,cards_away:0,statistics:{},source:'ZIZOBET'
+// 8. Aggregate count corrections can be reconciled against authoritative FT totals,
+// but remain aggregate evidence, never event-by-event chronology.
+db.finals.set(8803,{
+ home_score:2,away_score:1,corners_home:0,corners_away:0,cards_home:0,cards_away:0,
+ statistics:{yellow:{home:0,away:0},red:{home:0,away:0}},source:'ZIZOBET'
 });
-await archiveZizobetDashboardObservation({
- matchId:8804,source:'zizobet-dashboard',observedAt,
- observedClock:{minute:98,second:1},finished:true,score:{home:0,away:1},counters:{},
- changes:[{kind:'goal',team:'away',beforeCount:0,afterCount:1}]
-},{database:db});
-const conflict=await reconcileZizobetDashboardFinalObservations({database:db});
-assert.ok(conflict.conflicts>=1);
-assert.equal(db.observations.find(row=>row.match_id===8804).status,'conflict');
-console.log('PASS Zizobet Dashboard observations, Timeline correlation, VAR corrections and FT confirmation');
+const aggregateFinal=await reconcileZizobetDashboardFinalObservations({database:db});
+assert.equal(aggregateFinal.confirmed,2);
+assert.ok(jumpRows.every(row=>row.status==='confirmed-by-final-result'));
+
+// 9. A complete Timeline can resolve a skipped Dashboard counter range without
+// inventing clock times: each missing corner becomes a separate Timeline fact.
+await snapshot(8809,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8809,120,2,{home:0,away:0},{corner:{home:2,away:1}});
+const aggregateTimeline=await confirmZizobetDashboardObservationsFromTimeline(8809,[
+ {id:'corner-home-1',type:'corner',team:'home',minute:4,seconds:20},
+ {id:'corner-home-2',type:'corner',team:'home',minute:9,seconds:11},
+ {id:'corner-away-1',type:'corner',team:'away',minute:10,seconds:2}
+],{database:db,now:()=>new Date(at(130))});
+assert.equal(aggregateTimeline.confirmed,3,'both home corners and the away corner become individual Timeline-confirmed events');
+const resolvedAggregate=db.observations.find(row=>row.match_id===8809&&
+ row.observation_type==='aggregate_dashboard_correction');
+assert.equal(resolvedAggregate.status,'timeline-confirmed');
+const recoveredCorners=db.observations.filter(row=>row.match_id===8809&&row.kind==='corner'&&
+ row.team==='home'&&row.observation_type==='event');
+assert.equal(recoveredCorners.length,2);
+assert.deepEqual(recoveredCorners.map(row=>row.event_minute),[4,9]);
+assert.ok(recoveredCorners.every(row=>row.minute_source==='zizobet_timeline'));
+const recoveredAwayCorner=db.observations.find(row=>row.match_id===8809&&row.kind==='corner'&&
+ row.team==='away'&&row.observation_type==='event');
+assert.equal(recoveredAwayCorner.event_minute,10);
+assert.equal(recoveredAwayCorner.minute_source,'zizobet_timeline');
+assert.equal(new Date(db.coverage.find(row=>row.match_id===8809&&row.kind==='corner')?.confirmed_at).toISOString(),at(130));
+
+// 10. A final-result conflict is limited to the affected Dashboard observation.
+await snapshot(8805,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8805,600,10,{home:0,away:1},{corner:{home:0,away:0}},true);
+db.finals.set(8805,{
+ home_score:0,away_score:0,corners_home:0,corners_away:0,cards_home:0,cards_away:0,
+ statistics:{yellow:{home:0,away:0},red:{home:0,away:0}},source:'ZIZOBET'
+});
+await reconcileZizobetDashboardFinalObservations({database:db});
+assert.equal(db.observations.find(row=>row.match_id===8805&&row.kind==='goal').status,'conflict');
+
+// Final Zizobet counters can prove aggregate totals without inventing
+// individual event minutes when Dashboard polls skipped multiple changes.
+await snapshot(8812,90,0,{home:2,away:1},{
+ corner:{home:2,away:1},yellow:{home:1,away:0},red:{home:0,away:1}
+},true);
+db.finals.set(8812,{
+ home_score:2,away_score:1,corners_home:2,corners_away:1,
+ cards_home:3,cards_away:1,source:'ZIZOBET',
+ statistics:{yellow:{home:1,away:0},red:{home:0,away:1},fouls:{home:0,away:0}}
+});
+await reconcileZizobetDashboardFinalObservations({database:db});
+const verifiedCornerCounts=db.coverage.find(row=>row.match_id===8812&&row.kind==='corner');
+assert.equal(verifiedCornerCounts?.dashboard_count_complete,true);
+assert.deepEqual([verifiedCornerCounts.dashboard_count_home,verifiedCornerCounts.dashboard_count_away],[2,1]);
+const verifiedCardCounts=db.coverage.find(row=>row.match_id===8812&&row.kind==='card');
+assert.equal(verifiedCardCounts?.dashboard_count_complete,true);
+assert.deepEqual([
+ verifiedCardCounts.dashboard_yellow_home,verifiedCardCounts.dashboard_yellow_away,
+ verifiedCardCounts.dashboard_red_home,verifiedCardCounts.dashboard_red_away
+],[1,0,0,1]);
+assert.equal(db.facts.filter(row=>row.match_id===8812&&row.kind==='corner'&&row.active).length,0,
+ 'A final aggregate counter proof must not fabricate per-event fact rows');
+
+// A finished 0-0 match with no incident rows still gets an exact zero-count proof.
+await snapshot(8813,90,0,{home:0,away:0},{corner:{home:0,away:0}},true);
+db.finals.set(8813,{
+ home_score:0,away_score:0,corners_home:0,corners_away:0,
+ cards_home:0,cards_away:0,source:'ZIZOBET',
+ statistics:{yellow:{home:0,away:0},red:{home:0,away:0},fouls:{home:0,away:0}}
+});
+await reconcileZizobetDashboardFinalObservations({database:db});
+const zeroCornerCounts=db.coverage.find(row=>row.match_id===8813&&row.kind==='corner');
+assert.equal(zeroCornerCounts?.dashboard_count_complete,true);
+assert.deepEqual([zeroCornerCounts.dashboard_count_home,zeroCornerCounts.dashboard_count_away],[0,0]);
+
+// 11. A match with no active ticket still has every Dashboard snapshot in durable storage.
+await snapshot(8806,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8806,60,1,{home:0,away:0},{corner:{home:1,away:0}});
+assert.equal(db.snapshots.filter(row=>row.match_id===8806).length,2);
+assert.equal(db.frames.some(row=>row.match_id===8806),false);
+
+// 12. Generated anonymous Timeline fingerprints are not persisted as provider IDs.
+await snapshot(8807,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8807,60,1,{home:1,away:0},{corner:{home:0,away:0}});
+const anonymous=await confirmZizobetDashboardObservationsFromTimeline(8807,[{
+ id:'anonymous:internal-fingerprint',type:'goal',team:'home',minute:1,seconds:5,player:'Timeline Actor'
+}],{database:db,now:()=>new Date(at(70))});
+assert.equal(anonymous.confirmed,1);
+assert.equal(db.observations.find(row=>row.match_id===8807&&row.kind==='goal').provider_event_id,null);
+
+// 13. Admin reads include the new audit provenance, including corrections and retractions.
+const audit=await listZizobetDashboardObservations(8802,{database:db});
+assert.equal(audit.length,1);
+assert.equal(audit[0].retraction_reason,'dashboard_reversal');
+assert.equal(audit[0].observation_type,'event');
+
+// Secondary actors attach by verified per-team event ordinal only; they never
+// replace Dashboard minutes or manufacture incidents.
+const actorWrites=[];
+const actorResult=await enrichDashboardActors(8810,'bsd',[
+ {dashboard_observation_id:101,kind:'goal',team:'home',counter_ordinal:1,minute:32,
+  player_name:null,supplemental_verified:false,active:true},
+ {dashboard_observation_id:102,kind:'goal',team:'home',counter_ordinal:2,minute:77,
+  player_name:null,supplemental_verified:false,active:true},
+ {dashboard_observation_id:103,kind:'card',team:'away',card_color:'yellow',counter_ordinal:1,minute:88,
+  player_name:null,supplemental_verified:false,active:true}
+],[
+ {kind:'goal',team:'home',minute:30,seconds:12,playerName:'Scorer One'},
+ {kind:'goal',team:'home',minute:75,seconds:5,playerName:'Scorer Two'},
+ {kind:'card',team:'away',cardColor:'yellow',minute:80,seconds:31,playerName:'Booked Player'}
+],{execute:async(sql,args)=>{
+ actorWrites.push({sql,args});
+ return {rowCount:1,rows:[]};
+}});
+assert.equal(actorResult.updated,3);
+assert.deepEqual(actorWrites.filter(row=>row.sql.includes('update app_match_event_fact')).map(row=>({
+ observationId:row.args[1],name:row.args[6],source:row.args[7]
+})),[
+ {observationId:101,name:'Scorer One',source:'bsd'},
+ {observationId:102,name:'Scorer Two',source:'bsd'},
+ {observationId:103,name:'Booked Player',source:'bsd'}
+]);
+const ambiguousActors=await enrichDashboardActors(8811,'bsd',[
+ {dashboard_observation_id:111,kind:'goal',team:'home',counter_ordinal:1,active:true},
+ {dashboard_observation_id:112,kind:'goal',team:'home',counter_ordinal:2,active:true}
+],[
+ {kind:'goal',team:'home',minute:60,playerName:'Unknown Order A'},
+ {kind:'goal',team:'home',minute:60,playerName:'Unknown Order B'}
+],{execute:async()=>{throw new Error('ambiguous actor order must not write');}});
+assert.equal(ambiguousActors.updated,0);
+
+// Existing primary names keep their ordinal in the complete event group. Only
+// the missing second actor is written, never shifted into the first goal slot.
+const partialWrites=[];
+const partialActors=await enrichDashboardActors(8812,'bsd',[
+ {dashboard_observation_id:121,kind:'goal',team:'home',counter_ordinal:1,
+  player_name:'Primary Timeline Scorer',active:true},
+ {dashboard_observation_id:122,kind:'goal',team:'home',counter_ordinal:2,
+  player_name:null,active:true}
+],[
+ {kind:'goal',team:'home',minute:12,seconds:14,playerName:'Primary Timeline Scorer'},
+ {kind:'goal',team:'home',minute:66,seconds:9,playerName:'Missing Secondary Scorer'}
+],{execute:async(sql,args)=>{
+ partialWrites.push({sql,args});
+ return {rowCount:args[1]===122?1:0,rows:[]};
+}});
+assert.equal(partialActors.updated,1);
+const partialFactWrites=partialWrites.filter(write=>write.sql.includes('update app_match_event_fact'));
+const partialAuditWrites=partialWrites.filter(write=>write.sql.includes('update app_zizobet_dashboard_observation'));
+assert.equal(partialFactWrites.length,1);
+assert.equal(partialAuditWrites.length,1);
+assert.equal(partialFactWrites[0].args[1],122);
+assert.equal(partialFactWrites[0].args[6],'Missing Secondary Scorer');
+console.log('PASS Dashboard actor enrichment: complete team/kind ordinals only, source provenance, ambiguous order rejected, primary actors preserved');
+
+console.log('PASS Zizobet Dashboard kickoff snapshots, safe deltas, Timeline reconciliation, VAR audit and FT confirmation');

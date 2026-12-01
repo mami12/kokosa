@@ -11,7 +11,7 @@ const names={shotsOnTarget:'Shots on target',fouls:'Fouls',shots:'Total Shots',c
 const json=(value,status=200,headers={})=>new Response(JSON.stringify(value),{status,headers});
 const row=(id=101,extra={})=>({match_id:id,home:'Home '+id,away:'Away '+id,start_at:'2026-11-04T17:00:00Z',service:'LIVE',stats:{},raw:{homeTeam:{id:'h'+id},awayTeam:{id:'a'+id}},...extra});
 let cases=0;
-async function harness({env={},rows=[row()],stats=()=>totals,override=()=>null,events=()=>[],persistFacts=false}={}){
+async function harness({env={},rows=[row()],stats=()=>totals,override=()=>null,events=()=>[],commentary=()=>({has_play_by_play:false,commentary:[]}),persistFacts=false}={}){
  await database.exec(`truncate app_ticket,app_ticket_line,app_match_result,app_match_snapshot,app_stats_cache,app_stats_usage,app_stat_review`);
  let at=start;const calls=[],unexpected=[],matches=new Map(rows.map(r=>[Number(r.match_id),r])),saved=[],persistedGoals=[],persistedTimed=[];
  const config={STATS_REALTIME_ENABLED:'false',WORLDCUP26_LEAGUES:'eng.1',...env};
@@ -29,6 +29,7 @@ async function harness({env={},rows=[row()],stats=()=>totals,override=()=>null,e
    if(path==='/api/v2/events/')return json({results:all.map(fixture),next:null});
    if(path.endsWith('/stats/')&&match)return json({stats:stats(provider,match)});
    if(path.endsWith('/incidents/')&&match)return json({incidents:events(provider,match)});
+   if(path.endsWith('/commentary/')&&match)return json(commentary(provider,match));
    if(path.endsWith('/availability/'))return json({available:{incidents:true}});
    if(path.endsWith('/lineups/'))return json({lineup_status:'confirmed',lineups:{}});
    if(match&&path==='/api/v2/events/'+id+'/')return json({status:match.feed_status==='FT'?'finished':'live',home_score:match.home_score??0,away_score:match.away_score??0});
@@ -78,6 +79,114 @@ try{
   create table app_stats_usage(provider text,period text,calls int,primary key(provider,period));
   create table app_stat_review(match_id bigint primary key,payload jsonb not null,updated_at timestamptz default now());`);
 
+ // BSD corner chronology is served by commentary, not /incidents/.
+ {
+  const notes=[
+   {id:'bsd-corner-1',type:'corner',period:1,minute:14,added_time:null,second:8,team:'home'},
+   {id:'bsd-yellow-1',type:'yellow_card',period:1,minute:23,added_time:null,second:11,team:'home',
+    player:{id:21,name:'Booked Home'}},
+   {id:'bsd-red-1',type:'red_card',period:2,minute:90,added_time:4,second:42,team:'away',
+    player:{id:22,name:'Sent Off Away'}}
+  ];
+  const finalStats={
+   home:{shotsOnTarget:4,fouls:7,shots:10,corners:1,yellow:1,red:0,possession:60},
+   away:{shotsOnTarget:2,fouls:11,shots:8,corners:0,yellow:0,red:1,possession:40}
+  };
+  const h=await harness({
+   env:{BSD_API_KEY:'test-key',WORLDCUP26_DAY_LIMIT:'0'},
+   rows:[row(901,{feed_status:'FT',home_score:1,away_score:0})],
+   stats:()=>finalStats,
+   commentary:()=>({has_play_by_play:true,commentary:notes})
+  });
+  const recovered=await h.service.recoverHistoricalMatch(h.matches.get(901),{
+   neededKinds:['corner','card'],expectedScore:{home:1,away:0}
+  });
+  assert.equal(recovered?.byKind?.corner?.source,'bsd',
+   'BSD commentary corners reconcile against explicit BSD team counters');
+  assert.equal(recovered?.byKind?.card?.source,'bsd',
+   'BSD card chronology reconciles independently from the same provider');
+  assert.deepEqual(recovered.byKind.corner.cornerEvents.map(event=>[
+   event.providerEventId,event.team,event.minute,event.seconds
+  ]),[['bsd-corner-1','home',14,8]]);
+  assert.deepEqual(recovered.byKind.card.cardEvents.map(event=>[
+   event.providerEventId,event.team,event.cardColor,event.minute,event.injury,event.seconds
+  ]),[
+   ['bsd-yellow-1','home','yellow',23,0,11],
+   ['bsd-red-1','away','red',90,4,42]
+  ],'BSD seconds remain within the displayed minute and added time stays separate');
+  assert.ok(h.calls.some(call=>call.path.endsWith('/commentary/')),
+   'Historical corner/card recovery requests the BSD commentary endpoint');
+  h.verify();
+ }
+ // A VAR-rescinded card is excluded even when commentary and incident IDs differ.
+ {
+  const h=await harness({
+   env:{BSD_API_KEY:'test-key',WORLDCUP26_DAY_LIMIT:'0'},
+   rows:[row(903,{feed_status:'FT',home_score:0,away_score:0})],
+   stats:()=>({
+    home:{shotsOnTarget:4,fouls:7,shots:10,corners:0,yellow:0,red:0},
+    away:{shotsOnTarget:2,fouls:11,shots:8,corners:0,yellow:0,red:0}
+   }),
+   events:()=>[{id:'incident-rescinded',type:'card',is_home:true,minute:23,
+    player_id:21,player:{id:21,name:'Booked Home'},rescinded:true}],
+   commentary:()=>({has_play_by_play:false,commentary:[
+    {id:'commentary-rescinded',type:'yellow_card',period:1,minute:23,second:11,
+     team:'home',player:{id:21,name:'Booked Home'}}
+   ]})
+  });
+  const recovered=await h.service.recoverHistoricalMatch(h.matches.get(903),{
+   neededKinds:['card'],expectedScore:{home:0,away:0}
+  });
+  assert.equal(recovered?.byKind?.card?.source,'bsd');
+  assert.equal(recovered.byKind.card.cardEvents.length,0,
+   'Overturned cards do not count even if endpoint event IDs differ');
+  h.verify();
+ }
+ // Empty BSD payloads without an explicit incidents capability are not zero-card proof.
+ {
+  const h=await harness({
+   env:{BSD_API_KEY:'test-key',WORLDCUP26_DAY_LIMIT:'0'},
+   rows:[row(904,{feed_status:'FT',home_score:0,away_score:0})],
+   stats:()=>({
+    home:{shotsOnTarget:4,fouls:7,shots:10,corners:0,yellow:0,red:0},
+    away:{shotsOnTarget:2,fouls:11,shots:8,corners:0,yellow:0,red:0}
+   }),
+   override:call=>call.path.endsWith('/availability/')?
+    json({available:{incidents:false}}):
+    call.path.endsWith('/commentary/')?json({error:'unavailable'},503):null
+  });
+  const recovered=await h.service.recoverHistoricalMatch(h.matches.get(904),{
+   neededKinds:['card'],expectedScore:{home:0,away:0}
+  });
+  assert.equal(recovered?.byKind?.card,undefined,
+   'Unavailable incident and commentary feeds cannot certify zero cards');
+  h.verify();
+ }
+ // A commentary response without play-by-play must not certify corner markets,
+ // even if a partial commentary list happens to contain a corner line.
+ {
+  const h=await harness({
+   env:{BSD_API_KEY:'test-key',WORLDCUP26_DAY_LIMIT:'0'},
+   rows:[row(902,{feed_status:'FT',home_score:1,away_score:0})],
+   stats:()=>({
+    home:{shotsOnTarget:4,fouls:7,shots:10,corners:1,yellow:1,red:0},
+    away:{shotsOnTarget:2,fouls:11,shots:8,corners:0,yellow:0,red:1}
+   }),
+   commentary:()=>({has_play_by_play:false,commentary:[
+    {id:'partial-corner',type:'corner',period:1,minute:14,second:8,team:'home'},
+    {id:'partial-yellow',type:'yellow_card',period:1,minute:23,second:11,team:'home'},
+    {id:'partial-red',type:'red_card',period:2,minute:88,second:42,team:'away'}
+   ]})
+  });
+  const recovered=await h.service.recoverHistoricalMatch(h.matches.get(902),{
+   neededKinds:['corner','card'],expectedScore:{home:1,away:0}
+  });
+  assert.equal(recovered?.byKind?.corner,undefined,
+   'Partial commentary is never accepted as a complete corner timeline');
+  assert.equal(recovered?.byKind?.card?.source,'bsd',
+   'Cards remain available even when corner play-by-play is not covered');
+  h.verify();
+ }
  // Secondary API event information must never be written as primary
  // goal/corner/card facts even when a matching FT result is available.
  {

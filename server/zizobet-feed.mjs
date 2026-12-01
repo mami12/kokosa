@@ -129,9 +129,9 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   const status=Number(game.EventStatus??game.MatchStatusID);
   const finished=status===40;
   const observedClock=incoming.clock??(finished?previousClock:null);
-  const mergeFromRaw=Number(process.env.ZIZO_DASHBOARD_MERGE_FROM_MINUTE??88);
-  const mergeFromMinute=Number.isFinite(mergeFromRaw)?Math.max(0,Math.floor(mergeFromRaw)):88;
-  if(!finished&&(!observedClock||observedClock.minute<mergeFromMinute))return;
+  // Capture every live Dashboard snapshot from the first live poll.
+  // Do not gate chronology on minute 88: late events are only the most visible failure.
+  if(row.status!=='live'&&!finished)return;
   const changes=[];
   const pushChange=(kind,team,beforeCount,afterCount,cardColor=null)=>{
    const before=Number(beforeCount),after=Number(afterCount);
@@ -144,7 +144,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    pushChange('goal','away',oldScore[1],newScore[1]);
   }
   for(const team of ['home','away']){
-   for(const field of ['corners','yellow','red']){
+   for(const field of ['corners','yellow','red','fouls']){
     const key='stats:'+team+':'+field;
     const before=previousValue(key),after=incoming[key];
     if(after==null||before==null)continue;
@@ -157,7 +157,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    return Number.isSafeInteger(home)&&Number.isSafeInteger(away)?{home,away}:null;
   };
   const score=Array.isArray(incoming.score)?{home:incoming.score[0],away:incoming.score[1]}:null;
-  const yellow=pair('yellow'),red=pair('red'),corners=pair('corners');
+  const yellow=pair('yellow'),red=pair('red'),corners=pair('corners'),fouls=pair('fouls');
   const card=yellow&&red?{home:yellow.home+red.home,away:yellow.away+red.away}:null;
   const payload={
    matchId:Number(row.match_id),source:'zizobet-dashboard',
@@ -166,7 +166,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    phase:incoming.half??null,
    finished,score,counters:{
     ...(corners?{corner:corners}:{}),...(yellow?{yellow}:{}),
-    ...(red?{red}:{}),...(card?{card}:{})
+    ...(red?{red}:{}),...(card?{card}:{}),...(fouls?{foul:fouls}:{})
    },
    changes
   };

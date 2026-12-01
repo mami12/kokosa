@@ -54,6 +54,7 @@ const halftime=await gradeStoredEventContract({
  live_contract:interval
  },null,{execute:async(sql)=>{
   calls.push(sql);
+  if(sql.includes("provider='zizobet-dashboard'"))return {rows:[]};
   return {rows:[{
    total:1,home:1,away:0,color_total:0,color_home:0,color_away:0,
    window_count:0,color_window_count:0,window_home:0,window_away:0,
@@ -96,11 +97,12 @@ const noPrimary=await gradeStoredEventContract({
   return {rows:[]};
  }});
 assert.equal(noPrimary,null,'No complete verified secondary timeline means the selection remains pending');
-assert.equal(providerQueries.length,3,
- 'the grader checks primary facts, primary timeline presence, then historical coverage only when primary timeline is absent');
+assert.equal(providerQueries.length,4,
+ 'The grader checks primary facts, primary Timeline, stable Dashboard fallback, then historical fallback');
 assert.match(providerQueries[0],/provider=\$16::text/);
 assert.match(providerQueries[1],/app_match_event_source_state/);
-assert.match(providerQueries[2],/app_match_event_coverage/);
+assert.match(providerQueries[2],/provider='zizobet-dashboard'/);
+assert.match(providerQueries[3],/app_match_event_coverage/);
 
 // The legacy event-evidence path is also pinned to Zizobet. A complete
 // secondary timeline is not a settlement source.

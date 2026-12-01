@@ -629,24 +629,37 @@ const listTickets = (scoped) =>
         for(const [id,events] of eventsByMatch)
           eventsByMatch.set(id,dedupeFotMobTimelineAgainstPrimary(events));
         const dashboardByMatch=new Map();
-        const dashboardRows=(await query(`select match_id,id,kind,team,card_color,observed_at,
-            observed_clock_minute,observed_clock_second,counter_ordinal,event_minute,event_seconds,
-            provider_event_id,player_name,status,confirmation_source
-          from app_zizobet_dashboard_observation
-          where match_id=any($1::bigint[])
-          order by match_id,observed_at,id`,[matchIds])).rows;
+        const dashboardRows=(await query(`select o.match_id,o.id,o.observation_type,o.kind,o.team,o.card_color,o.observed_at,
+            o.observed_clock_minute,o.observed_clock_second,o.before_count,o.after_count,o.counter_ordinal,
+            o.phase,o.display_minute,o.minute_source,o.event_minute,o.event_seconds,o.retracted_at,o.retraction_reason,
+            o.provider_event_id,o.player_name,o.status,o.confirmation_source,
+            f.supplemental_player_name,f.supplemental_actor_provider,f.supplemental_verified
+          from app_zizobet_dashboard_observation o
+          left join app_match_event_fact f on f.match_id=o.match_id
+            and f.provider='zizobet-dashboard' and f.dashboard_observation_id=o.id
+            and f.kind=o.kind and f.active=true
+          where o.match_id=any($1::bigint[])
+          order by o.match_id,o.observed_at,o.id`,[matchIds])).rows;
         for(const row of dashboardRows){
           const id=String(row.match_id);
           if(!dashboardByMatch.has(id))dashboardByMatch.set(id,[]);
           dashboardByMatch.get(id).push({
-            id:Number(row.id),kind:String(row.kind),team:String(row.team),
+            id:Number(row.id),observationType:String(row.observation_type??'event'),
+            kind:String(row.kind),team:String(row.team),
             cardColor:row.card_color??null,observedAt:row.observed_at,
             observedClockMinute:row.observed_clock_minute==null?null:Number(row.observed_clock_minute),
             observedClockSecond:row.observed_clock_second==null?null:Number(row.observed_clock_second),
+            beforeCount:Number(row.before_count),afterCount:Number(row.after_count),
+            phase:row.phase??null,displayMinute:row.display_minute==null?null:Number(row.display_minute),
+            minuteSource:row.minute_source??'zizobet_dashboard',
+            retractedAt:row.retracted_at??null,retractionReason:row.retraction_reason??null,
             counterOrdinal:Number(row.counter_ordinal),
             eventMinute:row.event_minute==null?null:Number(row.event_minute),
             eventSeconds:row.event_seconds==null?null:Number(row.event_seconds),
             providerEventId:row.provider_event_id??null,playerName:row.player_name??null,
+            supplementalPlayerName:row.supplemental_player_name??null,
+            supplementalActorProvider:row.supplemental_actor_provider??null,
+            supplementalVerified:row.supplemental_verified===true,
             status:String(row.status),confirmationSource:row.confirmation_source??null
           });
         }
