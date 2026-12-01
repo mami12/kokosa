@@ -70,6 +70,15 @@ export function newlyConfirmedHistoryKinds(previous=[],current=[]){
  const before=new Set(Array.isArray(previous)?previous:[]);
  return [...new Set(Array.isArray(current)?current:[])].filter(kind=>!before.has(kind));
 }
+export function classifyZizobetPhase({phaseLabel='',feedStatus='',clockMinute=null,previousPhase=null}={}){
+ const label=`${String(phaseLabel??'')} ${String(feedStatus??'')}`.trim().toLowerCase();
+ if(previousPhase==='penalties'||/\b(?:await(?:ing)?\s+penalt(?:y|ies)|penalt(?:y|ies)(?:\s+shootout)?|shootout|after\s+penalt(?:y|ies))\b/i.test(label))
+  return 'penalties';
+ if(/\b(?:aet|after\s+extra\s+time|extra\s*time|after\s+et)\b/i.test(label))
+  return 'extra_time';
+ const minute=Number(clockMinute);
+ return Number.isFinite(minute)&&minute>=46?'second':'first';
+}
 export {isZizoId};
 export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDefinitions=()=>{},onFixtureDiscovered=()=>{},onHistoryConfirmed=()=>{},onDashboardObservation=()=>{},selectRows=r=>r,getWatchedIds=()=>[],request=get,connectMqtt=startMqtt,autoStart=true,now=()=>Date.now(),transitionGraceMs=120000,retentionMs=21600000,historyEnabled=autoStart,archiveHistory=archiveZizobetMatchHistory}={}){
  const meta={teams:new Map(),regions:new Map(),champs:new Map(),liveMarkets:new Map(),preMarkets:new Map(),positions:new Map(),statuses:new Map()};
@@ -77,8 +86,11 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
  const state={provider:'ZIZOBET',transport:'MQTT cache invalidations + HTTP snapshots',running:false,cycles:0,syncedAt:null,lastError:null,received:0,kept:0,paused:false,pauses:0,resumes:0,watchdogRecoveries:0,lastWatchdogRecoveryAt:null};
  const games=new Map(),quotes=new Map(),focused=new Map(),focusAttemptAt=new Map(),inflight=new Map(),dirty=new Set(),versions=new Map(),fullObserved=new Map(),watchedSnapshotAt=new Map(),transitions=new Map(),historyPollAt=new Map(),historyFtStartedAt=new Map(),historyFtAttempts=new Map(),historyConfirmedKinds=new Map(),historyMismatchAttempts=new Map(),headerEventSignals=new Map(),eventRefreshIds=new Set();let stopped=false,work=Promise.resolve(),mqtt,catalogAt=0,revision=0,tickGeneration=0,tickStartedAt=0,flushGeneration=0,flushingStartedAt=0,lastWatchdogAt=0;
  const queue=fn=>{const p=work.then(()=>stopped||state.paused?undefined:fn());work=p.catch(e=>{state.lastError=e.message;});return p;};
- const headerEventSignal=(row,game)=>{
-  const info=infoOf(row,game,meta),signal={};
+ const headerEventSignal=(row,game,previousSignal=null)=>{
+  const parsed=value=>{try{return value==null?null:JSON.parse(value);}catch{return null;}};
+  const previousPhase=parsed(previousSignal?.phase);
+  const previousScore=parsed(previousSignal?.score);
+  const info=infoOf(row,game,meta,{penaltyPhase:previousPhase==='penalties'}),signal={};
   const providerStatus=Number(game.EventStatus??game.MatchStatusID);
   if(Number.isFinite(providerStatus))signal.providerStatus=providerStatus;
   if(typeof info.feedStatus==='string'&&info.feedStatus.trim())
@@ -86,16 +98,36 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   const rawClock=String(game.MatchTimeExtended??'').match(/^(\d{1,3}):([0-5]\d)$/);
   const clockMinute=rawClock?Number(rawClock[1])+Number(rawClock[2])/60:
    game.MatchTime==null?null:Number(game.MatchTime);
-  if(Number.isFinite(clockMinute)&&clockMinute>=0){
+  if(Number.isFinite(clockMinute)&&clockMinute>=0)
    signal.clock={minute:Math.floor(clockMinute),second:rawClock?Number(rawClock[2]):null};
-   signal.half=Math.floor(clockMinute)>=46?'second':'first';
-  }
-  if(Number.isSafeInteger(info.homeScore)&&Number.isSafeInteger(info.awayScore))
+  const statusName=meta.statuses.get('1_'+providerStatus)??'';
+  const phase=classifyZizobetPhase({phaseLabel:statusName,feedStatus:info.feedStatus,
+   clockMinute,previousPhase});
+  signal.phase=phase;
+  const rawScore=info.penaltyShootoutScore??
+   (Number.isSafeInteger(info.homeScore)&&Number.isSafeInteger(info.awayScore)
+    ?{home:info.homeScore,away:info.awayScore}:null);
+  if(phase==='penalties'){
+   const base=previousScore??(
+    Number.isSafeInteger(row.home_score)&&Number.isSafeInteger(row.away_score)
+     ?{home:Number(row.home_score),away:Number(row.away_score)}:rawScore
+   );
+   if(base&&rawScore&&['home','away'].every(side=>
+      Number.isSafeInteger(Number(base[side]))&&Number.isSafeInteger(Number(rawScore[side]))&&
+      Number(rawScore[side])>=Number(base[side]))){
+    signal.score={home:Number(base.home),away:Number(base.away)};
+    signal.penaltyBaseScore=signal.score;
+    signal.penaltyScore={home:Number(rawScore.home)-Number(base.home),
+     away:Number(rawScore.away)-Number(base.away)};
+   }else if(base&&['home','away'].every(side=>Number.isSafeInteger(Number(base[side])))){
+    signal.score={home:Number(base.home),away:Number(base.away)};
+   }
+  }else if(Number.isSafeInteger(info.homeScore)&&Number.isSafeInteger(info.awayScore)){
    signal.score=[info.homeScore,info.awayScore];
+  }
   if(Array.isArray(info.periodsScore))
    signal.periodScores=info.periodsScore.map(value=>[value.t1,value.t2]);
   for(const side of ['home','away']){
-   // These are the incident types exposed in the provider TimeLines.
    for(const field of ['corners','yellow','red','fouls']){
     const value=info.stats?.[side]?.[field];
     if(Number.isSafeInteger(value))signal['stats:'+side+':'+field]=value;
@@ -104,7 +136,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   return signal;
  };
  const observeHeaderEvents=(id,row,game)=>{
-  const incoming=headerEventSignal(row,game),previous=headerEventSignals.get(id);
+  const previous=headerEventSignals.get(id),incoming=headerEventSignal(row,game,previous);
   const previousValue=key=>{
    if(!previous||previous[key]==null)return null;
    try{return JSON.parse(previous[key]);}catch{return null;}
@@ -163,8 +195,8 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    matchId:Number(row.match_id),source:'zizobet-dashboard',
    observedAt:new Date(now()).toISOString(),
    observedClock:observedClock?{minute:observedClock.minute,second:observedClock.second??null}:null,
-   phase:incoming.half??null,
-   finished,score,counters:{
+   phase:incoming.phase??null,
+   finished,score,penaltyScore:incoming.penaltyScore??null,penaltyBaseScore:incoming.penaltyBaseScore??null,counters:{
     ...(corners?{corner:corners}:{}),...(yellow?{yellow}:{}),
     ...(red?{red}:{}),...(card?{card}:{}),...(fouls?{foul:fouls}:{})
    },
@@ -276,7 +308,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   }else timeline=previousTimeline;
   if(Array.isArray(timeline))row={...row,raw:{...row.raw,eventTimeline:timeline}};
   if(entry)entry.row=row;
-  await onMatch(row);const info=infoOf(row,game,meta);if(Array.isArray(row.raw?.eventTimeline))info.events=row.raw.eventTimeline;await onInfo(info);
+  await onMatch(row);const previousSignal=headerEventSignals.get(Number(row.raw?.nativeId));const previousPhase=(()=>{try{return JSON.parse(previousSignal?.phase??'null');}catch{return null;}})();const info=infoOf(row,game,meta,{penaltyPhase:previousPhase==='penalties'});if(Array.isArray(row.raw?.eventTimeline))info.events=row.raw.eventTimeline;await onInfo(info);
   if(entry&&info.hasOpenOdds!==undefined)entry.pricesSuspended=info.hasOpenOdds===false;
   const old=quotes.get(row.match_id)??new Map(),key=r=>r.marketKey+'|'+r.line+'|'+r.outcomeKey,present=new Set(rows.map(key));
   if(complete)for(const[k,r]of old)if((complete===true||isBoardOddsRow({market_name:r.marketName,period:r.period}))&&!present.has(k))rows.push({...r,price:null,suspended:true});
