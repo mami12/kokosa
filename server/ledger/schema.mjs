@@ -281,6 +281,22 @@ alter table app_match_result add column if not exists half_away_score int;
 alter table app_match_result add column if not exists source text not null default 'FEED';
 alter table app_match_result alter column source set default 'UNVERIFIED_LEGACY';
 
+-- Penalty shootouts are a separate result scope. They must never overwrite
+-- regulation/extra-time score columns used by ordinary football markets.
+create table if not exists app_match_penalty_result (
+  match_id bigint primary key,
+  home_team text not null,
+  away_team text not null,
+  home_score int not null check (home_score between 0 and 30),
+  away_score int not null check (away_score between 0 and 30),
+  source text not null default 'ADMIN',
+  actor_id uuid references app_user(id),
+  reason text not null,
+  recorded_at timestamptz not null default now(),
+  check (home_score <> away_score)
+);
+
+
 -- admin overrides survive the next feed frame (suspend a match/market/outcome, pin a price)
 create table if not exists app_feed_override (
   kind        text not null,      -- match | market | outcome
