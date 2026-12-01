@@ -1,5 +1,6 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
+import {enrichDashboardActors} from '../server/stats-providers/primary-actor-enrichment.mjs';
 import {
  archiveZizobetDashboardObservation,
  confirmZizobetDashboardObservationsFromTimeline,
@@ -386,5 +387,41 @@ const audit=await listZizobetDashboardObservations(8802,{database:db});
 assert.equal(audit.length,1);
 assert.equal(audit[0].retraction_reason,'dashboard_reversal');
 assert.equal(audit[0].observation_type,'event');
+
+// Secondary actors attach by verified per-team event ordinal only; they never
+// replace Dashboard minutes or manufacture incidents.
+const actorWrites=[];
+const actorResult=await enrichDashboardActors(8810,'bsd',[
+ {dashboard_observation_id:101,kind:'goal',team:'home',counter_ordinal:1,minute:32,
+  player_name:null,supplemental_verified:false,active:true},
+ {dashboard_observation_id:102,kind:'goal',team:'home',counter_ordinal:2,minute:77,
+  player_name:null,supplemental_verified:false,active:true},
+ {dashboard_observation_id:103,kind:'card',team:'away',card_color:'yellow',counter_ordinal:1,minute:88,
+  player_name:null,supplemental_verified:false,active:true}
+],[
+ {kind:'goal',team:'home',minute:30,seconds:12,playerName:'Scorer One'},
+ {kind:'goal',team:'home',minute:75,seconds:5,playerName:'Scorer Two'},
+ {kind:'card',team:'away',cardColor:'yellow',minute:80,seconds:31,playerName:'Booked Player'}
+],{execute:async(sql,args)=>{
+ actorWrites.push({sql,args});
+ return {rowCount:1,rows:[]};
+}});
+assert.equal(actorResult.updated,3);
+assert.deepEqual(actorWrites.filter(row=>row.sql.includes('update app_match_event_fact')).map(row=>({
+ observationId:row.args[1],name:row.args[6],source:row.args[7]
+})),[
+ {observationId:101,name:'Scorer One',source:'bsd'},
+ {observationId:102,name:'Scorer Two',source:'bsd'},
+ {observationId:103,name:'Booked Player',source:'bsd'}
+]);
+const ambiguousActors=await enrichDashboardActors(8811,'bsd',[
+ {dashboard_observation_id:111,kind:'goal',team:'home',counter_ordinal:1,active:true},
+ {dashboard_observation_id:112,kind:'goal',team:'home',counter_ordinal:2,active:true}
+],[
+ {kind:'goal',team:'home',minute:60,playerName:'Unknown Order A'},
+ {kind:'goal',team:'home',minute:60,playerName:'Unknown Order B'}
+],{execute:async()=>{throw new Error('ambiguous actor order must not write');}});
+assert.equal(ambiguousActors.updated,0);
+console.log('PASS Dashboard actor enrichment: complete team/kind ordinals only, source provenance, ambiguous order rejected');
 
 console.log('PASS Zizobet Dashboard kickoff snapshots, safe deltas, Timeline reconciliation, VAR audit and FT confirmation');
