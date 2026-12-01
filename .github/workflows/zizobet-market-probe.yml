@@ -1,0 +1,28 @@
+name: Zizobet market API probe
+
+on:
+  push:
+    branches:
+      - fix/audit-zizobet-market-settlement
+    paths:
+      - ".github/workflows/zizobet-market-probe.yml"
+      - "scripts/probe-zizobet-market-api.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/probe-zizobet-market-api.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zizobet-market-probe
+          path: zizobet-market-probe.json
+          if-no-files-found: error
