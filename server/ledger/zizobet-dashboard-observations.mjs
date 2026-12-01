@@ -480,9 +480,9 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
     where id=(select id from app_zizobet_dashboard_observation
      where match_id=$1 and observation_type='event' and kind=$2 and team=$3
       and coalesce(card_color,'')=coalesce($4,'') and counter_ordinal=$5
-      and status in ('provisional','confirmed-by-final-result','reversed','conflict')
+      and status in ('provisional','confirmed-by-stable-dashboard','confirmed-by-final-result','reversed','conflict')
      order by observed_at desc,id desc limit 1)
-    returning status`,[id,event.kind,event.team,event.color,event.ordinal,event.minute,
+    returning id,status`,[id,event.kind,event.team,event.color,event.ordinal,event.minute,
      event.seconds,event.eventId,event.player,event.phase??null,now()]);
    for(const row of result.rows){
     if(row.status==='timeline-confirmed')confirmed++;
@@ -506,7 +506,7 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
     r.statistics,r.source
    from app_zizobet_dashboard_observation o
    join app_match_result r on r.match_id=o.match_id and r.source='ZIZOBET'
-   where o.status in ('provisional','manual-review')
+   where o.status in ('provisional','confirmed-by-stable-dashboard','manual-review')
    order by o.match_id,o.id`);
   await client.query('begin');
   for(const row of rows){
