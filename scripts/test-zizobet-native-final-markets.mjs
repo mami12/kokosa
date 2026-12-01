@@ -71,6 +71,33 @@ heldDcBttsMismatch.outcome_name='X2Yes';
 assert.equal(gradeLine(heldDcBttsMismatch,result),null,
  'a changed displayed selection cannot rewrite the immutable accepted DC+BTTS outcome');
 
+const heldFirstHalfCombo=held('1st Half Result and Total','X / Over 1.5','',{
+ settlementHold:'NATIVE_HALF_COMBO_UNMAPPED',providerPeriod:1
+});
+heldFirstHalfCombo.period=1;
+assert.equal(gradeHeldNativeCombo(heldFirstHalfCombo,result),'WON',
+ 'a legacy held first-half result+total combination uses the confirmed HT score');
+assert.equal(hasRequiredSettlementEvidence(heldFirstHalfCombo,result),true,
+ 'the first-half combo is gradeable only with a verified HT score');
+const heldSecondHalfCombo=held('2nd Half Result and BTTS','1 / No','',{
+ settlementHold:'NATIVE_HALF_COMBO_UNMAPPED',providerPeriod:2
+});
+heldSecondHalfCombo.period=2;
+assert.equal(gradeHeldNativeCombo(heldSecondHalfCombo,result),'WON',
+ 'a legacy held second-half result+BTTS combo uses FT minus HT, not the full-time score');
+const heldHalfComboNoHt=held('2nd Half Result and BTTS','1 / No','',{
+ settlementHold:'NATIVE_HALF_COMBO_UNMAPPED',providerPeriod:2
+});
+heldHalfComboNoHt.period=2;
+assert.equal(gradeHeldNativeCombo(heldHalfComboNoHt,{...result,half_home_score:null}),null,
+ 'a half-specific combination remains pending without verified halftime evidence');
+const heldWrongPeriod=held('1st Half Result and Total','X / Over 1.5','',{
+ settlementHold:'NATIVE_HALF_COMBO_UNMAPPED',providerPeriod:1
+});
+heldWrongPeriod.period=2;
+assert.equal(gradeHeldNativeCombo(heldWrongPeriod,result),null,
+ 'a saved first-half combo cannot be reinterpreted as a second-half selection');
+
 for(const [market,outcome,line,expected] of [
  ['Match Result','1','','WON'],
  ['Double Chance','X2','','LOST'],
