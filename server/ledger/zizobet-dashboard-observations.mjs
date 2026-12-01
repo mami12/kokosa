@@ -606,7 +606,9 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
      where match_id=$1 and observation_type='event' and kind=$2 and team=$3
       and coalesce(card_color,'')=coalesce($4,'') and counter_ordinal=$5
       and status in ('provisional','confirmed-by-stable-dashboard','confirmed-by-final-result','reversed','conflict')
-     order by observed_at desc,id desc limit 1)
+     order by abs(coalesce(display_minute,observed_clock_minute,$6)-$6),
+      abs(coalesce(observed_clock_second,0)-mod(coalesce($7,0),60)),
+      observed_at desc,id desc limit 1)
     returning id,status`,[id,event.kind,event.team,event.color,event.ordinal,event.minute,
      event.seconds,event.eventId,event.player,event.phase??null,now()]);
    for(const row of result.rows){
@@ -639,21 +641,27 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
     const match=mapped.find(event=>event.kind===row.kind&&event.team===row.team&&
      (event.color??null)===color&&event.ordinal===ordinal);
     if(match&&ordinal<=count){
-     // The update loop above should have upgraded this row; keep the invariant
-     // explicit if a previous row had no stable Dashboard observation match.
-     const result=await client.query(`update app_zizobet_dashboard_observation
-      set status='timeline-confirmed',confirmation_source='ZIZOBET_TIMELINE',
-       event_minute=$2,event_seconds=$3,display_minute=$2,minute_source='zizobet_timeline',
-       provider_event_id=$4,player_name=$5,phase=coalesce($6,phase),updated_at=$7
-      where id=$1 and status in ('reversed','conflict') returning id`,
-     [row.id,match.minute,match.seconds,match.eventId,match.player,match.phase,now()]);
-     if(result.rowCount){
-      confirmed+=result.rowCount;
-      await client.query(`update app_match_event_fact set minute=$2,seconds=coalesce($3,seconds),
-       phase=coalesce($4,phase),player_name=coalesce($5,player_name),
-       minute_source='zizobet_timeline',active=true,observed_at=$6
-       where dashboard_observation_id=$1`,
-      [row.id,match.minute,match.seconds,match.phase,match.player,now()]);
+     const current=(await client.query(`select id from app_zizobet_dashboard_observation
+      where match_id=$1 and observation_type='event' and kind=$2 and team=$3
+       and coalesce(card_color,'')=coalesce($4,'') and counter_ordinal=$5
+       and status='timeline-confirmed'
+      order by observed_at desc,id desc limit 1`,
+     [id,row.kind,row.team,color,ordinal])).rows[0];
+     // If another, newer Dashboard observation owns this ordinal, this older
+     // conflict was the VAR-retracted incident and must stay out of settlement.
+     if(current&&Number(current.id)!==Number(row.id)){
+      const correction=JSON.stringify({reason:'superseded_by_current_timeline_event',
+       currentObservationId:Number(current.id),confirmedAt:new Date(now()).toISOString()});
+      const result=await client.query(`update app_zizobet_dashboard_observation
+       set status='reversed',confirmation_source='ZIZOBET_TIMELINE_RECONCILIATION',
+        retracted_at=coalesce(retracted_at,$2),retraction_reason='superseded_by_current_timeline_event',
+        correction=coalesce(correction,'[]'::jsonb)||jsonb_build_array($3::jsonb),updated_at=$2
+       where id=$1 and status in ('reversed','conflict') returning id`,
+      [row.id,now(),correction]);
+      conflicts+=result.rowCount??0;
+      if(result.rowCount)await client.query(
+       'update app_match_event_fact set active=false,observed_at=$2 where dashboard_observation_id=$1',
+       [row.id,now()]);
      }
     }else if(ordinal>count){
      const correction=JSON.stringify({reason:'confirmed_timeline_reconciles_dashboard_var_reversal',
