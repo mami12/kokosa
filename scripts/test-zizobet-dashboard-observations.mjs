@@ -8,7 +8,7 @@ import {
 } from '../server/ledger/zizobet-dashboard-observations.mjs';
 
 function fakeDatabase(){
- const observations=[],snapshots=[],frames=[],finals=new Map(),watching=new Set();
+ const observations=[],snapshots=[],frames=[],facts=[],coverage=[],sourceStates=[],finals=new Map(),watching=new Set();
  const client={
   async query(sql,args=[]){
    if(['begin','commit','rollback'].includes(sql))return {rowCount:0,rows:[]};
@@ -20,13 +20,15 @@ function fakeDatabase(){
    }
    if(sql.startsWith('insert into app_zizobet_dashboard_snapshot')){
     const [matchId,key,observedAt,clockMinute,clockSecond,phase,finished,
-     scoreHome,scoreAway,cornersHome,cornersAway,yellowHome,yellowAway,redHome,redAway,payload]=args;
+     scoreHome,scoreAway,cornersHome,cornersAway,yellowHome,yellowAway,redHome,redAway,
+     foulsHome,foulsAway,payload]=args;
     if(snapshots.some(row=>row.snapshot_key===key))return {rowCount:0,rows:[]};
     const row={id:snapshots.length+1,match_id:Number(matchId),snapshot_key:key,
      observed_at:observedAt,observed_clock_minute:clockMinute,observed_clock_second:clockSecond,
      phase,finished,score_home:scoreHome,score_away:scoreAway,corners_home:cornersHome,
      corners_away:cornersAway,yellow_home:yellowHome,yellow_away:yellowAway,
-     red_home:redHome,red_away:redAway,payload:JSON.parse(payload)};
+     red_home:redHome,red_away:redAway,fouls_home:foulsHome,fouls_away:foulsAway,
+     payload:JSON.parse(payload)};
     snapshots.push(row);
     return {rowCount:1,rows:[{id:row.id}]};
    }
@@ -44,6 +46,70 @@ function fakeDatabase(){
      payload:JSON.parse(payload)};
     observations.push(row);
     return {rowCount:1,rows:[{id:row.id}]};
+   }
+   if(sql.startsWith('select id,kind,card_color,observed_at')){
+    const [matchId,kind]=args;
+    const rows=observations.filter(row=>row.match_id===Number(matchId)&&row.kind===kind&&
+     row.observation_type==='event'&&['confirmed-by-stable-dashboard','confirmed-by-final-result','timeline-confirmed'].includes(row.status))
+     .map(row=>({...row}));
+    return {rowCount:rows.length,rows};
+   }
+   if(sql.startsWith('select count(*) filter')){
+    const [matchId,kind]=args;
+    const rows=facts.filter(row=>row.match_id===Number(matchId)&&row.kind===kind&&row.active);
+    return {rowCount:1,rows:[{
+     home:rows.filter(row=>row.team==='home').length,away:rows.filter(row=>row.team==='away').length,
+     yellow_home:rows.filter(row=>row.team==='home'&&row.card_color==='yellow').length,
+     yellow_away:rows.filter(row=>row.team==='away'&&row.card_color==='yellow').length,
+     red_home:rows.filter(row=>row.team==='home'&&row.card_color==='red').length,
+     red_away:rows.filter(row=>row.team==='away'&&row.card_color==='red').length
+    }]};
+   }
+   if(sql.startsWith('select count(*)::int as n')){
+    const [matchId,kind]=args;
+    const aggregate=sql.includes("observation_type='aggregate_dashboard_correction'");
+    const rows=observations.filter(row=>row.match_id===Number(matchId)&&row.kind===kind&&
+     (aggregate?row.observation_type==='aggregate_dashboard_correction':
+      row.observation_type==='event'&&['provisional','reversed','conflict','manual-review'].includes(row.status)));
+    return {rowCount:1,rows:[{n:rows.length}]};
+   }
+   if(sql.startsWith('insert into app_match_event_fact')){
+    const [matchId,eventId,kind,team,minute,seconds,player,color,phase,observationId,ordinal,minuteSource,clockMinute,clockSecond]=args;
+    let row=facts.find(item=>item.match_id===Number(matchId)&&item.event_id===eventId&&item.kind===kind);
+    if(!row){row={match_id:Number(matchId),event_id:eventId,kind};facts.push(row);}
+    Object.assign(row,{team,minute,seconds,player_name:player,card_color:color,phase,
+     dashboard_observation_id:Number(observationId),counter_ordinal:Number(ordinal),minute_source:minuteSource,
+     source_clock_minute:clockMinute,source_clock_second:clockSecond,provider:'zizobet-dashboard',active:true});
+    return {rowCount:1,rows:[]};
+   }
+   if(sql.startsWith('update app_match_event_fact set active=false')){
+    const [observationId,observedAt]=args;
+    const row=facts.find(item=>item.dashboard_observation_id===Number(observationId));
+    if(row){row.active=false;row.observed_at=observedAt;}
+    return {rowCount:row?1:0,rows:[]};
+   }
+   if(sql.startsWith('update app_match_event_fact set minute=$2')){
+    const [observationId,minute,seconds,phase,player,observedAt]=args;
+    const row=facts.find(item=>item.dashboard_observation_id===Number(observationId));
+    if(row)Object.assign(row,{minute,seconds:seconds??row.seconds,phase:phase??row.phase,
+     player_name:player??row.player_name,minute_source:'zizobet_timeline',observed_at:observedAt});
+    return {rowCount:row?1:0,rows:[]};
+   }
+   if(sql.startsWith('insert into app_match_event_coverage')){
+    const [matchId,kind,through,home,away,complete,observedAt,confirmedAt,cardColorsVerified,signature,confirmationSafe]=args;
+    const row={match_id:Number(matchId),provider:'zizobet-dashboard',kind,through_minute:through,
+     count_home:home,count_away:away,complete,observed_at:observedAt,confirmed_at:confirmationSafe?observedAt:null,
+     card_colors_verified:cardColorsVerified,sample_signature:signature};
+    const old=coverage.find(item=>item.match_id===Number(matchId)&&item.kind===kind);
+    if(old)Object.assign(old,row);else coverage.push(row);
+    return {rowCount:1,rows:[]};
+   }
+   if(sql.startsWith('insert into app_match_event_source_state')){
+    const [matchId,complete,truncated,kind,observedAt]=args;
+    const old=sourceStates.find(item=>item.match_id===Number(matchId));
+    if(old){old.complete=complete;old.truncated=truncated;if(!old.kinds.includes(kind))old.kinds.push(kind);}
+    else sourceStates.push({match_id:Number(matchId),complete,truncated,kinds:[kind],observed_at:observedAt});
+    return {rowCount:1,rows:[]};
    }
    if(sql.startsWith('update app_zizobet_dashboard_observation')){
     if(sql.includes("confirmation_source='ZIZOBET_TIMELINE'")){
@@ -125,7 +191,7 @@ function fakeDatabase(){
   release(){}
  };
  return {
-  observations,snapshots,frames,finals,watching,
+  observations,snapshots,frames,facts,coverage,sourceStates,finals,watching,
   async connect(){return client;},
   async query(sql,args){return client.query(sql,args);}
  };
