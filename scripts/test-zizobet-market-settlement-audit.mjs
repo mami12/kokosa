@@ -106,6 +106,8 @@ assert.equal(otherScoreFamily?.unmappedOutcomes,1,
 const definitions={};
 for(let id=1;id<=10;id++)definitions[id]={ID:id,Name:'Market '+id};
 definitions[448]={ID:448,Name:'Match result',pos:[{id:1,nm:'1'}]};
+definitions[449]={ID:449,Name:'Correct score',pos:[{id:1,nm:'1:0'}]};
+definitions[537]={ID:537,Name:'Total',pos:[{id:1,nm:'Over'},{id:2,nm:'Under'}]};
 const calls=[];
 const response=async url=>{
  calls.push(url);
@@ -119,8 +121,13 @@ const response=async url=>{
   Match:{GameID:101},mk:[{ID:602,Name:'Full Time Result',pos:[{id:1,nm:'1'}]}],
   gmk:[{mid:602,id:11,pos:1,v:1.95}]
  };
- if(url===META+'prematch/getprematchgameall/en/319/?games=,201')return {
-  game:[{id:201,ev:{448:{'22':{id:22,pos:1,coef:2.05}}}}]
+ if(url===META+'prematch/getprematchgamefull/319/201')return {
+  disableMarkets:[449],
+  game:{id:201,ev:{
+   448:{'22':{id:22,pos:1,coef:2.05}},
+   449:{'23':{id:23,pos:1,coef:4.5}},
+   537:{'24':{id:24,pos:1,coef:1.9,h:'2.25'}}
+  }}
  };
  throw Error('Unexpected Zizobet request '+url);
 };
@@ -136,7 +143,7 @@ const audited=await runZizobetMarketSettlementAudit({
 assert.equal(audited.source,'LIVE_ZIZOBET_API');
 assert.deepEqual(audited.sampledMatches,{total:2,live:1,prematch:1});
 assert.ok(calls.includes(META+'sport/getlivemarkets/en'));
-assert.ok(calls.includes(META+'prematch/getprematchgameall/en/319/?games=,201'));
+assert.ok(calls.includes(META+'prematch/getprematchgamefull/319/201'));
 assert.equal(audited.summary.quotedOutcomes,2,
  'The audit must normalize both fresh LIVE and PREMATCH provider quote grids');
 assert.equal(audited.errors.length,0);
