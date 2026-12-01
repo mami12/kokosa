@@ -416,7 +416,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
 
   await syncConfirmedDashboardFacts(client,matchId,{
    observedAt:observed,clockMinute,finished:payload.finished===true,
-   counters:{score,corners,yellow,red,foul:fouls},phase
+   counters:{score,corner:corners,yellow,red,foul:fouls},phase
   });
 
   // Financial verification frames remain restricted to matches with pending
