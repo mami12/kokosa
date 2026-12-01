@@ -143,9 +143,12 @@ export function bsdTimedIncidents(rawIncidents,commentaryPayload=null){
   return event?.second!=null&&Number.isSafeInteger(second)&&second>=0&&second<=59
    ?(minute+added)*60+second:null;
  };
+ const rescindedIds=new Set(incidents.filter(event=>event?.rescinded===true)
+  .map(event=>event?.id??event?.event_id).filter(value=>value!=null).map(String));
  const commentaryRows=[];
  for(let index=0;index<commentary.length;index++){
   const event=commentary[index]??{},label=String(event.type??'').trim().toLowerCase();
+  if(event.id!=null&&rescindedIds.has(String(event.id)))continue;
   const type=label==='corner'?'corner':
    ['yellow_card','second_yellow_card','red_card'].includes(label)?'card':null;
   if(!type||event.disabled===true||event.cancelled===true||event.canceled===true)continue;
@@ -163,8 +166,6 @@ export function bsdTimedIncidents(rawIncidents,commentaryPayload=null){
   row.providerEventId=row.id;
   commentaryRows.push(row);
  }
- const rescindedIds=new Set(incidents.filter(event=>event?.rescinded===true)
-  .map(event=>event?.id??event?.event_id).filter(value=>value!=null).map(String));
  const incidentCards=[];
  for(let index=0;index<incidents.length;index++){
   const event=incidents[index]??{},label=String(event.type??'').trim().toLowerCase();
@@ -177,8 +178,7 @@ export function bsdTimedIncidents(rawIncidents,commentaryPayload=null){
   const color=colorOf(cardDetail);
   const row=make({...event,phase:phaseOf(event.period)??event.period},index,'card',team,minute,
    injury,color,cardDetail);
-  const periodSecond=Number(event.period_second);
-  row.seconds=Number.isSafeInteger(periodSecond)&&periodSecond>=0?periodSecond:null;
+  row.seconds=null;
   row.providerEventId=row.id;
   incidentCards.push(row);
  }
