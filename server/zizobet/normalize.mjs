@@ -192,9 +192,9 @@ export function rowOf(game,meta,live){
 export function infoOf(row,game,meta,{penaltyPhase=false}={}){
  const status=Number(game.EventStatus??game.MatchStatusID),phase=meta.statuses.get('1_'+status),score=pair(game.Score);
  const phaseLabel=text(phase);
- const phaseIsPenalty=/\${token}(?:await(?:ing)?\${token}+penalt(?:y|ies)|penalt(?:y|ies)(?:\${token}+shootout)?|shootout|after\${token}+penalt(?:y|ies))\${token}/i.test(phaseLabel);
+ const phaseIsPenalty=/\b(?:await(?:ing)?\s+penalt(?:y|ies)|penalt(?:y|ies)(?:\s+shootout)?|shootout|after\s+penalt(?:y|ies))\b/i.test(phaseLabel);
  const isPenaltyPhase=penaltyPhase||phaseIsPenalty;
- const awaitingPenalty=/\${token}await(?:ing)?\${token}+penalt(?:y|ies)\${token}/i.test(phaseLabel);
+ const awaitingPenalty=/\bawait(?:ing)?\s+penalt(?:y|ies)\b/i.test(phaseLabel);
  const scoreIsShootout=isPenaltyPhase&&!awaitingPenalty;
  const liveOpen=booleanFlag(game.LiveBetStatus),prematchOpen=prematchOpenFlag(game.s);
  const hasOpenOdds=row.service==='LIVE'
