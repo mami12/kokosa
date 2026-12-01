@@ -27,6 +27,34 @@ create table if not exists app_zizobet_dashboard_observation (
  created_at timestamptz not null default now(),
  updated_at timestamptz not null default now()
 );
+alter table app_zizobet_dashboard_observation add column if not exists observation_type text not null default 'event';
+alter table app_zizobet_dashboard_observation add column if not exists phase text;
+alter table app_zizobet_dashboard_observation add column if not exists display_minute integer;
+alter table app_zizobet_dashboard_observation add column if not exists minute_source text not null default 'zizobet_dashboard';
+alter table app_zizobet_dashboard_observation add column if not exists retracted_at timestamptz;
+alter table app_zizobet_dashboard_observation add column if not exists retraction_reason text;
+create table if not exists app_zizobet_dashboard_snapshot (
+ id bigserial primary key,
+ match_id bigint not null,
+ snapshot_key text not null unique,
+ observed_at timestamptz not null,
+ observed_clock_minute integer,
+ observed_clock_second integer,
+ phase text,
+ finished boolean not null default false,
+ score_home integer,
+ score_away integer,
+ corners_home integer,
+ corners_away integer,
+ yellow_home integer,
+ yellow_away integer,
+ red_home integer,
+ red_away integer,
+ payload jsonb not null default '{}',
+ created_at timestamptz not null default now()
+);
+create index if not exists app_zizobet_dashboard_snapshot_match_idx
+ on app_zizobet_dashboard_snapshot(match_id,observed_at desc,id desc);
 create index if not exists app_zizobet_dashboard_observation_match_idx
  on app_zizobet_dashboard_observation(match_id,observed_at,id);
 create index if not exists app_zizobet_dashboard_observation_pending_idx
@@ -295,7 +323,7 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
   if(!Number.isSafeInteger(minute)||minute<0||minute>130)continue;
   mapped.push({kind,team:event.team,color,ordinal,eventId,minute,
    seconds:event.seconds==null?null:Number(event.seconds),
-   player:typeof event.player==='string'?event.player:typeof event.playerName==='string'?event.playerName:null});
+   player:typeof event.player==='string'?event.player:typeof event.playerName==='string'?event.playerName:null,phase:event.phase??null});
  }
  if(!mapped.length)return {confirmed:0,conflicts:0};
  const client=await database.connect();
@@ -357,7 +385,7 @@ export async function reconcileZizobetDashboardFinalObservations({database=pool}
     const result=await client.query(`update app_zizobet_dashboard_observation
       set status='confirmed-by-final-result',
        confirmation_source='RESULT_FT+ZIZOBET_FINAL_STATS',updated_at=now()
-      where id=$1 and status='provisional'`,[row.id]);
+      where id=$1 and status in ('provisional','manual-review')`,[row.id]);
     confirmed+=result.rowCount??0;
    }else{
     const result=await client.query(`update app_zizobet_dashboard_observation
