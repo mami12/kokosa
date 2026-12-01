@@ -182,6 +182,14 @@ const changedAcceptedQuote=legacyQuote(
 changedAcceptedQuote.outcome_key='No';
 assert.equal(recoverLegacyZizobetEventContract(changedAcceptedQuote),null,
  'A changed outcome key cannot inherit a saved settlement contract');
+const mismatchedNativeId=legacyQuote(
+ 'Will there be a card in first 10 minutes','Yes',
+ {clock:5,counters:{card:{home:0,away:0}}}
+);
+mismatchedNativeId.accepted_contract.nativeMarketId='778';
+assert.equal(recoverLegacyZizobetEventContract(mismatchedNativeId),null,
+ 'A native market ID cannot be detached from its encoded Zizobet quote key');
+
 
 const firstHalfRace=recoverLegacyZizobetEventContract(legacyQuote(
  '1st half - Race to 2 corners','1',
