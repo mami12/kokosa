@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import {isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin} from '../server/ledger/penalty-shootout.mjs';
+
+const fixture={home_team:'CE Europa',away_team:'Rayo Vallecano',home_score:4,away_score:3};
+const market='Soccer Penalty shootout - Winning Margin';
+const line=outcome_name=>({market_name:market,outcome_name});
+
+assert.equal(isPenaltyShootoutWinningMarginMarket(line('Hometeam by 3+')),true);
+assert.equal(isPenaltyShootoutWinningMarginMarket({market_name:'Winning Margin'}),false,
+ 'ordinary football winning margin must not use the penalty score');
+
+for(const selection of ['Hometeam by 3+','Awayteam by 3+','Awayteam by 2','Awayteam by 1']){
+ assert.equal(gradePenaltyShootoutWinningMargin(line(selection),fixture),'LOST',selection+' loses when CE Europa wins 4-3 on penalties');
+}
+assert.equal(gradePenaltyShootoutWinningMargin(line('Hometeam by 1'),fixture),'WON');
+assert.equal(gradePenaltyShootoutWinningMargin(line('CE Europa by 1'),fixture),'WON',
+ 'provider selections may use the exact fixture team name');
+
+const reverse={...fixture,home_score:3,away_score:4};
+assert.equal(gradePenaltyShootoutWinningMargin(line('Awayteam by 1'),reverse),'WON');
+assert.equal(gradePenaltyShootoutWinningMargin(line('Hometeam by 3+'),reverse),'LOST');
+assert.equal(gradePenaltyShootoutWinningMargin(line('Hometeam by 3+'),{...fixture,home_score:4,away_score:4}),null,
+ 'a tied or missing shootout score is not gradeable');
+assert.equal(gradePenaltyShootoutWinningMargin({market_name:'Penalty shootout - Winning Margin',outcome_name:'Unknown'},fixture),null,
+ 'unknown native selections stay pending');
+console.log('PASS penalty-shootout winning margin is graded from its separate shootout score only');
