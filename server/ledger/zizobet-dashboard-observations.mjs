@@ -223,7 +223,7 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
     reconciled_kinds=(select array_agg(distinct x) from unnest(
      app_match_event_source_state.reconciled_kinds||excluded.reconciled_kinds) x),
     observed_at=excluded.observed_at`,
-   [matchId,complete,!countsMatch||Number(aggregateRows?.n??0)>0,kind,observedAt]);
+   [matchId,complete,!countsMatch||!noAggregate||!noUnresolved,kind,observedAt]);
  }
 }
 /** Store Dashboard deltas as an audit trail, never as fabricated provider incidents. */
