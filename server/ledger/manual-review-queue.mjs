@@ -312,8 +312,8 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     observedAt:row.observed_at,
     observedClockMinute:row.observed_clock_minute==null?null:Number(row.observed_clock_minute),
     observedClockSecond:row.observed_clock_second==null?null:Number(row.observed_clock_second),
-    beforeCount:row.before_count==null?null:Number(row.before_count),
-    afterCount:row.after_count==null?null:Number(row.after_count),
+    beforeCount:row.before_count==null?undefined:Number(row.before_count),
+    afterCount:row.after_count==null?undefined:Number(row.after_count),
     counterOrdinal:Number(row.counter_ordinal),phase:row.phase??null,
     displayMinute:row.display_minute==null?null:Number(row.display_minute),
     minuteSource:row.minute_source??'zizobet_dashboard',
@@ -334,11 +334,13 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     finalConfirmation:row.final_confirmation??null,finalConfirmedAt:row.final_confirmed_at??null
    });
   }
-  const penaltyRows=(await runQuery(`select match_id,home_team,away_team,home_score,away_score,source,recorded_at
+  const penaltyRows=(await runQuery(`select match_id,home_team,away_team,home_score,away_score,base_home_score,base_away_score,source,recorded_at
     from app_match_penalty_result where match_id=any($1::bigint[])`,[matchIds])).rows;
   for(const row of penaltyRows)penaltyByMatch.set(String(row.match_id),{
    homeTeam:row.home_team,awayTeam:row.away_team,
    homeScore:Number(row.home_score),awayScore:Number(row.away_score),
+   baseHomeScore:row.base_home_score==null?null:Number(row.base_home_score),
+   baseAwayScore:row.base_away_score==null?null:Number(row.base_away_score),
    source:String(row.source),recordedAt:row.recorded_at
   });
  }
