@@ -1,5 +1,6 @@
 const normalise = value => String(value ?? '').normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/\b(home|away)team\b/g, '$1 team')
   .replace(/[^a-z0-9+]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 const integer = value => value != null && value !== '' &&
