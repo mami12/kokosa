@@ -154,7 +154,7 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
    from app_zizobet_dashboard_observation
    where match_id=$1 and observation_type='event' and kind=$2
     and status in ('confirmed-by-stable-dashboard','confirmed-by-final-result','timeline-confirmed')
-    and not (kind='goal' and phase='penalties')
+    and (kind<>'goal' or coalesce(phase,'')<>'penalties')
    order by observed_at,id`,[matchId,kind])).rows;
   for(const row of rows){
    const minute=row.event_minute==null?row.display_minute:Number(row.event_minute);
