@@ -360,7 +360,7 @@ const aggregateTimeline=await confirmZizobetDashboardObservationsFromTimeline(88
  {id:'corner-home-2',type:'corner',team:'home',minute:9,seconds:11},
  {id:'corner-away-1',type:'corner',team:'away',minute:10,seconds:2}
 ],{database:db,now:()=>new Date(at(130))});
-assert.equal(aggregateTimeline.confirmed,2);
+assert.equal(aggregateTimeline.confirmed,3,'both home corners and the away corner become individual Timeline-confirmed events');
 const resolvedAggregate=db.observations.find(row=>row.match_id===8809&&
  row.observation_type==='aggregate_dashboard_correction');
 assert.equal(resolvedAggregate.status,'timeline-confirmed');
@@ -369,6 +369,10 @@ const recoveredCorners=db.observations.filter(row=>row.match_id===8809&&row.kind
 assert.equal(recoveredCorners.length,2);
 assert.deepEqual(recoveredCorners.map(row=>row.event_minute),[4,9]);
 assert.ok(recoveredCorners.every(row=>row.minute_source==='zizobet_timeline'));
+const recoveredAwayCorner=db.observations.find(row=>row.match_id===8809&&row.kind==='corner'&&
+ row.team==='away'&&row.observation_type==='event');
+assert.equal(recoveredAwayCorner.event_minute,10);
+assert.equal(recoveredAwayCorner.minute_source,'zizobet_timeline');
 assert.equal(db.coverage.find(row=>row.match_id===8809&&row.kind==='corner')?.confirmed_at,at(130));
 
 // 10. A final-result conflict is limited to the affected Dashboard observation.
