@@ -74,3 +74,20 @@
 .market-catalog-scope-list small{font-size:11px;color:#9baac0}
 .market-catalog-scope-list button{border:1px solid #6b3a45;border-radius:7px;padding:7px 11px;font-size:11px;font-weight:650;min-height:34px;background:#3a1f26;color:#ffbdc8}
 @media(max-width:640px){.market-catalog-matches-btn{grid-column:3;justify-self:start;min-width:104px;min-height:38px}.market-catalog-matches li{grid-template-columns:auto minmax(0,1fr)}.market-catalog-scope-list li{grid-template-columns:1fr;gap:6px}.market-catalog-scope-list button{justify-self:start}.market-catalog-scope-form input,.market-catalog-scope-form select,.market-catalog-scope-form button{flex:1 1 100%}}
+
+.market-catalog-header-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.market-catalog-audit-button{border:1px solid #427464;border-radius:8px;padding:9px 12px;min-height:38px;background:#174536;color:#baf5d8;font-size:12px;font-weight:700}
+.market-catalog-audit-button:hover:not(:disabled){filter:brightness(1.15)}
+.market-catalog-audit-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:7px;margin:13px 0}
+.market-catalog-audit-summary span{display:grid;gap:3px;border:1px solid #304057;border-radius:8px;background:#172335;padding:9px}
+.market-catalog-audit-summary strong{font-size:18px;font-variant-numeric:tabular-nums}
+.market-catalog-audit-summary small{font-size:10px;color:#9baac0;line-height:1.4}
+.market-catalog-audit h4{font-size:13px;font-weight:700;margin-top:14px}
+.market-catalog-audit ul{max-height:360px}
+.market-catalog-audit li{grid-template-columns:auto minmax(0,1fr)}
+.market-catalog-audit li strong{grid-column:2}
+.market-catalog-audit li small{grid-column:2}
+.market-catalog-audit-scope,.market-catalog-audit-status{grid-row:1/3;align-self:start;border-radius:7px;padding:4px 7px;background:#2b3548;color:#c2cbd8;font-size:9px;font-weight:750;white-space:nowrap}
+.market-catalog-audit-status.is-ready{background:#194839;color:#b8f4d4}
+.market-catalog-audit-warning{color:#f2c18f!important}
+@media(max-width:640px){.market-catalog-header-actions{justify-content:flex-start}.market-catalog-audit-button{min-height:40px}.market-catalog-audit li{grid-template-columns:1fr}.market-catalog-audit-scope,.market-catalog-audit-status{grid-row:auto;justify-self:start}.market-catalog-audit li strong,.market-catalog-audit li small{grid-column:1}}
