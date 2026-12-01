@@ -2082,12 +2082,17 @@ export async function settleMatch(matchId) {
     // contract, but the grader still requires the matching provider chronology.
     const recoveredEventContract=!line.live_contract?
       recoverLegacyZizobetEventContract(line):null;
+    const heldNativeStatus=line?.accepted_contract?.settlementHold
+      ?gradeHeldNativeCombo(line,result):null;
     if(line?.accepted_contract?.settlementHold&&
-       gradeHeldNativeCombo(line,result)===null&&!recoveredEventContract){
+       heldNativeStatus===null&&!recoveredEventContract){
       unresolved.push({line,result});
       continue;
     }
-    let status=null;
+    // gradeHeldNativeCombo is a real settlement grader, not merely a
+    // permission check. Preserve its proven WON/LOST/VOID result instead of
+    // discarding it and retrying the generic name-based parser below.
+    let status=heldNativeStatus;
     const accepted=recoveredEventContract&&typeof line.accepted_contract==='string'
       ?JSON.parse(line.accepted_contract):line.accepted_contract;
     const settlementLine=recoveredEventContract?
