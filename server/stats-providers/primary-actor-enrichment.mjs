@@ -115,7 +115,10 @@ export async function enrichDashboardActors(matchId,source,dashboardFacts,events
   if(ambiguous)continue;
   for(let index=0;index<facts.length;index++){
    const fact=facts[index],candidate=candidates[index];
-   if(!candidate.actor||!fact.dashboard_observation_id)continue;
+   // Keep authoritative actor rows in the ordinal map, but never issue an
+   // enrichment write for them or replace a prior supplement.
+   if(!candidate.actor||!fact.dashboard_observation_id||fact.player_name||
+      fact.supplemental_verified===true||actorName(fact.supplemental_player_name))continue;
    const result=await execute(`update app_match_event_fact
     set supplemental_player_name=$7,supplemental_actor_provider=$8,
      supplemental_verified=true,observed_at=now()
