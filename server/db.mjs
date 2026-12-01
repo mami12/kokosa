@@ -141,7 +141,7 @@ export async function getLeagues() {
             count(*) filter (where service = 'LIVE') as live,
             count(*) filter (where service = 'PREMATCH') as prematch
        from matches
-      where active and competition_rank is not null
+      where active
       group by category_slug
       order by min(competition_rank) asc, (count(*) filter (where service = 'LIVE')) desc, count(*) desc`,
   );
@@ -154,7 +154,7 @@ export async function getCounts() {
             count(*) filter (where service = 'PREMATCH' and status <> 'ended') as prematch,
             count(*) filter (where status = 'ended')                           as finished,
             max(updated_at)                                                    as updated_at
-       from matches where active and competition_rank is not null`,
+       from matches where active`,
   );
   const r = res.rows[0];
   return {
@@ -439,13 +439,13 @@ export async function getSubscriptionIds({
 } = {}) {
   const live = await query(
     `select match_id from matches
-      where active and competition_rank is not null and service = 'LIVE' and status <> 'ended'
+      where active and service = 'LIVE' and status <> 'ended'
       order by start_at limit $1`,
     [Number(liveLimit)>0?Math.floor(Number(liveLimit)):null],
   );
   const prematch = await query(
     `select match_id, start_at from matches
-      where active and competition_rank is not null and service = 'PREMATCH' and status <> 'ended'
+      where active and service = 'PREMATCH' and status <> 'ended'
       order by start_at limit $1`,
     [Number(prematchLimit)>0?Math.floor(Number(prematchLimit)):null],
   );
