@@ -1,5 +1,22 @@
 import fs from 'node:fs/promises';
-import {CACHE,META,get,decode} from '../server/zizobet/transport.mjs';
+import zlib from 'node:zlib';
+const CACHE='https://wss-eu-uk1.ws-amazon.com/api/cache/get?key=';
+const META='https://analytics-sp.googleserv.tech/api/';
+function decode(value){
+ for(let n=0;n<6;n++){
+  if(typeof value!=='string')return value;
+  if(value.startsWith('H4sI'))value=zlib.gunzipSync(Buffer.from(value,'base64'),{maxOutputLength:32000000}).toString();
+  else if(!/^[\\s]*[\\[{"ntf\\d-]/.test(value))value=Buffer.from(value,'base64').toString();
+  try{value=JSON.parse(value);}catch{const decoded=Buffer.from(value,'base64').toString();if(decoded===value)throw Error('Unknown public cache encoding');value=decoded;}
+ }
+ throw Error('Public cache nesting exceeded');
+}
+async function get(url){
+ const response=await fetch(url,{signal:AbortSignal.timeout(15000),headers:{accept:'application/json',origin:'https://zizobet.com'}});
+ if(response.status===204)return null;
+ if(!response.ok)throw Error('Zizobet HTTP '+response.status);
+ return decode(await response.text());
+}
 import {isExcludedOfferMarket,isRetiredPlayerOfferMarket} from '../server/market-policy.mjs';
 import {isFootballMarketName,marketFamily,marketCategories} from '../server/market-catalog.mjs';
 
