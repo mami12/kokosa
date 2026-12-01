@@ -148,8 +148,13 @@ assert.ok(calls.includes(META+'prematch/getprematchgamefull/319/201'));
 assert.equal(audited.summary.quotedOutcomes,2,
  'The audit must normalize both fresh LIVE and PREMATCH provider quote grids');
 assert.equal(audited.errors.length,0);
-assert.match(pendingSql,/accepted_contract->>'providerPeriod'/,
- 'PENDING audit reads the frozen provider period from accepted_contract');
 assert.doesNotMatch(pendingSql,/l\.period/,
  'PENDING audit never queries a non-existent app_ticket_line.period column');
+const frozenPeriod=diagnosePendingSettlementLine({
+ ...final,match_id:106,market_name:'1st half - correct score 1:0',
+ outcome_name:'1:0',outcome_key:'1:0',line:'',
+ accepted_contract:{providerPeriod:1}
+});
+assert.equal(frozenPeriod.period,1,
+ 'period-specific audits read providerPeriod from the immutable accepted quote');
 console.log('PASS live Zizobet market audit, active quote grouping, pending-line diagnostics, and native admission gate');
