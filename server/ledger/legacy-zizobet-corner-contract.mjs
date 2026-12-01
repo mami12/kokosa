@@ -38,7 +38,7 @@ export function recoverLegacyZizobetEventContract(line){
   if(line?.[field]!=null&&accepted?.[savedField]!=null&&
      String(line[field])!==String(accepted[savedField]))return null;
  }
- const nativeKey=String(accepted.providerMarketKey??line.market_key??'').match(/^zz(\\d+)@/);
+ const nativeKey=String(accepted.providerMarketKey??line.market_key??'').match(/^zz(\d+)@/);
  if(!nativeKey||(accepted.nativeMarketId!=null&&
     String(Number(accepted.nativeMarketId))!==nativeKey[1]))return null;
  if(line?.period!=null&&accepted.providerPeriod!=null&&
