@@ -144,7 +144,7 @@ function fakeDatabase(){
      const [matchId,kind,team,color,ordinal,minute,seconds,eventId,player,phase,updatedAt]=args;
      const row=observations.filter(x=>x.match_id===Number(matchId)&&x.observation_type==='event'&&
       x.kind===kind&&x.team===team&&(x.card_color??'')===(color??'')&&x.counter_ordinal===ordinal&&
-      ['provisional','confirmed-by-final-result','reversed','conflict'].includes(x.status))
+      ['provisional','confirmed-by-stable-dashboard','confirmed-by-final-result','reversed','conflict'].includes(x.status))
       .sort((a,b)=>Date.parse(b.observed_at)-Date.parse(a.observed_at))[0];
      if(row){
       row.status=['reversed','conflict'].includes(row.status)?'conflict':'timeline-confirmed';
