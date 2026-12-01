@@ -118,6 +118,30 @@ try{
    'Historical corner/card recovery requests the BSD commentary endpoint');
   h.verify();
  }
+ // A VAR-rescinded card is excluded even when commentary and incident IDs differ.
+ {
+  const h=await harness({
+   env:{BSD_API_KEY:'test-key',WORLDCUP26_DAY_LIMIT:'0'},
+   rows:[row(903,{feed_status:'FT',home_score:0,away_score:0})],
+   stats:()=>({
+    home:{shotsOnTarget:4,fouls:7,shots:10,corners:0,yellow:0,red:0},
+    away:{shotsOnTarget:2,fouls:11,shots:8,corners:0,yellow:0,red:0}
+   }),
+   events:()=>[{id:'incident-rescinded',type:'card',is_home:true,minute:23,
+    player_id:21,player:{id:21,name:'Booked Home'},rescinded:true}],
+   commentary:()=>({has_play_by_play:false,commentary:[
+    {id:'commentary-rescinded',type:'yellow_card',period:1,minute:23,second:11,
+     team:'home',player:{id:21,name:'Booked Home'}}
+   ]})
+  });
+  const recovered=await h.service.recoverHistoricalMatch(h.matches.get(903),{
+   neededKinds:['card'],expectedScore:{home:0,away:0}
+  });
+  assert.equal(recovered?.byKind?.card?.source,'bsd');
+  assert.equal(recovered.byKind.card.cardEvents.length,0,
+   'Overturned cards do not count even if endpoint event IDs differ');
+  h.verify();
+ }
  // A commentary response without play-by-play must not certify corner markets,
  // even if a partial commentary list happens to contain a corner line.
  {
