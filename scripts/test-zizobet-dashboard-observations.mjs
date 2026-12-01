@@ -131,6 +131,14 @@ function fakeDatabase(){
     else sourceStates.push({match_id:Number(matchId),complete,truncated,kinds:[kind],observed_at:observedAt});
     return {rowCount:1,rows:[]};
    }
+   if(sql.startsWith('select id from app_zizobet_dashboard_observation')&&sql.includes("status='timeline-confirmed'")){
+    const [matchId,kind,team,color,ordinal]=args;
+    const rows=observations.filter(row=>row.match_id===Number(matchId)&&
+     row.observation_type==='event'&&row.kind===kind&&row.team===team&&
+     (row.card_color??'')===(color??'')&&row.counter_ordinal===ordinal&&
+     row.status==='timeline-confirmed').sort((a,b)=>Date.parse(b.observed_at)-Date.parse(a.observed_at));
+    return {rowCount:rows.length,rows:rows.slice(0,1).map(row=>({id:row.id}))};
+   }
    if(sql.startsWith('select id,kind,team,card_color,counter_ordinal,status')){
     const [matchId,kinds]=args;
     const rows=observations.filter(row=>row.match_id===Number(matchId)&&
@@ -354,6 +362,51 @@ assert.equal(stableCorner.status,'conflict');
 assert.equal(stableFact.active,false,'reversed Dashboard fact must not remain settleable');
 assert.equal(db.coverage.find(row=>row.match_id===8808&&row.kind==='corner')?.confirmed_at,null,
  'conflicting chronology must not publish a confirmed coverage timestamp');
+
+// A complete zero-event Timeline clears a Dashboard VAR conflict but keeps
+// its old observation as a retracted audit row, not an active event.
+await snapshot(8814,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8814,60,1,{home:1,away:0},{corner:{home:0,away:0}});
+await snapshot(8814,61,1,{home:1,away:0},{corner:{home:0,away:0}});
+const varGoal=db.observations.find(row=>row.match_id===8814&&row.kind==='goal');
+const varFact=db.facts.find(row=>row.dashboard_observation_id===varGoal.id);
+assert.equal(varGoal.status,'confirmed-by-stable-dashboard');
+await snapshot(8814,65,1,{home:0,away:0},{corner:{home:0,away:0}});
+assert.equal(varGoal.status,'conflict');
+assert.equal(varFact.active,false);
+const emptyTimeline=await confirmZizobetDashboardObservationsFromTimeline(8814,[],{
+ database:db,confirmedKinds:['goal'],now:()=>new Date(at(70))
+});
+assert.equal(emptyTimeline.conflicts,1);
+assert.equal(varGoal.status,'reversed');
+assert.equal(varGoal.retraction_reason,'timeline_confirms_dashboard_reversal');
+assert.equal(varFact.active,false);
+assert.equal(db.coverage.find(row=>row.match_id===8814&&row.kind==='goal')?.count_home,0);
+
+// A replacement event with the same counter ordinal must attach to the newer
+// Dashboard observation nearest its Timeline minute, not resurrect the old VAR row.
+await snapshot(8815,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8815,60,1,{home:1,away:0},{corner:{home:0,away:0}});
+await snapshot(8815,61,1,{home:1,away:0},{corner:{home:0,away:0}});
+const oldGoal=db.observations.find(row=>row.match_id===8815&&row.kind==='goal');
+const oldFact=db.facts.find(row=>row.dashboard_observation_id===oldGoal.id);
+await snapshot(8815,65,1,{home:0,away:0},{corner:{home:0,away:0}});
+assert.equal(oldGoal.status,'conflict');
+assert.equal(oldFact.active,false);
+await snapshot(8815,75,7,{home:1,away:0},{corner:{home:0,away:0}});
+await snapshot(8815,76,8,{home:1,away:0},{corner:{home:0,away:0}});
+const newGoal=db.observations.filter(row=>row.match_id===8815&&row.kind==='goal'&&row.id!==oldGoal.id)
+ .sort((a,b)=>b.id-a.id)[0];
+assert.ok(newGoal);
+const replacementTimeline=await confirmZizobetDashboardObservationsFromTimeline(8815,[{
+ id:'replacement-goal',type:'goal',team:'home',minute:75,seconds:4507,player:'Replacement Scorer'
+}],{database:db,confirmedKinds:['goal'],now:()=>new Date(at(80))});
+assert.equal(replacementTimeline.confirmed,1);
+assert.equal(newGoal.status,'timeline-confirmed');
+assert.equal(newGoal.event_minute,75);
+assert.equal(oldGoal.status,'reversed');
+assert.equal(db.facts.filter(row=>row.match_id===8815&&row.kind==='goal'&&row.active).length,1);
+assert.equal(db.facts.find(row=>row.match_id===8815&&row.dashboard_observation_id===newGoal.id)?.minute,75);
 
 // 6. A multi-goal score jump is an aggregate correction, not invented
 // individual goals at one clock. It waits for Timeline/final reconciliation.
