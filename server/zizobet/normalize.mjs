@@ -189,14 +189,25 @@ export function rowOf(game,meta,live){
  if(!live&&!competition.allowed)return null;
  return{match_id:zId(game.ID??game.id),sport_id:18,sport_tag:'football',category_id:Number(country?.ID??game.Region??game.region),category_name:country?.Name,category_slug:categorySlug,tournament_id:Number(champ?.ID??game.Champ??game.ch),tournament_name:champ?.Name,tournament_slug:slug(champ?.Name),competition_rank:competition.allowed?competition.rank:null,home,away,service:live?'LIVE':'PREMATCH',start_at:stamp(game.StartTime??game.st),status:'scheduled',phase:null,is_real:true,is_hot:false,raw:{provider:'ZIZOBET',nativeId:game.ID??game.id,homeTeam:{id:'home'},awayTeam:{id:'away'}}};
 }
-export function infoOf(row,game,meta){
+export function infoOf(row,game,meta,{penaltyPhase=false}={}){
  const status=Number(game.EventStatus??game.MatchStatusID),phase=meta.statuses.get('1_'+status),score=pair(game.Score);
+ const phaseLabel=text(phase);
+ const phaseIsPenalty=/\\b(?:await(?:ing)?\\s+penalt(?:y|ies)|penalt(?:y|ies)(?:\\s+shootout)?|shootout|after\\s+penalt(?:y|ies))\\b/i.test(phaseLabel);
+ const isPenaltyPhase=penaltyPhase||phaseIsPenalty;
+ const awaitingPenalty=/\\bawait(?:ing)?\\s+penalt(?:y|ies)\\b/i.test(phaseLabel);
+ const scoreIsShootout=isPenaltyPhase&&!awaitingPenalty;
  const liveOpen=booleanFlag(game.LiveBetStatus),prematchOpen=prematchOpenFlag(game.s);
  const hasOpenOdds=row.service==='LIVE'
   ? liveOpen===undefined?undefined:liveOpen&&status!==40
   : prematchOpen;
- const info={matchId:row.match_id,feedStatus:status===40&&score?'Finished':status===40?'Result Pending':phase==='1st half'?'First Half':phase==='2nd half'?'Second Half':phase??(row.service==='LIVE'?'Live':'Not Started'),...(hasOpenOdds===undefined?{}:{hasOpenOdds})};
- if(score){info.homeScore=score[0];info.awayScore=score[1];}
+ const info={matchId:row.match_id,
+  feedStatus:phaseIsPenalty?(phaseLabel|| (status===40?'After Penalties':'Awaiting Penalty')):
+   penaltyPhase&&status===40?'After Penalties':
+   status===40&&score?'Finished':status===40?'Result Pending':
+   phase==='1st half'?'First Half':phase==='2nd half'?'Second Half':phase??(row.service==='LIVE'?'Live':'Not Started'),
+  ...(hasOpenOdds===undefined?{}:{hasOpenOdds})};
+ if(scoreIsShootout&&score)info.penaltyShootoutScore={home:score[0],away:score[1]};
+ else if(score){info.homeScore=score[0];info.awayScore=score[1];}
  try{
   const periods=typeof game.SetScores==='string'?JSON.parse(game.SetScores):game.SetScores;
   if(Array.isArray(periods)&&periods.length){
