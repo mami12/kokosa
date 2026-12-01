@@ -1058,7 +1058,7 @@ const finalDashboardCounters=payloadValue=>{
  * Penalty and their regular-score baseline matches complete stable ordinals.
  */
 export async function reconcileZizobetDashboardPenaltyResults({database=pool}={}){
- const rows=(await database.query(\`select distinct on(s.match_id)
+ const rows=(await database.query(`select distinct on(s.match_id)
     s.match_id,s.observed_at,s.finished,s.phase,s.payload,
     r.home_team,r.away_team,r.home_score,r.away_score,r.source as result_source,
     r.finished_at,r.settled_at
@@ -1068,7 +1068,7 @@ export async function reconcileZizobetDashboardPenaltyResults({database=pool}={}
     and exists(select 1 from app_ticket_line l join app_ticket t on t.id=l.ticket_id
       where l.match_id=s.match_id and l.status='PENDING' and t.status='PENDING'
        and lower(l.market_name) like '%penalty shootout%')
-   order by s.match_id,s.observed_at desc,s.id desc\`)).rows;
+   order by s.match_id,s.observed_at desc,s.id desc`)).rows;
  let examined=0,stored=0,refused=0,regularResultsCreated=0,legacyRecovered=0;
  for(const row of rows){
   examined++;
@@ -1082,19 +1082,19 @@ export async function reconcileZizobetDashboardPenaltyResults({database=pool}={}
   }
   let candidate=dashboardPenaltyResultCandidate(row,currentResult);
   if(!candidate){
-   const placements=(await database.query(\`select t.placed_at,
+   const placements=(await database.query(`select t.placed_at,
       l.accepted_contract->'acceptedLiveSnapshot' as placement_snapshot,
       l.accepted_contract->>'homeTeamName' as home_team_name,
       l.accepted_contract->>'awayTeamName' as away_team_name
      from app_ticket_line l join app_ticket t on t.id=l.ticket_id
      where l.match_id=$1 and l.status='PENDING' and t.status='PENDING'
       and lower(l.market_name) like '%penalty shootout%'
-     order by t.placed_at,l.id\`,[Number(row.match_id)])).rows;
-   const observations=(await database.query(\`select observation_type,kind,team,counter_ordinal,
+     order by t.placed_at,l.id`,[Number(row.match_id)])).rows;
+   const observations=(await database.query(`select observation_type,kind,team,counter_ordinal,
       status,observed_at,retracted_at
      from app_zizobet_dashboard_observation
      where match_id=$1 and kind='goal'
-     order by observed_at,id\`,[Number(row.match_id)])).rows;
+     order by observed_at,id`,[Number(row.match_id)])).rows;
    candidate=dashboardPenaltyResultFromConfirmedObservations(row,placements,observations,currentResult);
    if(candidate)legacyRecovered++;
   }
@@ -1102,7 +1102,7 @@ export async function reconcileZizobetDashboardPenaltyResults({database=pool}={}
   // A prior unverified result may contain the combined shootout scoreboard.
   // Replace it only with the proved normal-time baseline, never an ADMIN result.
   const counters=finalDashboardCounters(row.payload);
-  const result=await database.query(\`insert into app_match_result
+  const result=await database.query(`insert into app_match_result
     (match_id,home_team,away_team,home_score,away_score,
      corners_home,corners_away,cards_home,cards_away,statistics,source,finished_at)
    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,'ZIZOBET',$11)
@@ -1117,7 +1117,7 @@ export async function reconcileZizobetDashboardPenaltyResults({database=pool}={}
     source='ZIZOBET',finished_at=coalesce(app_match_result.finished_at,excluded.finished_at)
    where app_match_result.source in ('ZIZOBET','FEED','RECOVERY','UNVERIFIED_LEGACY')
     and app_match_result.settled_at is null
-   returning match_id\`,[
+   returning match_id`,[
     Number(row.match_id),candidate.homeTeam,candidate.awayTeam,
     candidate.baseHomeScore,candidate.baseAwayScore,
     counters.cornersHome,counters.cornersAway,counters.cardsHome,counters.cardsAway,
@@ -1133,7 +1133,7 @@ export async function reconcileZizobetDashboardPenaltyResults({database=pool}={}
      Number(verified.away_score)!==candidate.baseAwayScore||verified.settled_at!=null){
    refused++;continue;
   }
-  const penalty=await database.query(\`insert into app_match_penalty_result
+  const penalty=await database.query(`insert into app_match_penalty_result
     (match_id,home_team,away_team,home_score,away_score,source,actor_id,reason,recorded_at,base_home_score,base_away_score)
    values($1,$2,$3,$4,$5,'ZIZOBET',null,$6,$7,$8,$9)
    on conflict(match_id) do update set
@@ -1150,10 +1150,10 @@ export async function reconcileZizobetDashboardPenaltyResults({database=pool}={}
         excluded.base_home_score,excluded.base_away_score)
      then excluded.recorded_at else app_match_penalty_result.recorded_at end
    where app_match_penalty_result.source<>'ADMIN'
-   returning match_id\`,[
+   returning match_id`,[
     Number(row.match_id),candidate.homeTeam,candidate.awayTeam,
     candidate.homeScore,candidate.awayScore,
-    \`Verified from Zizobet Dashboard (\${candidate.recovery}); regular score \${candidate.baseHomeScore}-\${candidate.baseAwayScore}\`,
+    `Verified from Zizobet Dashboard (${candidate.recovery}); regular score ${candidate.baseHomeScore}-${candidate.baseAwayScore}`,
     candidate.recordedAt,candidate.baseHomeScore,candidate.baseAwayScore
    ]);
   stored+=penalty.rowCount??0;
