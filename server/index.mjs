@@ -64,7 +64,7 @@ import {emitScopedMatchInfo,createLiveMembershipPublisher,createLiveIncidentPubl
 import {isBoardOddsRow,projectClientBoardMatches} from './ledger/board-projection.mjs';
 import {catalogRows,categoryPolicies,scopeBlockRows} from './market-catalog.mjs';
 import {refreshBoardSettings} from './ledger/board-settings-store.mjs';
-import {subscribeBoardSettings,selectPublishedMatches,filterBoardSubscriptionPlan} from './board-settings.mjs';
+import {subscribeBoardSettings,selectPublishedMatches,filterBoardSubscriptionPlan,isPublishableFootballMatch} from './board-settings.mjs';
 import { createVikingsRouter } from './casino/vikings-ct-router.mjs';
 import { createAgtRouter } from './casino/agt-router.mjs';
 import { createCtProtocolRouter } from './casino/clover-ct-router.mjs';
@@ -546,7 +546,7 @@ app.get('/api/matches', async (req, res, next) => {
     // slicing a page. Sorting only the first 24 fixtures can omit UEFA Champions
     // League games when earlier-arriving GT/domestic fixtures fill the page.
     const rows = selectPublishedMatches(
-      catalog.filter(row=>!isSyntheticFootballMatch(row)&&!overrides.isMatchHidden(row)),
+      catalog.filter(row=>isPublishableFootballMatch(row)&&!overrides.isMatchHidden(row)),
       {prematchLimit:0},
     ).rows.slice(offset, offset + limit);
     // List endpoints are always lightweight. Only /api/matches/:id requests
@@ -562,7 +562,7 @@ app.get('/api/matches', async (req, res, next) => {
 app.get('/api/matches/:id', async (req, res, next) => {
   try {
     const row = await getMatchById(Number(req.params.id));
-    if (!row || row.competition_rank == null || isSyntheticFootballMatch(row) || overrides.isMatchHidden(row)) return res.status(404).json({ error: 'match not found' });
+    if (!row || !isPublishableFootballMatch(row) || overrides.isMatchHidden(row)) return res.status(404).json({ error: 'match not found' });
     boostMatch(row.match_id); // opened matches always get their full market list
     if (['ybets','zizobet'].includes(config.sportsProvider) && (isYbetsMatchId(row.match_id)||isZizoId(row.match_id))) {await collector?.focus(row.match_id).catch(()=>{});await flushFeedBuffer();}
     else pusher?.subscribeFull(row.match_id);
