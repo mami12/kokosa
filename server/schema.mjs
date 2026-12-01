@@ -104,4 +104,5 @@ alter table odds_current add column if not exists native_outcome_name text;
 alter table odds_current add column if not exists native_parameters jsonb;
 alter table odds_current add column if not exists native_market_outcomes jsonb;
 alter table odds_current add column if not exists native_quote jsonb;
+alter table odds_current add column if not exists native_market_outcomes jsonb;
 `;
