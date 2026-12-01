@@ -1682,13 +1682,20 @@ export async function manualSettleLine(lineId,status,{actorId,reason,database=po
     [line.id,note,'PENDING']);
   }else{
    const result=(await client.query('select * from app_match_result where match_id=$1',[Number(line.match_id)])).rows[0]??null;
+   const penalty=(await client.query('select home_team,away_team,home_score,away_score,source,actor_id,reason,recorded_at from app_match_penalty_result where match_id=$1',[Number(line.match_id)])).rows[0]??null;
    const review=(await client.query('select payload from app_stat_review where match_id=$1',[Number(line.match_id)])).rows[0]?.payload??null;
    const facts={
     decision:'MANUAL',actorId:String(actorId),reason:note,decidedAt:new Date().toISOString(),
-    match:result?{source:result.source??null,homeScore:result.home_score??null,awayScore:result.away_score??null,
-     corners:{home:result.corners_home??null,away:result.corners_away??null},
-     cards:{home:result.cards_home??null,away:result.cards_away??null},
-     statistics:result.statistics??{}}:null,
+    match:result||penalty?{
+     source:result?.source??null,
+     score:result?{home:result.home_score??null,away:result.away_score??null}:null,
+     penaltyShootout:penalty?{homeTeam:penalty.home_team,awayTeam:penalty.away_team,
+      homeScore:penalty.home_score,awayScore:penalty.away_score,source:penalty.source,
+      actorId:penalty.actor_id,recordedAt:penalty.recorded_at}:null,
+     corners:{home:result?.corners_home??null,away:result?.corners_away??null},
+     cards:{home:result?.cards_home??null,away:result?.cards_away??null},
+     statistics:result?.statistics??{}
+    }:null,
     statisticsReview:review,
     selection:{marketKey:line.market_key??null,marketName:line.market_name,
      line:line.line??null,outcomeKey:line.outcome_key??null,outcomeName:line.outcome_name,
