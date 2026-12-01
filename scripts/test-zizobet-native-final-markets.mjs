@@ -52,6 +52,25 @@ const held=(market,outcome,line='',extra={})=>{
   }
  });
 };
+const heldDcBttsYes=held('Double Chance & Both Teams To Score','1XYes','',{
+ settlementHold:'NATIVE_DC_BTTS_UNMAPPED'
+});
+assert.equal(gradeLine(heldDcBttsYes,result),'WON',
+ 'a legacy held Zizobet DC+BTTS selection is recovered from its exact combined outcome and final score');
+assert.equal(hasRequiredSettlementEvidence(heldDcBttsYes,result),true,
+ 'the repaired DC+BTTS contract has the required final-score evidence');
+const heldDcBttsNo=held('Double Chance & Both Teams To Score','1XNo','',{
+ settlementHold:'NATIVE_DC_BTTS_UNMAPPED'
+});
+assert.equal(gradeLine(heldDcBttsNo,result),'LOST',
+ 'a correctly parsed DC+BTTS No selection loses when both teams scored');
+const heldDcBttsMismatch=held('Double Chance & Both Teams To Score','1XYes','',{
+ settlementHold:'NATIVE_DC_BTTS_UNMAPPED'
+});
+heldDcBttsMismatch.outcome_name='X2Yes';
+assert.equal(gradeLine(heldDcBttsMismatch,result),null,
+ 'a changed displayed selection cannot rewrite the immutable accepted DC+BTTS outcome');
+
 for(const [market,outcome,line,expected] of [
  ['Match Result','1','','WON'],
  ['Double Chance','X2','','LOST'],
