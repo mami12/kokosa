@@ -97,13 +97,12 @@ const noPrimary=await gradeStoredEventContract({
  }});
 assert.equal(noPrimary,null,'No complete verified secondary timeline means the selection remains pending');
 assert.equal(providerQueries.length,4,
- 'The grader checks primary facts, then primary Timeline, then stable Dashboard chronology, then historical fallback');
-assert.match(providerQueries[0],/provider=\$16::text/);
+ 'The grader checks primary facts, primary Timeline, stable Dashboard fallback, then historical fallback');
+assert.match(providerQueries[0],/provider=\\$16::text/);
+assert.match(providerQueries[1],/app_match_event_source_state/);
 assert.match(providerQueries[2],/provider='zizobet-dashboard'/);
 assert.match(providerQueries[3],/app_match_event_coverage/);
 
-// The legacy event-evidence path is also pinned to Zizobet. A complete
-// secondary timeline is not a settlement source.
 // The legacy event-evidence path is also pinned to Zizobet. A complete
 // secondary timeline is not a settlement source.
 assert.equal(gradeEventLine({
