@@ -213,7 +213,7 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
       then coalesce(app_match_event_coverage.sample_first_seen_at,excluded.sample_first_seen_at)
       else excluded.sample_first_seen_at end`,
    [matchId,kind,through,eventCounts.home,eventCounts.away,complete,observedAt,
-    countsMatch?observedAt:null,colorVerified,signature,countsMatch]);
+    confirmationSafe?observedAt:null,colorVerified,signature,confirmationSafe]);
   await client.query(`insert into app_match_event_source_state
    (match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds,observed_at)
    values($1,'zizobet-dashboard',true,$2,$3,array[$4]::text[],$5)
