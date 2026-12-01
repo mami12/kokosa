@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiClient } from '../../api/client';
+import {formatMatchMinute} from '../../utils/matchMinute.mjs';
 import {
   AlertTriangle, RefreshCw, Calendar, Clock, User,
   CheckCircle2, XCircle, RotateCcw, ShieldCheck, Ticket,
@@ -70,6 +71,10 @@ type DashboardObservation = {
   supplementalVerified?: boolean;
   status: string;
   confirmationSource?: string | null;
+  primarySource?: string | null;
+  canonicalEventId?: string | null;
+  finalConfirmation?: string | null;
+  finalConfirmedAt?: string | null;
 };
 type ReviewItem = {
   finalCounters?: {
@@ -173,12 +178,7 @@ function eventRelation(event: TimelineEvent, snapshot?: PlacementSnapshot | null
 function eventMinuteLabel(event: TimelineEvent) {
   const saved = String(event.minuteLabel ?? '').trim();
   if (saved) return saved;
-  const phase = String(event.phase ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (['2','2h','h2','2ndhalf','secondhalf'].includes(phase) &&
-      event.minute > 90 && event.minute <= 105) return '90+' + (event.minute - 90);
-  if (['1','1h','h1','1sthalf','firsthalf'].includes(phase) &&
-      event.minute > 45 && event.minute <= 60) return '45+' + (event.minute - 45);
-  return String(event.minute);
+  return formatMatchMinute(event.minute, event.phase);
 }
 function eventTime(event: TimelineEvent) {
   const seconds = event.seconds != null
@@ -477,10 +477,10 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
               const clockMinute = observation.observedClockMinute;
               const clockSecond = observation.observedClockSecond;
               const observedClock = clockMinute == null ? 'Ora nuk u ruajt'
-                : clockSecond == null ? String(clockMinute) + "'"
-                  : String(clockMinute) + ':' + String(clockSecond).padStart(2, '0');
+                : formatMatchMinute(clockMinute, observation.phase) + "'" +
+                  (clockSecond == null ? '' : ':' + String(clockSecond).padStart(2, '0'));
               const eventTime = observation.eventMinute == null ? null
-                : String(observation.eventMinute) + "'" +
+                : formatMatchMinute(observation.eventMinute, observation.phase) + "'" +
                   (observation.eventSeconds == null ? '' : ':' + String(Math.floor(observation.eventSeconds) % 60).padStart(2, '0'));
               return (
                 <div key={observation.id} className="rounded-md border border-tertiary bg-primary/70 px-3 py-2">
@@ -521,7 +521,11 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                       </span>
                     )}
                     {observation.providerEventId && <span className="text-text-secondary">ID: {observation.providerEventId}</span>}
-                    {observation.confirmationSource && <span className="text-text-secondary">Burimi: {observation.confirmationSource}</span>}
+                    {observation.confirmationSource && <span className="text-text-secondary">Prova: {observation.confirmationSource}</span>}
+                    {observation.primarySource && <span className="text-text-secondary">Burimi parësor: {observation.primarySource}</span>}
+                    {observation.canonicalEventId && <span className="text-text-secondary">ID kanonike: {observation.canonicalEventId}</span>}
+                    {observation.finalConfirmation && <span className="text-emerald-200">Konfirmim final: {observation.finalConfirmation}</span>}
+                    {observation.finalConfirmedAt && <span className="text-text-secondary">Konfirmuar më: {formatDateTime(observation.finalConfirmedAt)}</span>}
                     {observation.eventMinute == null && (status === 'confirmed-by-final-result' || status === 'provisional') &&
                       <span className="text-text-secondary">Minuta reale e eventit nuk u dha nga Timeline.</span>}
                   </div>
