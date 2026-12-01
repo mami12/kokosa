@@ -261,7 +261,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    matchId,snapshotKey,observed,clockMinute,clockSecond,phase,payload.finished===true,
    score?.home??null,score?.away??null,corners?.home??null,corners?.away??null,
    yellow?.home??null,yellow?.away??null,red?.home??null,red?.away??null,
-   JSON.stringify(payload)
+   fouls?.home??null,fouls?.away??null,JSON.stringify(payload)
   ];
   const snapshotResult=await client.query('insert into app_zizobet_dashboard_snapshot '+
    '(match_id,snapshot_key,observed_at,observed_clock_minute,observed_clock_second,phase,finished,'+
@@ -381,8 +381,10 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
     ['corner',null,oldCorners,corners],['card','yellow',oldYellow,yellow],['card','red',oldRed,red],['foul',null,oldFouls,fouls]
    ]){
     if(!beforePair||!afterPair)continue;
-    for(const team of ['home','away'])
+    for(const team of ['home','away']){
      await applyDelta(kind,team,color,beforePair[team],afterPair[team]);
+     await confirmStable(kind,team,color,afterPair[team]);
+    }
    }
   }else{
    // If the first persisted poll already contains non-zero counters, its
