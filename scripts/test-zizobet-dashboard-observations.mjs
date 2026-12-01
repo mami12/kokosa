@@ -538,6 +538,29 @@ assert.deepEqual([
 assert.equal(db.facts.filter(row=>row.match_id===8812&&row.kind==='corner'&&row.active).length,0,
  'A final aggregate counter proof must not fabricate per-event fact rows');
 
+// Aggregate card totals remain verifiable when Zizobet provides the final
+// total but omits the yellow/red split. This must not unlock color-specific bets.
+await snapshot(8815,0,0,{home:0,away:0},{
+ yellow:{home:0,away:0},red:{home:0,away:0},corner:{home:0,away:0}
+});
+await snapshot(8815,90,0,{home:0,away:0},{
+ yellow:{home:2,away:1},red:{home:1,away:0},corner:{home:0,away:0}
+},true);
+const unclassifiedCard=db.observations.find(row=>row.match_id===8815&&row.kind==='card');
+assert.ok(unclassifiedCard);
+unclassifiedCard.card_color=null;
+db.finals.set(8815,{
+ home_score:0,away_score:0,corners_home:0,corners_away:0,
+ cards_home:3,cards_away:1,source:'ZIZOBET',statistics:{}
+});
+await reconcileZizobetDashboardFinalObservations({database:db});
+assert.equal(unclassifiedCard.status,'confirmed-by-final-result',
+ 'An unclassified card delta can be confirmed by the official aggregate card total');
+const aggregateCardCoverage=db.coverage.find(row=>row.match_id===8815&&row.kind==='card');
+assert.equal(aggregateCardCoverage?.dashboard_count_complete,true,
+ 'Dashboard yellow+red totals reconcile with Zizobet aggregate cards without requiring a color split');
+assert.deepEqual([aggregateCardCoverage?.dashboard_count_home,aggregateCardCoverage?.dashboard_count_away],[3,1]);
+
 // A finished 0-0 match with no incident rows still gets an exact zero-count proof.
 await snapshot(8813,90,0,{home:0,away:0},{corner:{home:0,away:0}},true);
 db.finals.set(8813,{
