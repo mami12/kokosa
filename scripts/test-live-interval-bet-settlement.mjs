@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {LEDGER_SQL} from '../server/ledger/schema.mjs';
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
+import {parseIntervalCount} from '../server/ledger/live-contract-rules.mjs';
 
 const db=new PGlite();
 const observed=new Date('2026-11-12T20:00:00Z');
@@ -121,6 +122,37 @@ try{
  await setCoverage(openInterval,'goal',0,0,61);
  assert.equal(await grade(noGoalYet),'WON','No goal wins only after the 46-60 window has elapsed');
  checked+=4;
+
+
+ // Goal bands in a fixed interval remain unresolved while the interval is
+ // open, then settle from the confirmed Zizobet timeline when it closes.
+ const bandMatch=97010;
+ await run('insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)',[bandMatch,observed]);
+ await add(bandMatch,'goal','band-home-1','home',3);
+ await add(bandMatch,'goal','band-away-2','away',8);
+ await setCoverage(bandMatch,'goal',1,1,8);
+ const band13=parseIntervalCount({market_name:'Total Goals in minutes 1-10',outcome_name:'1-3 goals'});
+ const band25=parseIntervalCount({market_name:'Total Goals in minutes 1-10',outcome_name:'2-5 goals'});
+ assert.deepEqual({kind:band13?.kind,choice:band13?.choice,min:band13?.min,max:band13?.max},
+  {kind:'window-total',choice:'range',min:1,max:3});
+ assert.deepEqual({kind:band25?.kind,choice:band25?.choice,min:band25?.min,max:band25?.max},
+  {kind:'window-total',choice:'range',min:2,max:5});
+ const bandLine=(contract)=>({id,match_id:bandMatch,live_contract:contract});
+ assert.equal(await grade(bandLine(band13)),null,'1-3 goals stays PENDING before minute 11');
+ assert.equal(await grade(bandLine(band25)),null,'2-5 goals stays PENDING before minute 11');
+ await setCoverage(bandMatch,'goal',1,1,11);
+ assert.equal(await grade(bandLine(band13)),'WON','two goals close inside the 1-3 band');
+ assert.equal(await grade(bandLine(band25)),'WON','two goals close inside the 2-5 band');
+ checked+=4;
+ // A range is irreversibly LOST as soon as the confirmed count exceeds max,
+ // even while the window is still open.
+ const overBandMatch=97011;
+ await run('insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)',[overBandMatch,observed]);
+ for(let i=1;i<=4;i++)await add(overBandMatch,'goal','over-band-'+i,i%2?'home':'away',2+i);
+ await setCoverage(overBandMatch,'goal',2,2,8);
+ const overBand={id,match_id:overBandMatch,live_contract:band13};
+ assert.equal(await grade(overBand),'LOST','four goals already exceed the upper bound of 1-3');
+ checked++;
 
  console.log('PASS '+checked+' LIVE PostgreSQL grading checks: purchased event baselines, four kinds, total-vs-ordinal, and 90-0');
 }finally{await db.close();}
