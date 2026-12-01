@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {LEDGER_SQL} from '../server/ledger/schema.mjs';
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
-import {parseIntervalCount} from '../server/ledger/live-contract-rules.mjs';
+import {parseIntervalCount,parseNumberedGoalWindow} from '../server/ledger/live-contract-rules.mjs';
 
 const db=new PGlite();
 const observed=new Date('2026-11-12T20:00:00Z');
@@ -92,6 +92,25 @@ try{
  assert.equal(await grade(nextGoal),'WON','third match goal is the next goal after accepted 2-0 score');
  assert.equal(await grade(lateRange),'LOST','third goal at 37 is not in the later 76-90 interval');
  checked+=2;
+
+ // A confirmed first goal outside a numbered minute band is already LOST,
+ // including a legacy/prematch accepted contract without a live snapshot.
+ const prematchGoal=97012;
+ await run('insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)',[prematchGoal,observed]);
+ await add(prematchGoal,'goal','first-goal-away','away',43);
+ await setCoverage(prematchGoal,'goal',0,1,45);
+ const numberedMarket={market_name:'Who scores goal 1 in minutes 16-20 (5-minute interval)',
+  outcome_name:'2',outcome_key:'2'};
+ const numberedContract=parseNumberedGoalWindow(numberedMarket);
+ assert.deepEqual({kind:numberedContract?.kind,target:numberedContract?.target,
+  from:numberedContract?.from,to:numberedContract?.to,choice:numberedContract?.choice,side:numberedContract?.side},
+  {kind:'nth-time',target:1,from:16,to:20,choice:'team-window',side:'away'},
+  'provider five-minute interval title freezes the exact goal ordinal and bounds');
+ const prematchNumbered={id,match_id:prematchGoal,...numberedMarket,
+  accepted_contract:{sourceProviderId:'ZIZOBET'},live_contract:numberedContract};
+ assert.equal(await grade(prematchNumbered),'LOST',
+  'confirmed Goal 1 at 43 loses Who scores Goal 1 in minutes 16-20 at halftime');
+ checked++;
 
  // For "Who scores Goal 1 in minutes 46-60", a Goal 1 already scored at
  // 27' makes "No goal" a correct immediate result, even at minute 43.
