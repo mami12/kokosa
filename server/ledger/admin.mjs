@@ -629,8 +629,9 @@ const listTickets = (scoped) =>
         for(const [id,events] of eventsByMatch)
           eventsByMatch.set(id,dedupeFotMobTimelineAgainstPrimary(events));
         const dashboardByMatch=new Map();
-        const dashboardRows=(await query(`select match_id,id,kind,team,card_color,observed_at,
-            observed_clock_minute,observed_clock_second,counter_ordinal,event_minute,event_seconds,
+        const dashboardRows=(await query(`select match_id,id,observation_type,kind,team,card_color,observed_at,
+            observed_clock_minute,observed_clock_second,before_count,after_count,counter_ordinal,
+            phase,display_minute,minute_source,event_minute,event_seconds,retracted_at,retraction_reason,
             provider_event_id,player_name,status,confirmation_source
           from app_zizobet_dashboard_observation
           where match_id=any($1::bigint[])
