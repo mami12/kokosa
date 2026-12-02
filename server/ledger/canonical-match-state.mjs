@@ -155,6 +155,16 @@ export function buildCanonicalMatchState(matchId,data={}) {
  const result=data.result??null;
  const stats=safeObject(result?.statistics);
  const periodStats=safeObject(stats.periods);
+ const penaltyRow=data.penalties??data.penaltyShootout??null;
+ const penaltySource=String(penaltyRow?.source??'').toUpperCase();
+ const penaltyBaselineValid=penaltySource!=='ZIZOBET'||
+  count(penaltyRow?.base_home_score??penaltyRow?.baseHomeScore)===count(result?.home_score)&&
+  count(penaltyRow?.base_away_score??penaltyRow?.baseAwayScore)===count(result?.away_score);
+ const directPenaltyGoals=pair(penaltyRow?.home_score??penaltyRow?.homeScore,
+  penaltyRow?.away_score??penaltyRow?.awayScore);
+ const penaltyConfirmed=Boolean(validPair(directPenaltyGoals)&&
+  ['ZIZOBET','ADMIN'].includes(penaltySource)&&penaltyBaselineValid);
+
  const storedHalf=data.halfTime??data.half_time??null;
  const storedHalfProof=safeObject(storedHalf?.evidence);
  const resultSource=String(result?.source??'').toUpperCase();
@@ -179,7 +189,9 @@ export function buildCanonicalMatchState(matchId,data={}) {
   validHt&&!extraTimeOccurred
    ?{home:ft.home-ht.home,away:ft.away-ht.away}:pair(null,null);
  const extraTimeGoals=pair(periodStats.extraTime?.goals?.home,periodStats.extraTime?.goals?.away);
- const penaltyTimeGoals=pair(periodStats.penalties?.goals?.home,periodStats.penalties?.goals?.away);
+ const groupedPenaltyGoals=pair(periodStats.penalties?.goals?.home,periodStats.penalties?.goals?.away);
+ const penaltyTimeGoals=validPair(groupedPenaltyGoals)?groupedPenaltyGoals:
+  penaltyConfirmed?directPenaltyGoals:pair(null,null);
  const yellow=pair(stats.yellow?.home,stats.yellow?.away);
  const red=pair(stats.red?.home,stats.red?.away);
  const cards=pair(result?.cards_home??stats.cards?.home,result?.cards_away??stats.cards?.away);
@@ -288,7 +300,6 @@ export function buildCanonicalMatchState(matchId,data={}) {
   });
  }
  const events=sortEvents([...byIdentity.values()]);
- const penaltyRow=data.penalties??data.penaltyShootout??null;
  const penalties=penaltyRow?{
   home:count(penaltyRow.home_score??penaltyRow.homeScore),
   away:count(penaltyRow.away_score??penaltyRow.awayScore),
@@ -303,13 +314,6 @@ export function buildCanonicalMatchState(matchId,data={}) {
  }:null;
  const source=String(result?.source??'').toUpperCase();
  const scoreConfirmed=validPair(ft)&&['ZIZOBET','ADMIN'].includes(source);
- const penaltySource=String(penaltyRow?.source??'').toUpperCase();
- const penaltyBaselineValid=penaltySource!=='ZIZOBET'||
-  count(penaltyRow?.base_home_score??penaltyRow?.baseHomeScore)===ft.home&&
-  count(penaltyRow?.base_away_score??penaltyRow?.baseAwayScore)===ft.away;
- const penaltyConfirmed=Boolean(penalties&&['ZIZOBET','ADMIN'].includes(penaltySource)&&
-  penaltyBaselineValid&&validPair(pair(penaltyRow?.home_score??penaltyRow?.homeScore,
-    penaltyRow?.away_score??penaltyRow?.awayScore)));
  const finalResult={
   status:scoreConfirmed?'confirmed':result?'unverified':'unavailable',
   source:result?.source??null,
