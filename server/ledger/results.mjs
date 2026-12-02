@@ -162,9 +162,10 @@ export function dashboardFinishedResultParameters(match,snapshot){
  const away=String(match?.away??match?.away_team??payload.awayTeam??'').trim();
  if(!score||!home||!away||home.toLowerCase()===away.toLowerCase())return null;
  const counters=payload.counters??{};
- const corners=dashboardPair(counters.corner);
- const yellow=dashboardPair(counters.yellow);
- const red=dashboardPair(counters.red);
+ const snapshotPair=(home,away)=>dashboardPair({home,away});
+ const corners=dashboardPair(counters.corner)??snapshotPair(snapshot.corners_home,snapshot.corners_away);
+ const yellow=dashboardPair(counters.yellow)??snapshotPair(snapshot.yellow_home,snapshot.yellow_away);
+ const red=dashboardPair(counters.red)??snapshotPair(snapshot.red_home,snapshot.red_away);
  const cards=dashboardPair(counters.card)??(yellow&&red?{
   home:yellow.home+red.home,away:yellow.away+red.away
  }:null);
@@ -173,7 +174,7 @@ export function dashboardFinishedResultParameters(match,snapshot){
  if(yellow)statistics.yellow=yellow;
  if(red)statistics.red=red;
  if(cards)statistics.cards=cards;
- const fouls=dashboardPair(counters.foul);
+ const fouls=dashboardPair(counters.foul)??snapshotPair(snapshot.fouls_home,snapshot.fouls_away);
  if(fouls)statistics.fouls=fouls;
  const observedAt=snapshot.observed_at??payload.observedAt??null;
  if(!observedAt||!Number.isFinite(Date.parse(observedAt)))return null;
