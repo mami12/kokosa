@@ -78,6 +78,19 @@ assert.deepEqual((()=>{
  return [c.from,c.to];
 })(),[1,15],'1-15 labelled 15-minute market is inclusive in the provider notation');
 assert.equal(parseTimedResultMarket(pick('00:00 - 09:59 min. - Result','1'))?.kind,'interval-result');
+const elapsedResult=parseTimedResultMarket(pick('1 - 14:59 min. - Result','1'));
+assert.deepEqual([elapsedResult?.kind,elapsedResult?.fromSeconds,elapsedResult?.toExclusiveSeconds],
+ ['interval-result',0,900],'Elapsed 1-14:59 result uses the first fifteen complete minute buckets');
+const elapsedGoal=liveContract(pick('1 - 14:59 min. - Goal','Yes'));
+assert.deepEqual([elapsedGoal?.kind,elapsedGoal?.event,elapsedGoal?.from,elapsedGoal?.to,elapsedGoal?.half],
+ ['window','goal',0,14,1]);
+const elapsedTotal=liveContract(pick('1 - 14:59 min. - Total','Over','1.5'));
+assert.deepEqual([elapsedTotal?.kind,elapsedTotal?.event,elapsedTotal?.from,elapsedTotal?.to,elapsedTotal?.threshold,elapsedTotal?.half],
+ ['window-total','goal',0,14,1.5,1]);
+assert.deepEqual(frozenLiveContract(pick('1 - 14:59 min. - Total','Over','1.5'),match,at),elapsedTotal);
+const longElapsedTotal=liveContract(pick('1 - 59:59 min. - Total','Under','3.5'));
+assert.deepEqual([longElapsedTotal?.event,longElapsedTotal?.from,longElapsedTotal?.to,longElapsedTotal?.half],
+ ['goal',0,59,null],'An elapsed band crossing halves must not be assigned to one half');
 assert.equal(parseTimedResultMarket(pick('30:00 - 45+ min. - Result','1'))?.phaseScoped,true);
 assert.equal(parseTimedResultMarket(pick('30:00 - 45+ min. - Result','1'))?.half,1);
 assert.equal(parseTimedResultMarket(pick('Result after 10 minutes','1'))?.toExclusiveSeconds,600);
