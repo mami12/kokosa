@@ -54,9 +54,14 @@ const dedupeFacts=rows=>{
  for(const row of rows??[]){
   if(row?.active===false||!['home','away'].includes(String(row?.team)))continue;
   const kind=kindOf(row.kind);if(!kind)continue;
-  const key=row.canonical_event_id??row.canonicalEventId
-   ?'canonical:'+String(row.canonical_event_id??row.canonicalEventId)
-   :String(row.provider??'')+':'+String(row.provider_event_id??row.providerEventId??row.id??'');
+  const provider=String(row.provider??'').toLowerCase();
+  const canonical=row.canonical_event_id??row.canonicalEventId;
+  // The same incident may have both Dashboard and timeline representations.
+  // Keep one fact per provider so later coverage reconciliation can select
+  // Dashboard as primary without accidentally inheriting a timeline row.
+  const key=canonical
+   ?provider+':canonical:'+String(canonical)
+   :provider+':'+String(row.provider_event_id??row.providerEventId??row.id??'');
   if(!key||key.endsWith(':'))continue;
   const old=map.get(key);
   if(!old){map.set(key,{...row,_periodConflict:false});continue;}
