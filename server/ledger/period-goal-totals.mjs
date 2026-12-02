@@ -25,7 +25,8 @@ export function isPeriodGoalTotal(line){
  // Extra-time totals are a separate scope; they must never use the default
  // regulation-time score or the penalty-shootout tally.
  if(/\b(?:extra time|overtime|after extra time|including extra time)\b/.test(name)&&
-    /\b(?:goals?|total|exact|over|under|multigoals?|number of)\b/.test(name))return true;
+    /\b(?:goals?|goal line)\b/.test(name)&&
+    !/\b(?:corners?|cards?|bookings?|fouls?)\b/.test(name))return true;
  // A correlated offer is never a simple goal total. Otherwise a native
  // Double Chance + Totals quote is held as "unmapped goal total" before
  // its complete two-leg settlement contract can be frozen.
