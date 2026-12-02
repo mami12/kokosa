@@ -911,6 +911,17 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   let best=null,bestCoverage=-1;
   const requestedKinds=[...new Set(neededKinds??[])];
   const bestByKind=new Map();
+  // If archived event kinds are still missing at FT, make one final, strictly
+  // active-ticket-scoped request to the configured alternative endpoints.
+  if(requestedKinds.length&&expectedScore){
+   try{
+    await collectTicketTriggeredIncidentSources({
+     ...row,final:true,status:'FT',service:'FT',feed_status:'FT'
+    },{kinds:requestedKinds});
+   }catch(error){
+    console.warn('[final alternative-provider refresh]',row.match_id,String(error?.message??error));
+   }
+  }
   // Reuse already archived LiveScore/Cloudbet/WorldCup26 snapshots first.
   // These were fetched only after a positive Dashboard change on a match with
   // pending tickets; re-validate fixture, FT score, counters and full timeline
@@ -931,7 +942,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     const recovered=normalizeTriggeredIncidentPayload(provider,fixture,
       payload.detail,payload.statisticsPayload);
     const home=Number(recovered.score?.home),away=Number(recovered.score?.away);
-    if(!Number.isSafeInteger(home)||!Number.isSafeInteger(away)||
+    if(recovered.score?.home==null||recovered.score?.away==null||
+       !Number.isSafeInteger(home)||!Number.isSafeInteger(away)||
        expectedScore&&(home!==Number(expectedScore.home)||away!==Number(expectedScore.away)))continue;
     const normalizedEvents=(recovered.events??[]).map(event=>{
      const minute=Number(event.minute),injury=Number(event.addedMinute??0);
