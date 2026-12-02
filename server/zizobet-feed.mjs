@@ -8,8 +8,8 @@ import {zizobetStatisticsEventRows} from './zizobet/statistics-events-source.mjs
 import {archiveZizobetMatchHistory} from './ledger/zizobet-match-history.mjs';
 import {providerTimeline,inheritEventPlayers,mergeProviderTimeline} from './live-event-timeline.mjs';
 import {normalizeLiveFrame} from './ledger/live-observation-store.mjs';
-import {isAwaitingZizobetPenalty,isFinalZizobetMatch,shouldProcessFinalHistoryDetail} from './zizobet/status.mjs';
-export {isAwaitingZizobetPenalty,isFinalZizobetMatch,shouldProcessFinalHistoryDetail} from './zizobet/status.mjs';
+import {classifyZizobetPhase,isAwaitingZizobetPenalty,isFinalZizobetMatch,shouldProcessFinalHistoryDetail} from './zizobet/status.mjs';
+export {classifyZizobetPhase,isAwaitingZizobetPenalty,isFinalZizobetMatch,shouldProcessFinalHistoryDetail} from './zizobet/status.mjs';
 
 // Keep checking the native event list briefly after FT: providers can publish
 // stoppage-time incidents or timeline corrections after their first final frame.
@@ -57,15 +57,6 @@ export function timelineCounterMismatches(data){
 export function newlyConfirmedHistoryKinds(previous=[],current=[]){
  const before=new Set(Array.isArray(previous)?previous:[]);
  return [...new Set(Array.isArray(current)?current:[])].filter(kind=>!before.has(kind));
-}
-export function classifyZizobetPhase({phaseLabel='',feedStatus='',clockMinute=null,previousPhase=null}={}){
- const label=`${String(phaseLabel??'')} ${String(feedStatus??'')}`.trim().toLowerCase();
- if(previousPhase==='penalties'||/\b(?:await(?:ing)?\s+penalt(?:y|ies)|penalt(?:y|ies)(?:\s+shootout)?|shootout|after\s+penalt(?:y|ies))\b/i.test(label))
-  return 'penalties';
- if(/\b(?:aet|after\s+extra\s+time|extra\s*time|after\s+et)\b/i.test(label))
-  return 'extra_time';
- const minute=Number(clockMinute);
- return Number.isFinite(minute)&&minute>=46?'second':'first';
 }
 export {isZizoId};
 export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDefinitions=()=>{},onFixtureDiscovered=()=>{},onHistoryConfirmed=()=>{},onDashboardObservation=()=>{},selectRows=r=>r,getWatchedIds=()=>[],request=get,connectMqtt=startMqtt,autoStart=true,now=()=>Date.now(),transitionGraceMs=120000,retentionMs=21600000,historyEnabled=autoStart,archiveHistory=archiveZizobetMatchHistory}={}){
