@@ -57,7 +57,8 @@ assert.deepEqual([secondHalfMost?.kind,secondHalfMost?.mode,secondHalfMost?.half
  ['card-comparison','most-team-period',2]);
 assert.equal(gradeCardComparisonFacts(secondHalfMost,cards,{complete:true}),'WON',
  'Second-half Most Cards uses only second-half card facts');
-assert.equal(eventMarketRequirement({market_name:'1st half - Most cards'}),'EVENT_SEQUENCE_DATA_REQUIRED');
+assert.equal(eventMarketRequirement({market_name:'1st half - Most cards'}),null,
+ 'The implemented first-half card comparison must pass the offer-admission policy');
 const firstHalfRequirement=marketEvidenceRequirement({
  market_name:'1st half - Most cards',live_contract:firstHalfMost
 });
@@ -107,7 +108,9 @@ assert.equal(gradeCardComparisonFacts(
 
 // Period/event comparisons must never fall back to the ordinary final-score grader.
 const admission=eventMarketRequirement({market_name:'Most Cards'});
-assert.equal(admission,'EVENT_SEQUENCE_DATA_REQUIRED');
+assert.equal(admission,null,'The implemented Most Cards market must pass offer admission');
+assert.equal(eventMarketRequirement({market_name:'Most Yellow Cards'}),null);
+assert.equal(eventMarketRequirement({market_name:'Most Red Cards'}),null);
 const requirement=marketEvidenceRequirement({
  market_name:'Most Cards',
  live_contract:liveContract({market_name:'Most Cards',outcome_name:'2'})
