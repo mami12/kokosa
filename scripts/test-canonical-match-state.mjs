@@ -95,5 +95,10 @@ const unconfirmedHalf=buildCanonicalMatchState(124,{
  halfTime:{source:'ZIZOBET_DASHBOARD',half_home_score:2,half_away_score:0,
   confirmed_at:null,evidence:{source:'zizobet-dashboard'}}
 });
-assert.equal(unconfirmedHalf.evidence.halfTime,null);
+assert.equal(unconfirmedHalf.evidence.halfTime?.source,'ZIZOBET_DASHBOARD',
+ 'Unconfirmed HT evidence stays visible for audit rather than disappearing');
+assert.equal(unconfirmedHalf.score.ht_home,null,
+ 'Unconfirmed HT score is not exposed as a verified period score');
+assert.equal(unconfirmedHalf.per_market_readiness.firstHalfScore,false,
+ 'Unconfirmed HT evidence cannot unlock first-half settlement');
 console.log('PASS canonical match state keeps score, periods, counter proof, chronology and shootout evidence distinct');
