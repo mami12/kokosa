@@ -15,6 +15,9 @@ export function attachTicketMatchEvidence(tickets, {
   coverageByMatch = new Map(),
   timelineByMatch = new Map(),
   dashboardByMatch = new Map(),
+  resultByMatch = new Map(),
+  penaltyByMatch = new Map(),
+  halfTimeByMatch = new Map(),
 } = {}) {
   for (const ticket of tickets ?? []) {
     const matchEvidenceById = {};
@@ -31,11 +34,16 @@ export function attachTicketMatchEvidence(tickets, {
       };
 
       matchEvidenceById[matchId] = evidence;
-      canonicalMatchStateById[matchId] = buildCanonicalMatchState(matchId,{
+      const canonicalState=buildCanonicalMatchState(matchId,{
+        result:resultByMatch.get(matchId)??null,
+        penalties:penaltyByMatch.get(matchId)??null,
+        halfTime:halfTimeByMatch.get(matchId)??null,
         eventCoverage:evidence.eventCoverage,
         eventTimeline:evidence.eventTimeline,
         dashboardObservations:evidence.dashboardObservations
       });
+      canonicalMatchStateById[matchId]=canonicalState;
+      matchEvidenceById[matchId]=canonicalState.evidence;
       line.matchEvidenceKey = matchId;
       // Coverage was already attached to every line; keep that public contract.
       line.eventCoverage = evidence.eventCoverage;
