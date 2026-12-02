@@ -65,6 +65,7 @@ function canonicalObservation(row) {
   eventMinute:count(row.event_minute??row.eventMinute),
   eventSeconds:count(row.event_seconds??row.eventSeconds),
   providerEventId:row.provider_event_id??row.providerEventId??null,
+  canonicalEventId:row.canonical_event_id??row.canonicalEventId??null,
   playerName:row.player_name??row.playerName??null,
   status:String(row.status??'unknown'),
   confirmationSource:row.confirmation_source??row.confirmationSource??null,
