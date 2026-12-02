@@ -456,11 +456,11 @@ export function parseIntervalCount(line) {
 export function parseClockWindowTotal(line){
  const name=norm(line.market_name??line.marketName??line.name);
  const m=name.match(/^(\d{1,3}):([0-5]\d)\s*[-–]\s*(?:(\d{1,3}):([0-5]\d)|(45|90)\+)\s*min\.?\s*[-–]\s*(?:total\s+)?(?:(home|away)\s+team\s+)?(goals?|corners?|cards?|fouls?|offsides?)(?:\s+(home|away)\s+team)?\s*(?:\((\d+(?:[.,]\d+)?)\))?$/);
- if(!m||m[2]!=='00'||m[7]&&m[9])return null;
+ if(!m||m[2]!=='00'||m[6]&&m[8])return null;
  const from=Number(m[1]),end=m[5]!=null?Number(m[5]):Number(m[3]);
  let half,stoppageEnd=false,to;
- if(m[6]!=null){
-  const boundary=Number(m[6]);
+ if(m[5]!=null){
+  const boundary=Number(m[5]);
   if(boundary===45&&from<45){half=1;to=45;stoppageEnd=true;}
   else if(boundary===90&&from>=45&&from<90){half=2;to=90;stoppageEnd=true;}
   else return null;
@@ -471,7 +471,7 @@ export function parseClockWindowTotal(line){
   else if(from>=45&&from<90&&to>=from&&to<=90)half=2;
   else return null;
  }
- const side=m[7]??m[9],event=typeOf(m[8]);
+ const side=m[6]??m[8],event=typeOf(m[7]);
  if(!event||!['goal','corner','card'].includes(event))return null;
  const label=norm(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
  const over=label.match(/^over(?:\s+(\d+(?:[.,]\d+)?))?$/);
@@ -479,8 +479,8 @@ export function parseClockWindowTotal(line){
  if(!over&&!under)return null;
  const named=(over??under)[1],raw=line.line??line.specifier;
  const supplied=raw!=null&&String(raw).trim()!==''?raw:null;
- const threshold=number(String(named??supplied??m[10]??'').replace(',','.'));
- const inTitle=number(String(m[10]??'').replace(',','.'));
+ const threshold=number(String(named??supplied??m[9]??'').replace(',','.'));
+ const inTitle=number(String(m[9]??'').replace(',','.'));
  if(threshold===null||threshold<0||threshold>300||!Number.isInteger(threshold*2)||
     (inTitle!==null&&inTitle!==threshold))return null;
  return {version:1,kind:'window-total',event,...(side?{side}:{}),from,to,
@@ -494,8 +494,8 @@ export function parseClockWindowEvent(line){
  if(!m||m[2]!=='00')return null;
  const from=Number(m[1]),end=m[5]!=null?Number(m[5]):Number(m[3]);
  let half,stoppageEnd=false,to;
- if(m[6]!=null){
-  const boundary=Number(m[6]);
+ if(m[5]!=null){
+  const boundary=Number(m[5]);
   if(boundary===45&&from<45){half=1;to=45;stoppageEnd=true;}
   else if(boundary===90&&from>=45&&from<90){half=2;to=90;stoppageEnd=true;}
   else return null;
@@ -506,7 +506,7 @@ export function parseClockWindowEvent(line){
   else if(from>=45&&from<90&&to>=from&&to<=90)half=2;
   else return null;
  }
- const event=typeOf(m[7]),label=norm(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
+ const event=typeOf(m[6]),label=norm(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
  const choice=yesNo(label);
  if(!event||!['goal','corner','card'].includes(event)||choice===null)return null;
  return {version:1,kind:'window',event,choice,from,to,half,phaseScoped:true,
