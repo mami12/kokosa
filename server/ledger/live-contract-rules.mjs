@@ -251,7 +251,7 @@ export function parseTimedResultMarket(line){
  if(clock&&/\s[-–]\s*(?:result|1x2)$/.test(raw)){
   return {version:1,kind:'interval-result',event:'goal',side,
    fromSeconds:clock.from*60,
-   toExclusiveSeconds:clock.stoppageEnd?130*60:(clock.to+1)*60,
+   toExclusiveSeconds:(clock.to+1)*60,
    ...(clock.half==null?{}:{half:clock.half,phaseScoped:true}),
    ...(clock.stoppageEnd?{from:clock.from,to:clock.to,stoppageEnd:true}:{})};
  }
