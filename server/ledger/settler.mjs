@@ -896,7 +896,7 @@ function gradeFinalAggregateCornerTotal(line,result){
     !(source==='FEED'&&result?._zizobetVerified===true))return null;
  let statistics=result?.statistics;
  if(typeof statistics==='string'){try{statistics=JSON.parse(statistics);}catch{statistics={};}}
- const periodKey=contract.period===1?'firstHalf':contract.period===2?'secondHalf':'fullTime';
+ const periodKey=contract.period===1?'firstHalf':contract.period===2?'secondHalf':contract.period===3?'extraTime':contract.period===4?'penalties':'fullTime';
  const periodCorners=statistics?.periods?.[periodKey]?.corners;
  const home=scoreValue(contract.period===0?(result?.corners_home??statistics?.corners?.home):periodCorners?.home);
  const away=scoreValue(contract.period===0?(result?.corners_away??statistics?.corners?.away):periodCorners?.away);
