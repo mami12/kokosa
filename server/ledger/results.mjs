@@ -274,7 +274,7 @@ export async function captureFinishedMatches() {
   for (const row of finished) {
     try {
       const result = await archiveFinishedMatch(row);
-      if (result.inserted) stored++;
+      if (result.recorded) stored++;
     } catch (e) {
       // A single malformed feed record may not block settlement of hundreds
       // of unrelated football fixtures already saved to the ledger.
@@ -578,11 +578,13 @@ function isStillCurrentFixture(match) {
 }
 
 /** results that still have unsettled lines (the settler's work queue) */
-export async function unsettledMatchIds() {
-  const res = await query(
+export async function unsettledMatchIds({runQuery=query}={}) {
+  // Include every pending-ticket match, even before an FT result row exists.
+  // Live milestone grading and missing-result diagnostics must not silently
+  // disappear behind an INNER JOIN to app_match_result.
+  const res = await runQuery(
     `select distinct l.match_id
        from app_ticket_line l
-       join app_match_result r on r.match_id = l.match_id
        join app_ticket t on t.id = l.ticket_id
       where l.status = 'PENDING' and t.status = 'PENDING'
       order by l.match_id`,
