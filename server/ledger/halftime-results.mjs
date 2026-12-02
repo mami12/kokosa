@@ -116,7 +116,8 @@ const intCount=value=>value!=null&&value!==''&&Number.isSafeInteger(Number(value
  * reconcile; uncertain cutoffs deliberately remain pending.
  */
 export function deriveDashboardHalfTimeCandidate({
- matchId,homeTeam,awayTeam,finalHome,finalAway,observations=[],snapshots=[],observedAt=new Date()
+ matchId,homeTeam,awayTeam,finalHome,finalAway,finalStatistics={},finalCorners=null,finalCards=null,
+ observations=[],snapshots=[],observedAt=new Date()
 }={}) {
  const id=Number(matchId),fh=intCount(finalHome),fa=intCount(finalAway);
  const homeName=String(homeTeam??'').trim(),awayName=String(awayTeam??'').trim();
@@ -193,11 +194,63 @@ export function deriveDashboardHalfTimeCandidate({
  const finished=orderedSnapshots.filter(snapshot=>snapshot.finished===true)
   .sort((a,b)=>new Date(b.observed_at??b.observedAt)-new Date(a.observed_at??a.observedAt))[0];
  if(!finished||!pairMatches(finished,fh,fa))return null;
+ let finalStats=finalStatistics;
+ if(typeof finalStats==='string'){try{finalStats=JSON.parse(finalStats||'{}');}catch{finalStats={};}}
+ const verifiedPeriodStatistics={},periodCounterEvidence={};
+ const readPair=(row,homeKey,awayKey)=>({
+  home:intCount(row?.[homeKey]),away:intCount(row?.[awayKey])
+ });
+ const validPair=pair=>pair.home!==null&&pair.away!==null;
+ const noGreaterThan=(part,total)=>validPair(part)&&validPair(total)&&
+  part.home<=total.home&&part.away<=total.away;
+ const addCounter=(field,part,total,method)=>{
+  if(!noGreaterThan(part,total))return;
+  verifiedPeriodStatistics[field]={home:part.home,away:part.away};
+  periodCounterEvidence[field]={halfTime:part,finalTime:total,method};
+ };
+ const halfCorners=readPair(firstClose,'corners_home','corners_away');
+ const finalDashboardCorners=readPair(finished,'corners_home','corners_away');
+ const officialCorners=finalCorners&&typeof finalCorners==='object'
+  ?{home:intCount(finalCorners.home),away:intCount(finalCorners.away)}
+  :{home:intCount(finalStats?.corners?.home),away:intCount(finalStats?.corners?.away)};
+ if(validPair(officialCorners)&&finalDashboardCorners.home===officialCorners.home&&
+    finalDashboardCorners.away===officialCorners.away)
+  addCounter('corners',halfCorners,officialCorners,'dashboard_phase_snapshot_vs_zizobet_final');
+ const halfYellow=readPair(firstClose,'yellow_home','yellow_away');
+ const halfRed=readPair(firstClose,'red_home','red_away');
+ const finalYellow=readPair(finished,'yellow_home','yellow_away');
+ const finalRed=readPair(finished,'red_home','red_away');
+ const officialYellow={home:intCount(finalStats?.yellow?.home),away:intCount(finalStats?.yellow?.away)};
+ const officialRed={home:intCount(finalStats?.red?.home),away:intCount(finalStats?.red?.away)};
+ if(validPair(officialYellow)&&finalYellow.home===officialYellow.home&&finalYellow.away===officialYellow.away)
+  addCounter('yellow',halfYellow,officialYellow,'dashboard_phase_snapshot_vs_zizobet_final');
+ if(validPair(officialRed)&&finalRed.home===officialRed.home&&finalRed.away===officialRed.away)
+  addCounter('red',halfRed,officialRed,'dashboard_phase_snapshot_vs_zizobet_final');
+ const officialCards=finalCards&&typeof finalCards==='object'
+  ?{home:intCount(finalCards.home),away:intCount(finalCards.away)}
+  :{home:validPair(officialYellow)&&validPair(officialRed)?officialYellow.home+officialRed.home:null,
+     away:validPair(officialYellow)&&validPair(officialRed)?officialYellow.away+officialRed.away:null};
+ const finalDashboardCards={
+  home:finalYellow.home===null||finalRed.home===null?null:finalYellow.home+finalRed.home,
+  away:finalYellow.away===null||finalRed.away===null?null:finalYellow.away+finalRed.away
+ };
+ const halfCards={
+  home:halfYellow.home===null||halfRed.home===null?null:halfYellow.home+halfRed.home,
+  away:halfYellow.away===null||halfRed.away===null?null:halfYellow.away+halfRed.away
+ };
+ if(validPair(officialCards)&&finalDashboardCards.home===officialCards.home&&
+    finalDashboardCards.away===officialCards.away)
+  addCounter('cards',halfCards,officialCards,'dashboard_yellow_plus_red_vs_zizobet_final');
+ const halfFouls=readPair(firstClose,'fouls_home','fouls_away');
+ const finalFouls=readPair(finished,'fouls_home','fouls_away');
+ const officialFouls=readPair(finalStats?.fouls,'home','away');
+ if(validPair(officialFouls)&&finalFouls.home===officialFouls.home&&finalFouls.away===officialFouls.away)
+  addCounter('fouls',halfFouls,officialFouls,'dashboard_phase_snapshot_vs_zizobet_final');
  const observed=new Date(observedAt);
  if(!Number.isFinite(observed.getTime()))return null;
  const evidence={
   source:'zizobet-dashboard',
-  method:'confirmed_goal_counter_ordinals_by_phase',
+  method:'confirmed_dashboard_counters_by_phase',
   firstHalfSnapshotId:firstClose.id??null,
   secondHalfBoundarySnapshotId:secondBoundary.id??null,
   finalSnapshotId:finished.id??null,
@@ -205,15 +258,16 @@ export function deriveDashboardHalfTimeCandidate({
   secondHalfBoundaryAt:new Date(secondBoundary.observed_at??secondBoundary.observedAt).toISOString(),
   goalObservationIds:accepted.map(row=>Number(row.id)).filter(Number.isSafeInteger).sort((a,b)=>a-b),
   goalOrdinals:{home:[...ordinals.home].map(([ordinal,item])=>({ordinal,...item})),
-   away:[...ordinals.away].map(([ordinal,item])=>({ordinal,...item}))}
+   away:[...ordinals.away].map(([ordinal,item])=>({ordinal,...item}))},
+  periodCounterEvidence
  };
  const signature=createHash('sha256').update(JSON.stringify({
   matchId:id,homeTeam:homeName,awayTeam:awayName,firstHome,firstAway,
-  finalHome:fh,finalAway:fa,evidence
+  finalHome:fh,finalAway:fa,verifiedPeriodStatistics,evidence
  })).digest('hex');
  return {
   source:'ZIZOBET_DASHBOARD',matchId:id,homeTeam:homeName,awayTeam:awayName,
-  home:firstHome,away:firstAway,statistics:{},
+  home:firstHome,away:firstAway,statistics:verifiedPeriodStatistics,
   observedAt:observed.toISOString(),
   firstSeenAt:new Date(firstCloseAt).toISOString(),
   signature,evidence
@@ -272,9 +326,9 @@ export async function captureDashboardHalfTimeResults({runQuery=query,now=()=>ne
  ].join(' '))).rows.map(row=>Number(row.match_id));
  if(!matchIds.length)return {examined:0,recorded:0,confirmed:0};
  const [results,observations,snapshots]=await Promise.all([
-  runQuery("select match_id,home_team,away_team,home_score,away_score from app_match_result where source='ZIZOBET' and match_id=any($1::bigint[])",[matchIds]),
+  runQuery("select match_id,home_team,away_team,home_score,away_score,corners_home,corners_away,cards_home,cards_away,statistics from app_match_result where source='ZIZOBET' and match_id=any($1::bigint[])",[matchIds]),
   runQuery("select match_id,id,observation_type,kind,team,before_count,after_count,counter_ordinal,phase,status,payload from app_zizobet_dashboard_observation where match_id=any($1::bigint[]) and kind='goal' order by match_id,observed_at,id",[matchIds]),
-  runQuery("select match_id,id,observed_at,observed_clock_minute,phase,finished,score_home,score_away from app_zizobet_dashboard_snapshot where match_id=any($1::bigint[]) order by match_id,observed_at,id",[matchIds])
+  runQuery("select match_id,id,observed_at,observed_clock_minute,phase,finished,score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away,fouls_home,fouls_away from app_zizobet_dashboard_snapshot where match_id=any($1::bigint[]) order by match_id,observed_at,id",[matchIds])
  ]);
  const observationsByMatch=new Map(),snapshotsByMatch=new Map();
  for(const row of observations.rows){
@@ -293,6 +347,9 @@ export async function captureDashboardHalfTimeResults({runQuery=query,now=()=>ne
   const candidate=deriveDashboardHalfTimeCandidate({
    matchId:id,homeTeam:result.home_team,awayTeam:result.away_team,
    finalHome:result.home_score,finalAway:result.away_score,
+   finalStatistics:result.statistics??{},
+   finalCorners:{home:result.corners_home,away:result.corners_away},
+   finalCards:{home:result.cards_home,away:result.cards_away},
    observations:observationsByMatch.get(id)??[],
    snapshots:snapshotsByMatch.get(id)??[],observedAt:now()
   });
