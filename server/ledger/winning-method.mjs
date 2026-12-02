@@ -57,6 +57,7 @@ export function parseWinningMethod(line = {}, teams = {}) {
  * are deliberately unresolved.
  */
 function verifiedDecision(result) {
+  if (String(result?.source ?? '').toUpperCase() !== 'ZIZOBET') return null;
   let statistics = result?.statistics;
   if (typeof statistics === 'string') {
     try { statistics = JSON.parse(statistics); } catch { statistics = null; }
