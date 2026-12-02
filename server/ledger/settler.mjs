@@ -699,8 +699,12 @@ const isSecondHalfLine = (marketName = '') =>
  */
 export function scorePeriodOf(line={}) {
  const market=String(line.market_name??line.marketName??'');
- const raw=line.period??line.accepted_contract?.providerPeriod??0,period=Number(raw);
- if(!Number.isInteger(period)||![0,1,2].includes(period))return null;
+ // ET-labelled markets use their own period evidence path. Every other
+ // market defaults to regulation time even when the provider's numeric period
+ // field is stale or uses an unknown code such as 3 for a non-ET market.
+ if(/\b(?:extra\s*time|overtime|aet|penalt(?:y|ies)\s+shootout)\b/i.test(market))return null;
+ const raw=line.period??line.accepted_contract?.providerPeriod??0;
+ const value=Number(raw),period=Number.isInteger(value)&&[1,2].includes(value)?value:0;
  const first=isFirstHalfLine(market),second=isSecondHalfLine(market);
  if(first&&second||first&&period===2||second&&period===1)return null;
  return first?1:second?2:period;
