@@ -319,6 +319,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   incidentPending.delete(id);incidentTimers.delete(id);
   incidentActive++;
   const flight=(async()=>{
+   if(!(await activeTicketForMatch(id)))return;
    await init();
    if(!(await activeTicketForMatch(id)))return;
    let row=await loadMatch?.(Number(id));
