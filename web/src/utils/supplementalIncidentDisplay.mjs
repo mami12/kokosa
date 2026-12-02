@@ -45,7 +45,7 @@ const validPair=pair=>!!pair&&countOf(pair.home)!==null&&countOf(pair.away)!==nu
 
 /**
  * Admit secondary match events only when they add a distinct incident and,
- * for FotMob, the merged chronology exactly matches primary live counters.
+ * every secondary source, the merged chronology exactly matches primary live counters.
  * This is display reconciliation, not financial settlement evidence.
  */
 export function verifiedSupplementalIncidents(primary=[],supplemental=[],expected={}){
@@ -92,15 +92,14 @@ export function verifiedSupplementalIncidents(primary=[],supplemental=[],expecte
     }
     if(!candidates.length)continue;
 
-    if(group.source==='fotmob'){
-      const pair=expected[group.kind];
-      // FotMob's commentary/event stream is known to be partial. Without an
-      // independent score/counter pair, it must not add events to the UI.
-      if(!validPair(pair))continue;
-      const combined=[...current,...candidates];
-      const actual=countsByTeam(combined,group.kind);
-      if(actual.home!==countOf(pair.home)||actual.away!==countOf(pair.away))continue;
-    }
+    // Every backup timeline is potentially partial or noisy. Admit it only
+    // when the merged chronology exactly reconciles with primary Zizobet
+    // per-team counters; never privilege one retired provider by name.
+    const pair=expected[group.kind];
+    if(!validPair(pair))continue;
+    const combined=[...current,...candidates];
+    const actual=countsByTeam(combined,group.kind);
+    if(actual.home!==countOf(pair.home)||actual.away!==countOf(pair.away))continue;
 
     for(const event of candidates){
       accepted.push(event);
