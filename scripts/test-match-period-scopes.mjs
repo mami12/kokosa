@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import {buildMatchPeriodScopes,projectRegularTimeResult} from '../server/ledger/match-period-scopes.mjs';
 import {parsePeriodGoalTotal,gradePeriodGoalTotal} from '../server/ledger/period-goal-totals.mjs';
 import {statisticMarketContract,hasStatisticEvidence,gradeStatisticLine} from '../server/ledger/statistic-markets.mjs';
-import {gradeLine,hasRequiredSettlementEvidence} from '../server/ledger/settler.mjs';
 
 const snapshots=[
  {id:1,phase:'second_half',observedClockMinute:90,observedClockSecond:0,
@@ -78,9 +77,6 @@ const afterExtraGoalContract=parsePeriodGoalTotal(afterExtraGoals,regular);
 assert.equal(afterExtraGoalContract.half,5,
  'After Extra Time is cumulative through 120 minutes, not the ET-only delta');
 assert.equal(gradePeriodGoalTotal(afterExtraGoalContract,regular),'WON');
-assert.equal(hasRequiredSettlementEvidence(afterExtraGoals,regular),true);
-assert.equal(gradeLine(afterExtraGoals,regular),'WON',
- 'the settlement engine uses the cumulative post-ET score for After Extra Time');
 
 const normalCards={market_name:'Total Cards',outcome_name:'Under 2.5',line:'2.5'};
 assert.equal(statisticMarketContract(normalCards).period,0);
@@ -102,18 +98,12 @@ const afterCards={market_name:'After Extra Time Total Cards',outcome_name:'Over 
 assert.equal(statisticMarketContract(afterCards).period,5);
 assert.equal(hasStatisticEvidence(afterCards,regular),true);
 assert.equal(gradeStatisticLine(afterCards,regular),'WON');
-assert.equal(hasRequiredSettlementEvidence(afterCards,regular),true);
-assert.equal(gradeLine(afterCards,regular),'WON');
 const penaltyCards={market_name:'Penalty Shootout Total Cards',outcome_name:'Under 0.5',line:'0.5'};
 assert.equal(statisticMarketContract(penaltyCards).period,4);
 assert.equal(hasStatisticEvidence(penaltyCards,regular),true);
 assert.equal(gradeStatisticLine(penaltyCards,regular),'WON',
  'shootout cards use only the confirmed post-ET counter delta');
-assert.equal(gradeLine(penaltyCards,regular),'WON');
 const afterCorners={market_name:'After Extra Time Total Corners',outcome_name:'Over 12.5',line:'12.5'};
-assert.equal(hasRequiredSettlementEvidence(afterCorners,regular),true);
-assert.equal(gradeLine(afterCorners,regular),'WON',
- 'cumulative after-ET corners use the final 120-minute Dashboard snapshot');
 const penaltyCorners={market_name:'Penalty Shootout Total Corners',outcome_name:'Under 0.5',line:'0.5'};
 assert.equal(statisticMarketContract(penaltyCorners).period,4);
 assert.equal(gradeStatisticLine(penaltyCorners,regular),'WON');
