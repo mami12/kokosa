@@ -172,3 +172,22 @@ assert.deepEqual(regulationEtShootoutState.settlementResult.statistics.periods.p
 assert.equal(regulationEtShootoutState.periodScopes.afterExtraTimeSnapshot,1302);
 assert.equal(regulationEtShootoutState.periodScopes.penaltyBoundaryVerified,true);
 
+const alternativeOnlyState=buildCanonicalMatchState(9002,{
+ result:{source:'ZIZOBET',home_score:1,away_score:0,corners_home:2,corners_away:3,
+  cards_home:1,cards_away:0,
+  statistics:{corners:{home:2,away:3},yellow:{home:1,away:0},red:{home:0,away:0}}},
+ supplementalStatistics:[{
+  provider:'cloudbet',fixtureId:'cb-9002',observedAt:'2026-12-02T12:30:00Z',
+  statistics:{corners:{home:9,away:8},yellow:{home:4,away:5}},
+  score:{home:4,away:4},eventCount:20
+ }]
+});
+assert.deepEqual(alternativeOnlyState.evidence.supplementalStatistics[0].statistics,{
+ corners:{home:9,away:8},yellow:{home:4,away:5}
+},'alternative provider aggregates remain available for audit');
+assert.deepEqual([
+ alternativeOnlyState.counters.corners_home,alternativeOnlyState.counters.corners_away,
+ alternativeOnlyState.counters.yellow_home,alternativeOnlyState.counters.yellow_away
+],[2,3,1,0],'alternative provider statistics cannot overwrite Zizobet counters');
+assert.equal(alternativeOnlyState.evidence.supplementalStatistics[0].settlementAuthority,false,
+ 'alternative provider snapshots are explicitly non-authoritative');
