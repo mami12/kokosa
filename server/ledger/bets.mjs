@@ -1383,7 +1383,7 @@ export function createSettlementCheckSinglesPlacer({
    for(let offset=0;offset<ticketRows.length;offset+=500){
     const batch=ticketRows.slice(offset,offset+500);
     await client.query(`insert into app_transaction(user_id,amount,type,reference_id,balance_after,description)
-     select $1,-$2,'BET_PLACED',x.ticket_id,x.balance_after,'Bast SINGLE - 1 zgjedhje'
+     select $1,-($2::numeric),'BET_PLACED',x.ticket_id,x.balance_after,'Bast SINGLE - 1 zgjedhje'
      from jsonb_to_recordset($3::jsonb) as x(ticket_id uuid,balance_after numeric)`,
      [user.id,amount,JSON.stringify(batch.map(row=>({ticket_id:row.id,balance_after:row.balanceAfter})))]);
    }
