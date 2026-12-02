@@ -93,7 +93,11 @@ const coverageFor=(coverage,kind)=>{
 const categoryFacts=(facts,coverage,kind)=>{
  const row=coverageFor(coverage,kind);
  if(!row)return {complete:false,events:[],coverage:null};
- const events=facts.filter(event=>kindOf(event.kind)===kind);
+ const provider=String(row.provider??'').toLowerCase();
+ const events=facts.filter(event=>{
+  const source=String(event.provider??'').toLowerCase();
+  return kindOf(event.kind)===kind&&source===provider;
+ });
  const expected=validPair({
   home:row.count_home??row.countHome??row.dashboard_count_home??row.dashboardCountHome,
   away:row.count_away??row.countAway??row.dashboard_count_away??row.dashboardCountAway
