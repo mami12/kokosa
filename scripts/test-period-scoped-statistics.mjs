@@ -3,6 +3,7 @@ import {buildPeriodStatistics,projectSettlementResult,settlementPeriodScope} fro
 import {isStatisticMarket,statisticMarketContract,gradeStatisticLine} from '../server/ledger/statistic-markets.mjs';
 import {isPeriodGoalTotal,parsePeriodGoalTotal,gradePeriodGoalTotal} from '../server/ledger/period-goal-totals.mjs';
 import {cornerTotalContract} from '../server/ledger/corner-total-contract.mjs';
+import {buildCanonicalMatchState} from '../server/ledger/canonical-match-state.mjs';
 
 const facts=[];
 let sequence=0;
@@ -94,6 +95,28 @@ const penalties=projectSettlementResult({market_name:'Penalty Shootout - Total G
 assert.equal(penalties.home_score,4);
 assert.equal(penalties.away_score,3);
 assert.equal(settlementPeriodScope({market_name:'Penalty Shootout - Total Goals'}),'penalties');
+
+const state=buildCanonicalMatchState('phase-test',{
+ result:enriched,
+ eventFacts:facts,
+ coverage,
+ dashboardSnapshots:[{phase:'extra_time_1',observed_clock_minute:105}],
+ penalties:penaltyResult
+});
+assert.equal(state.score.regular_home,2);
+assert.equal(state.score.regular_away,1);
+assert.equal(state.score.extra_time_home,1);
+assert.equal(state.score.extra_time_away,1);
+assert.equal(state.score.penalty_home,4);
+assert.equal(state.score.penalty_away,3);
+assert.equal(state.counters.goals_home_2h,1);
+assert.equal(state.counters.goals_away_2h,0);
+assert.equal(state.counters.corners_home_regular,4);
+assert.equal(state.counters.corners_home_extra_time,3);
+assert.equal(state.counters.cards_home_regular,1);
+assert.equal(state.counters.cards_home_extra_time,1);
+assert.equal(state.per_market_readiness.regularTimeScore,true);
+assert.equal(state.per_market_readiness.extraTimeScore,true);
 
 const afterExtra=projectSettlementResult({market_name:'After Extra Time - Total Goals'},enriched);
 assert.equal(afterExtra.home_score,3);
