@@ -26,7 +26,7 @@ import { isDecidedLiveOutcome, isYbetsNativeOffer } from './decided-markets.mjs'
 import {isExcludedOfferMarket} from '../market-policy.mjs';
 import {eventMarketRequirement} from './event-market-policy.mjs';
 import {assertMarketEnabled} from './market-catalog-store.mjs';
-import { chargeManagerCommission, refundManagerCommission } from './manager-finance.mjs';
+import { chargeManagerCommission, refundManagerCommission, getManagerCommissionRates, managerCommission, managerCommissionPercent } from './manager-finance.mjs';
 import { assertPlayerCanBet } from './player-controls.mjs';
 import { ticketTypeForSelectionCount, totalOddsForSelections, potentialPayout as calculatePotentialPayout } from './ticket-pricing.mjs';
 import { isResultBttsMarket, parseResultBttsOutcome } from './result-btts.mjs';
@@ -76,6 +76,20 @@ const loadOdds = async (id, executor) => config.oddsStore === 'db'
   ? (await executor('select * from odds_current where match_id = $1 order by is_base desc, grp_order, period, market_key, line, outcome_key',[id])).rows
   : getOddsForMatches([id]);
 
+const readCached = async (cache, key, loader) => {
+  if (!cache) return loader();
+  if (!cache.has(key)) cache.set(key, Promise.resolve().then(loader));
+  return cache.get(key);
+};
+
+async function mapLimit(items, limit, fn) {
+  const values=[...items],output=new Array(values.length);let next=0;
+  const workers=Array.from({length:Math.min(values.length,Math.max(1,limit))},async()=>{
+    while(true){const index=next++;if(index>=values.length)return;output[index]=await fn(values[index],index);}
+  });
+  await Promise.all(workers);return output;
+}
+
 /**
  * Freeze only counters that were actually observed by the primary live feed.
  * A future PREMATCH fixture has a real zero baseline; a LIVE fixture with a
@@ -95,7 +109,7 @@ export function acceptedCountersForMatch(match,{at=Date.now(),unstartedPrematch=
  * Turns one selection from the client ({ outcomeId, oddsAtPlacement }) into the row we
  * will store, using our own live price. Throws a 400 with a user-facing message.
  */
-async function resolveSelectionInternal(selection, {executor = query} = {}) {
+async function resolveSelectionInternal(selection, {executor = query, cache = null} = {}) {
   const builder = parseBuilderId(selection?.outcomeId);
   if (builder) return resolveBuilderSelection(selection,builder,{executor});
   // idle mode: while the feed is paused (or starting again) the prices on the board have not
@@ -108,7 +122,7 @@ async function resolveSelectionInternal(selection, {executor = query} = {}) {
   if (!parsed) throw badRequest('Zgjedhja nuk u njoh. Rifresko faqen dhe provo përsëri.');
 
   const matchId = Number(parsed.matchId);
-  const match = await loadMatch(matchId,executor);
+  const match = await readCached(cache?.matches,matchId,()=>loadMatch(matchId,executor));
   if (!match) throw badRequest('Ndeshja nuk është më e disponueshme.');
   if(isSyntheticFootballMatch(match))throw Object.assign(badRequest('Kjo ndeshje virtuale nuk ofrohet.'),{code:'MATCH_NOT_OFFERED',outcomeId:selection.outcomeId});
   // Zizobet's match-wide suspended flag is an authoritative provider
@@ -120,7 +134,7 @@ async function resolveSelectionInternal(selection, {executor = query} = {}) {
     phaseFromStatus(match.feed_status)==='FT'||
     ['ended','finished','cancelled'].includes(String(match.status??'').toLowerCase());
 
-  const quotedOffers = await loadOdds(matchId,executor);
+  const quotedOffers = await readCached(cache?.odds,matchId,()=>loadOdds(matchId,executor));
   const selectedRow = quotedOffers.find(
     (o) => o.market_key === parsed.marketKey && String(o.line ?? '') === String(parsed.line ?? '') && o.outcome_key === parsed.outcomeKey,
   );
