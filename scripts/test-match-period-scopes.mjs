@@ -80,6 +80,31 @@ assert.equal(hasStatisticEvidence(extraCorners,regular),true);
 assert.equal(gradeStatisticLine(extraCorners,regular),'WON',
  'extra-time corners use the extra-time delta only');
 
+
+const stoppedAfterSecondExtraHalf=buildMatchPeriodScopes({
+ snapshots:[
+  {...snapshots[0],id:20,observedAt:'2026-12-02T12:00:00.000Z'},
+  {...snapshots[2],id:21,observedClockMinute:118,finished:false,
+   observedAt:'2026-12-02T12:12:00.000Z'},
+  {...snapshots[3],id:22,observedAt:'2026-12-02T12:14:00.000Z'}
+ ],
+ events:[],observations:[]
+});
+assert.equal(stoppedAfterSecondExtraHalf.extraTimeSnapshot,21,
+ 'the explicit transition to penalties closes the second extra-time period');
+assert.deepEqual(stoppedAfterSecondExtraHalf.extraTime.score,{home:1,away:1});
+
+const stoppedAfterFirstExtraHalf=buildMatchPeriodScopes({
+ snapshots:[
+  {...snapshots[0],id:30,observedAt:'2026-12-02T13:00:00.000Z'},
+  {...snapshots[1],id:31,observedAt:'2026-12-02T13:08:00.000Z'},
+  {...snapshots[3],id:32,observedAt:'2026-12-02T13:20:00.000Z'}
+ ],
+ events:[],observations:[]
+});
+assert.equal(stoppedAfterFirstExtraHalf.extraTimeSnapshot,null,
+ 'a penalty transition cannot turn an incomplete first ET half into the final ET total');
+
 const noBoundary=buildMatchPeriodScopes({
  snapshots:[
   {...snapshots[0],id:10,observedAt:'2026-12-02T11:00:00.000Z'},
