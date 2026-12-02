@@ -98,7 +98,7 @@ assert.equal(gradeHalfTotalFacts(yellow,cards,{complete:true,cardColorsVerified:
 const stoppageFacts=[
  {team:'home',minute:40,phase:'1H',card_color:'yellow'},
  {team:'home',minute:47,phase:'45+2',card_color:'yellow'},
- {team:'away',minute:58,phase:'2H',card_color:'red'},
+ {team:'away',minute:58,phase:'2H',card_color:'yellow'},
  {team:'away',minute:92,phase:'90+2',card_color:'yellow'}
 ];
 assert.equal(gradeHalfTotalFacts(yellow,stoppageFacts,
