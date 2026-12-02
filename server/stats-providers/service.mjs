@@ -74,6 +74,260 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   return ids;
  };
  const watched=async id=>(await watchIds()).has(String(id));
+ const incidentTimers=new Map(),incidentPending=new Map(),incidentFlights=new Map();
+ let incidentActive=0;
+ const incidentDebounceMs=()=>{
+  const value=Number(env.STATS_INCIDENT_DEBOUNCE_MS);
+  return Number.isFinite(value)?Math.max(0,Math.min(60000,value)):10000;
+ };
+ const activeTicketForMatch=async id=>{
+  const values=await betWatchIds();
+  return values.has(String(id));
+ };
+ const dashboardIncidentChanges=async payload=>{
+  const supplied=(Array.isArray(payload?.changes)?payload.changes:[]).filter(change=>
+   ['goal','corner','card'].includes(String(change?.kind??'').toLowerCase())&&
+   Number.isSafeInteger(Number(change?.beforeCount))&&Number.isSafeInteger(Number(change?.afterCount))&&
+   Number(change.afterCount)!==Number(change.beforeCount));
+  if(supplied.length)return supplied;
+  const id=Number(payload?.matchId);
+  if(!Number.isSafeInteger(id)||id<=0)return [];
+  const at=payload?.observedAt??new Date(now()).toISOString();
+  const previous=(await runQuery(
+   'select observed_at,score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away '+
+   'from app_zizobet_dashboard_snapshot where match_id=$1 and observed_at<$2::timestamptz '+
+   'order by observed_at desc,id desc limit 1',[id,at])).rows[0];
+  if(!previous)return [];
+  const changes=[],push=(kind,team,before,after,cardColor=null)=>{
+   const a=Number(before),b=Number(after);
+   if(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a!==b)
+    changes.push({kind,team,beforeCount:a,afterCount:b,delta:b-a,cardColor});
+  };
+  const pair=(value,side)=>value&&value[side]!=null?Number(value[side]):null;
+  for(const team of ['home','away']){
+   push('goal',team,team==='home'?previous.score_home:previous.score_away,pair(payload?.score,team));
+   push('corner',team,team==='home'?previous.corners_home:previous.corners_away,pair(payload?.counters?.corner,team));
+   for(const [field,color] of [['yellow','yellow'],['red','red']])
+    push('card',team,team==='home'?previous[field+'_home']:previous[field+'_away'],pair(payload?.counters?.[field],team),color);
+  }
+  return changes;
+ };
+ const providerStoredFixture=async(matchId,provider)=>{
+  try{
+   const row=(await runQuery(
+    'select provider_fixture_id,payload from app_supplemental_match_snapshot '+
+    'where match_id=$1 and provider=$2 order by observed_at desc limit 1',[Number(matchId),provider])).rows[0];
+   if(!row)return null;
+   let payload=row.payload;if(typeof payload==='string'){try{payload=JSON.parse(payload);}catch{payload={};}}
+   const fixture=payload?.fixture;
+   if(!fixture||String(fixture.id)!==String(row.provider_fixture_id))return null;
+   return {...fixture,id:String(row.provider_fixture_id),provider};
+  }catch{return null;}
+ };
+ const uniqueIncidentFixture=(row,candidates)=>{
+  const matches=(Array.isArray(candidates)?candidates:[]).filter(candidate=>incidentFixtureMatches(row,candidate));
+  return matches.length===1?matches[0]:null;
+ };
+ const rememberIncidentSource=async(matchId,provider,fixture,evidence)=>{
+  const stored=await storeSupplementalIncidents(matchId,provider,fixture.id,evidence.events,{
+   execute:runQuery,payload:evidence.payload,completeKinds:evidence.completeKinds
+  });
+  health.providers[provider]={...(health.providers[provider]??{}),
+   lastSuccessAt:new Date(now()).toISOString(),lastError:null,
+   lastTicketIncidentAt:new Date(now()).toISOString(),
+   lastTicketIncidentKinds:[...new Set(evidence.events.map(event=>event.kind))],
+   lastTicketIncidentRows:Number(stored?.stored??0),sourceFixtureId:String(fixture.id)
+  };
+  return stored;
+ };
+ const liveScoreFixtureFor=async row=>{
+  let fixture=await providerStoredFixture(row.match_id,'livescore');
+  if(fixture&&incidentFixtureMatches(row,fixture))return fixture;
+  const liveUrl='https://prod-cdn-mev-api.lsmedia1.com/api/v2/live/soccer/1?direction=down&locale=en';
+  let payload=await api('livescore',liveUrl,10000);
+  fixture=uniqueIncidentFixture(row,liveScoreFixtures(payload));
+  if(fixture)return fixture;
+  const kickoff=Date.parse(row.start_at??row.startAt??'');
+  if(!Number.isFinite(kickoff))return null;
+  const day=new Date(kickoff).toISOString().slice(0,10).replaceAll('-','');
+  payload=await api('livescore','https://prod-cdn-mev-api.lsmedia1.com/api/v2/date/soccer/'+day+'/1?direction=down&locale=en&paging=false',10000);
+  return uniqueIncidentFixture(row,liveScoreFixtures(payload));
+ };
+ const collectLiveScoreIncident=async row=>{
+  try{
+   const fixture=await liveScoreFixtureFor(row);if(!fixture)return null;
+   const id=encodeURIComponent(String(fixture.id));
+   const responses=await Promise.all([
+    api('livescore','/v1/api/app/scoreboard/soccer/'+id+'?locale=en',0),
+    api('livescore','/v1/api/app/incidents/soccer/'+id+'?locale=en',0),
+    api('livescore','/v1/api/app/statistics/soccer/'+id,0)
+   ]);
+   const scoreboard=responses[0],incidents=responses[1],statistics=responses[2];
+   const board=scoreboard?.Event??scoreboard?.event??scoreboard?.data?.Event??scoreboard?.data??scoreboard;
+   const incident=incidents?.data??incidents;
+   const detail={...object(board),Incs:incident?.Incs??incident?.incs??board?.Incs??board?.incs,
+    incidentPayload:incident,scoreboardPayload:scoreboard};
+   const detailCandidates=liveScoreFixtures({Stages:[{Events:[board]}]});
+   if(detailCandidates.length){
+    const matched=uniqueIncidentFixture(row,detailCandidates);
+    if(!matched||String(matched.id)!==String(fixture.id))throw Error('LIVESCORE_DETAIL_IDENTITY_MISMATCH');
+   }
+   const evidence=normalizeTriggeredIncidentPayload('livescore',fixture,detail,statistics);
+   evidence.payload.trigger={matchId:Number(row.match_id),observedAt:new Date(now()).toISOString()};
+   await rememberIncidentSource(row.match_id,'livescore',fixture,evidence);
+   return evidence;
+  }catch(error){
+   health.providers.livescore={...(health.providers.livescore??{}),
+    lastError:/^STATS_[A-Z_0-9]+$/.test(String(error?.message))?error.message:
+     String(error?.message??'').startsWith('LIVESCORE_')?String(error.message):'STATS_UNAVAILABLE'};
+   return null;
+  }
+ };
+ const cloudbetFixtureFor=async row=>{
+  let fixture=await providerStoredFixture(row.match_id,'cloudbet');
+  if(fixture&&incidentFixtureMatches(row,fixture))return fixture;
+  const payload=await api('cloudbet','/events?live=true&locale=en&sports=soccer',10000);
+  return uniqueIncidentFixture(row,cloudbetFixtures(payload));
+ };
+ const collectCloudbetIncident=async row=>{
+  try{
+   const fixture=await cloudbetFixtureFor(row);if(!fixture)return null;
+   const detail=await api('cloudbet','/events/'+encodeURIComponent(String(fixture.id))+'?entities=all&locale=en',0);
+   const detailFixtures=cloudbetFixtures(detail);
+   if(detailFixtures.length){
+    const matched=uniqueIncidentFixture(row,detailFixtures);
+    if(!matched||String(matched.id)!==String(fixture.id))throw Error('CLOUDBET_DETAIL_IDENTITY_MISMATCH');
+   }else{
+    const detailId=String(detail?.id??detail?.event?.id??detail?.data?.id??'');
+    if(detailId&&detailId!==String(fixture.id))throw Error('CLOUDBET_DETAIL_ID_MISMATCH');
+   }
+   const evidence=normalizeTriggeredIncidentPayload('cloudbet',fixture,detail);
+   evidence.payload.trigger={matchId:Number(row.match_id),observedAt:new Date(now()).toISOString()};
+   await rememberIncidentSource(row.match_id,'cloudbet',fixture,evidence);
+   return evidence;
+  }catch(error){
+   health.providers.cloudbet={...(health.providers.cloudbet??{}),
+    lastError:/^STATS_[A-Z_0-9]+$/.test(String(error?.message))?error.message:
+     String(error?.message??'').startsWith('CLOUDBET_')?String(error.message):'STATS_UNAVAILABLE'};
+   return null;
+  }
+ };
+ const worldCupLeagueForRow=row=>{
+  const country=canonical(row.category_name??row.country_name);
+  const competition=canonical(row.tournament_name??row.competition??row.league_name);
+  const rules=[
+   {league:'eng.1',country:'england',names:['premierleague']},
+   {league:'esp.1',country:'spain',names:['laliga','primera division']},
+   {league:'ita.1',country:'italy',names:['seriea']},
+   {league:'ger.1',country:'germany',names:['bundesliga']},
+   {league:'fra.1',country:'france',names:['ligue1']},
+   {league:'por.1',country:'portugal',names:['primeiraliga','ligaportugal','ligaportugalbetclic']}
+  ];
+  const match=rules.find(rule=>country.includes(rule.country)&&rule.names.includes(competition));
+  if(!match)return null;
+  const allowed=String(env.WORLDCUP26_LEAGUES??'eng.1,esp.1,ita.1,ger.1,fra.1,por.1')
+   .split(',').map(value=>value.trim()).filter(Boolean);
+  return allowed.includes(match.league)?match.league:null;
+ };
+ const collectWorldCupIncident=async row=>{
+  try{
+   const league=worldCupLeagueForRow(row);if(!league)return null;
+   const meta=await api('worldcup26','/get/soccer/meta',60000);
+   if(!worldCupMetaIsFresh(meta,now(),5*60*1000)){
+    health.providers.worldcup26={...(health.providers.worldcup26??{}),lastError:'WORLDCUP26_META_STALE_OR_UNVERIFIED'};
+    return null;
+   }
+   const kickoff=Date.parse(row.start_at??row.startAt??'');
+   if(!Number.isFinite(kickoff))return null;
+   const day=new Date(kickoff).toISOString().slice(0,10).replaceAll('-','');
+   const scoreboard=await api('worldcup26','/get/soccer/'+league+'/scoreboard?dates='+day,0);
+   const fixture=uniqueIncidentFixture(row,worldCupScoreboardFixtures(scoreboard,league));
+   if(!fixture)return null;
+   const pages=[];
+   for(let pageIndex=1;pageIndex<=25;pageIndex++){
+    const page=await api('worldcup26','/get/soccer/'+league+'/events/'+encodeURIComponent(fixture.id)+'/plays?pageIndex='+pageIndex+'&pageSize=100',0);
+    pages.push(...(page.items??[]));
+    if(Number(pageIndex)>=Number(page.pageCount??1))break;
+   }
+   const event=worldCupScoreboardFixtures(scoreboard,league).find(item=>String(item.id)===String(fixture.id));
+   const statsPayload={statistics:[]};
+   const comp=scoreboard?.events?.find(item=>String(item.id)===String(fixture.id))?.competitions?.[0];
+   const participants=comp?.competitors??[];
+   const statNames=new Map();
+   for(const [side,participant] of [['home',participants.find(item=>item.homeAway==='home')],
+       ['away',participants.find(item=>item.homeAway==='away')]])
+    for(const stat of participant?.statistics??[]){
+     const key=String(stat.name??stat.abbreviation??'').trim();if(!key)continue;
+     const entry=statNames.get(key.toLowerCase())??{name:key};
+     entry[side]=stat.displayValue??stat.value??null;statNames.set(key.toLowerCase(),entry);
+    }
+   statsPayload.statistics=[...statNames.values()];
+   const detail={events:pages,score:event?.raw?.score??null,
+    phase:event?.raw?.status?.type?.description??null};
+   const evidence=normalizeTriggeredIncidentPayload('worldcup26',fixture,detail,statsPayload);
+   evidence.payload.meta=meta;evidence.payload.scoreboard=scoreboard;
+   evidence.payload.trigger={matchId:Number(row.match_id),observedAt:new Date(now()).toISOString()};
+   await rememberIncidentSource(row.match_id,'worldcup26',fixture,evidence);
+   return evidence;
+  }catch(error){
+   health.providers.worldcup26={...(health.providers.worldcup26??{}),
+    lastError:/^STATS_[A-Z_0-9]+$/.test(String(error?.message))?error.message:
+     String(error?.message??'').startsWith('WORLDCUP26_')?String(error.message):'STATS_UNAVAILABLE'};
+   return null;
+  }
+ };
+ const collectTicketTriggeredIncidentSources=async(row,job)=>{
+  if(!(await activeTicketForMatch(row.match_id)))return {skipped:'NO_ACTIVE_TICKET'};
+  const results=await Promise.all([collectLiveScoreIncident(row),collectCloudbetIncident(row)]);
+  const complete=new Set(results.filter(Boolean).flatMap(evidence=>evidence.completeKinds??[]));
+  const missing=(job.kinds??[]).filter(kind=>!complete.has(kind));
+  if(missing.length)await collectWorldCupIncident(row);
+  return {sources:results.filter(Boolean).length,missing};
+ };
+ const dispatchIncidentJob=async id=>{
+  const job=incidentPending.get(id);if(!job)return;
+  if(incidentFlights.has(id)||incidentActive>=2){
+   const timer=setTimeout(()=>void dispatchIncidentJob(id),Math.max(1000,incidentDebounceMs()));
+   incidentTimers.set(id,timer);return;
+  }
+  incidentPending.delete(id);incidentTimers.delete(id);
+  if(!(await activeTicketForMatch(id)))return;
+  incidentActive++;
+  const flight=(async()=>{
+   let row=await loadMatch?.(Number(id));
+   if(!row)row=(await loadSnapshots?.([Number(id)]))?.[0];
+   if(!row?.home||!row?.away||!Number.isFinite(Date.parse(row.start_at??row.startAt??'')))return;
+   await collectTicketTriggeredIncidentSources(row,job);
+  })().catch(()=>{
+   health.providers.ticketIncidents={...(health.providers.ticketIncidents??{}),
+    lastError:'TICKET_INCIDENT_BACKUP_FAILED',lastFailedMatchId:String(id)};
+  }).finally(()=>{incidentFlights.delete(id);incidentActive=Math.max(0,incidentActive-1);});
+  incidentFlights.set(id,flight);
+  return flight;
+ };
+ const observeDashboardIncident=async payload=>{
+  if(!enabled()||!realtime()||!payload)return {scheduled:false,reason:'DISABLED'};
+  const id=String(payload.matchId??'');
+  if(!/^\d+$/.test(id)||Number(id)<=0)return {scheduled:false,reason:'INVALID_MATCH'};
+  const changes=await dashboardIncidentChanges(payload);
+  if(!changes.length)return {scheduled:false,reason:'NO_INCIDENT_DELTA'};
+  if(!await activeTicketForMatch(id)){
+   const timer=incidentTimers.get(id);if(timer)clearTimeout(timer);
+   incidentTimers.delete(id);incidentPending.delete(id);
+   return {scheduled:false,reason:'NO_ACTIVE_TICKET'};
+  }
+  let job=incidentPending.get(id);
+  if(!job){job={kinds:new Set(),changes:[],firstObservedAt:payload.observedAt??new Date(now()).toISOString()};
+   incidentPending.set(id,job);}
+  for(const change of changes){job.kinds.add(change.kind);job.changes.push(change);}
+  job.lastPayload=payload;
+  if(!incidentTimers.has(id)){
+   const timer=setTimeout(()=>void dispatchIncidentJob(id),incidentDebounceMs());
+   incidentTimers.set(id,timer);
+  }
+  return {scheduled:true,matchId:id,delayMs:incidentDebounceMs(),kinds:[...job.kinds]};
+ };
+
  const init=()=>initFlight??=(async()=>{
   await runQuery('create table if not exists app_stats_cache(cache_key text primary key,payload jsonb not null,updated_at timestamptz not null default now())');
   await runQuery('create table if not exists app_stats_usage(provider text not null,period text not null,calls int not null,primary key(provider,period))');
