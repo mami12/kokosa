@@ -711,7 +711,7 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
         )}
       </section>
       <p className="text-[10px] leading-relaxed text-text-secondary">
-        ZIZOBET dhe FotMob shfaqen si kronologji të ndara. FotMob përdoret si burim alternativ vetëm kur lista e tij e plotë përputhet me numëruesit finalë; ngjarjet nuk përzihen mes burimeve.
+        ZIZOBET mbetet burimi kryesor. LiveScore, Cloudbet, WorldCup26 dhe BSD shfaqen veçmas si burime ndihmëse; kronologjia e tyre përdoret për verifikim vetëm kur përputhet me ndeshjen dhe numëruesit ZIZOBET. Ngjarjet e burimeve të ndryshme nuk bashkohen në një kronologji të vetme.
       </p>
     </section>
   );
