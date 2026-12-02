@@ -1,27 +1,23 @@
 import {displayTeamStatistics,displayGoalIntervals} from './display-stats.mjs';
 import {primaryGoalDisplay} from './primary-goal-display.mjs';
 import {enrichPrimaryActors,enrichDashboardActors} from './primary-actor-enrichment.mjs';
-import {SUPPLEMENTAL_INCIDENT_SQL,fotMobIncidents,fotMobLivetickerIncidents,backupIncidents,rawProviderIncidents,storeSupplementalIncidents} from './supplemental-incidents.mjs';
+import {SUPPLEMENTAL_INCIDENT_SQL,backupIncidents,rawProviderIncidents,storeSupplementalIncidents} from './supplemental-incidents.mjs';
 import {teamStatisticsFromRow,verifiedFinalStatistics} from '../match-statistics.mjs';
 import {compareFinalStatistics,settlementStatisticFields} from '../ledger/settlement-review.mjs';
 import {eventContract,eventSelectionSupported} from '../ledger/event-contract.mjs';
 import {isPlayerOfferMarket} from '../market-policy.mjs';
 import {supportedContract} from '../ledger/event-evidence.mjs';
 import {canonical,uniqueFixture,teamsMatch,goalCapabilities,normalizeBsd,normalizeApiFootball,normalizeSportApi,normalizeWorld,normalizeGoalApi} from './adapters.mjs';
-import {findFotMobFixture,fetchFotMobDetails,fetchFotMobLiveticker,parseFotMobPayload,candidateDateStrings,fotMobTransportStatus} from './match-recovery.mjs';
 import {apiFootballTimedIncidents,bsdTimedIncidents,sportApiTimedIncidents,goalApiTimedIncidents} from './historical-incidents.mjs';
 import {supplementalRefreshMs,fixtureLive,prematchSoon,sportingFingerprint} from './realtime-policy.mjs';
-import {historicalTimedEventCounters} from './historical-timed-event-counters.mjs';
-import {mergeFotMobCornerTimelines} from './fotmob-corner-timeline-merge.mjs';
 import {liveScoreFixtures,cloudbetFixtures,worldCupScoreboardFixtures,worldCupMetaIsFresh,worldCupLeagueIsAvailable,
  normalizeTriggeredIncidentPayload,incidentFixtureMatches} from './triggered-live-incidents.mjs';
 const query=async(...a)=>(await import('../db.mjs')).query(...a);
 const specs={bsd:{base:'https://sports.bzzoiro.com/api/v2',env:'BSD_API_KEY',header:'Authorization',prefix:'Token ',day:1000,month:14000},worldcup26:{base:'https://worldcup26.ir',day:500,month:10000,incidentOnly:true},livescore:{base:'https://prod-cdn-public-api.lsmedia1.com',day:500,month:6000,incidentOnly:true},cloudbet:{base:'https://www.cloudbet.com/sports-api/c/v6/sports',env:'CLOUDBET_API_KEY',header:'X-API-Key',optionalEnv:true,day:500,month:6000,incidentOnly:true},sportapi:{base:'https://sportapi.ai/api',env:'SPORTAPI_API_KEY',header:'X-Api-Key',day:2000,month:14000},goalapi:{base:'https://api.goal-api.com/v1',env:'GOALAPI_API_KEY',header:'Authorization',prefix:'Bearer ',day:1000,month:31000},apifootball:{base:'https://v3.football.api-sports.io',env:'APIFOOTBALL_API_KEY',header:'x-apisports-key',day:100,month:3100}};
 const refreshMs=10*60*1000;
 // Zizobet owns the bookmaker offers, prices, live status, score and goal chronology.
-// FotMob supplies independently fixture-matched corner and card chronology
-// when Zizobet's event history is incomplete. Its timeline must reconcile with
-// FotMob's explicit team totals and every available Zizobet final counter.
+// Active-ticket event recovery uses configured LiveScore, Cloudbet, WorldCup26
+// and BSD/other historical feeds. Zizobet remains authoritative.
 const supplementalStats=['shotsOnTarget','fouls','shots','possession','corners','goalKicks','yellow','red','cards'];
 const requiredStats=['shotsOnTarget','fouls','shots'];
 const supplementalSnapshot=values=>Object.fromEntries(supplementalStats
@@ -69,7 +65,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  // interest; otherwise hundreds of unbet fixtures trigger remote work.
  const watchIds=async()=>{
   const ids=await betWatchIds();
-  for(const[id,until]of viewed){if(until>now())ids.add(id);else viewed.delete(id);}
+  // External stats providers are strictly ticket-scoped.
+  viewed.clear();
   if(realtime())activeObserved(); // prune observation cache; never auto-watch it
   return ids;
  };
@@ -626,11 +623,10 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
       if(row.kind!==kind||row.complete!==true||row.confirmed_at==null)return false;
       // Older releases may have stored FotMob goal coverage. It is not
       // eligible for goal recovery or settlement under the current policy.
-      if(kind==='goal'&&row.provider==='fotmob')return false;
       if(totals.home!=null&&Number(row.count_home)!==totals.home)return false;
       if(totals.away!=null&&Number(row.count_away)!==totals.away)return false;
       if(colorRequired&&row.card_colors_verified!==true)return false;
-      return row.provider==='zizobet'||['fotmob','apifootball','sportapi','goalapi','bsd','worldcup26'].includes(String(row.provider));
+      return row.provider==='zizobet'||['apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet'].includes(String(row.provider));
      });
     });
    }
@@ -657,7 +653,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      now()-detailTimelineAttemptedAt>=detailTimelineRetryMs);
    const requiredKey=[...requiredForMatch].sort().join('|');
    const cachedKey=[...(old?.settlementFields??[])].sort().join('|');
-   if(old?.version===5&&old.identity===identity&&old.next>now()&&Number.isFinite(Number(old.at))&&now()-Number(old.at)<localTtl&&!urgent.has(id)&&!detailTimelineRefresh&&(!final||old.finalReview&&cachedKey===requiredKey&&old.finalEventKindsKey===eventKindsKey)){displayCache.set(id,old);return;}
+   if(old?.version===6&&old.identity===identity&&old.next>now()&&Number.isFinite(Number(old.at))&&now()-Number(old.at)<localTtl&&!urgent.has(id)&&(!final||old.finalReview&&cachedKey===requiredKey&&old.finalEventKindsKey===eventKindsKey)){displayCache.set(id,old);return;}
    // Start each refresh with new facts. Keeping non-null values froze live totals forever.
    const entry={version:5,identity,values:{},goalIntervals:null,sources:{},at:now(),
     fotmobTimelineChecked:detailTimelineReady,
@@ -786,153 +782,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      if(!final&&matchStatsReady(entry))break;
     }catch(e){unavailable[provider]=/^STATS_[A-Z_0-9]+$/.test(e.message)?e.message:'STATS_UNAVAILABLE';health.providers[provider]={...(health.providers[provider]??{}),lastError:unavailable[provider]};}
    }
-   // FotMob is restricted to match statistics and corner/card incident
-   // verification. Goal chronology and scorer identity remain non-FotMob.
-   if(needsFotMobActors()||!matchStatsReady(entry)||fotmobReviewNeeded||detailTimelineRefresh){
-    if(detailTimelineRefresh)entry.fotmobTimelineAttemptedAt=now();
-    if(fotmobReviewNeeded)attempted.push('fotmob');
-    try{
-     const targetDate=row.start_at||row.startAt||new Date().toISOString();
-     const dates=candidateDateStrings(targetDate);
-     const fm=await findFotMobFixture(row.home,row.away,dates,row.start_at??row.startAt);
-     if(!fm?.match){
-      const issue=fotMobTransportStatus().lastError??'FOTMOB_FIXTURE_NOT_UNIQUELY_MATCHED';
-      if(fotmobReviewNeeded)unavailable.fotmob=issue;
-      health.providers.fotmob={...health.providers.fotmob,lastError:issue};
-     }else{
-      const details=await fetchFotMobDetails(fm.match.id,{force:urgent.has(id)||detailTimelineRefresh});
-      health.providers.fotmob={...health.providers.fotmob,
-       lastFixtureId:String(fm.match.id),
-       lastError:details?null:(fotMobTransportStatus().lastError??'FOTMOB_DETAILS_UNAVAILABLE'),
-       ...(details?{lastSuccessAt:new Date(now()).toISOString()}:{})};
-      if(!details){
-       if(fotmobReviewNeeded)unavailable.fotmob=fotMobTransportStatus().lastError??'FOTMOB_DETAILS_UNAVAILABLE';
-      }else{
-       // FotMob's matchDetails event list reliably supplies goals/cards, but
-       // corner commentary is carried by its separate /api/data/ltc stream.
-       // Fetch LTC only for an actively opened fixture or a pending corner
-       // contract, never fan it out across every live match.
-       const needsFotMobCorners=detailTimelineRefresh||finalTimelineNeeds.includes('corner');
-       const liveticker=needsFotMobCorners
-        ?await fetchFotMobLiveticker(fm.match.id,details,{force:urgent.has(id)||detailTimelineRefresh})
-        :null;
-       const ltcTimelineAvailable=Array.isArray(liveticker?.events)&&liveticker?.hasUrl!==false;
-       const ltcCorners=fotMobLivetickerIncidents(liveticker,details);
-       const parsed=parseFotMobPayload(fm.match,details);
-       const cornerCounts=historicalTimedEventCounters({
-        providerHome:parsed.cornersHome,providerAway:parsed.cornersAway,
-        primaryHome:primaryArchive.corners.home,primaryAway:primaryArchive.corners.away
-       });
-       const cardCounts=historicalTimedEventCounters({
-        providerHome:parsed.cardsHome,providerAway:parsed.cardsAway,
-        primaryHome:primaryArchive.cards.home,primaryAway:primaryArchive.cards.away
-       });
-       const expectedFotMobCorners=cornerCounts?{home:cornerCounts.home,away:cornerCounts.away}:null;
-       const fotmobCornerEvents=mergeFotMobCornerTimelines(ltcCorners,parsed.cornerEvents,expectedFotMobCorners);
-       const fotmobCornerTimelineAvailable=ltcTimelineAvailable||parsed.cornerTimelineAvailable===true;
-       const fotmobThroughMinute=Math.max(Number(parsed.timelineThroughMinute)||91,
-        ...fotmobCornerEvents.map(event=>Number(event.minute)+Number(event.injury??event.addedMinute??0))
-         .filter(minute=>Number.isSafeInteger(minute)&&minute>=0&&minute<=130));
-       // FotMob may fill missing Zizobet corner or card chronology only when
-       // this exact fixture and its FT score match the archived primary result.
-       const rawTimeline=details?.content?.matchFacts?.events?.events;
-       if(final&&parsed.timelineFinished&&result&&Number(parsed.homeScore)===Number(result.home_score)&&
-          Number(parsed.awayScore)===Number(result.away_score)&&
-          (Array.isArray(rawTimeline)||ltcTimelineAvailable)){
-       for(const kind of finalTimelineNeeds.filter(kind=>kind==='corner'||kind==='card')){
-         const events=kind==='corner'?fotmobCornerEvents:parsed.cardEvents;
-         const timelineAvailable=kind==='corner'?fotmobCornerTimelineAvailable:parsed.cardTimelineAvailable;
-         // Never infer a provider's final total from the same event list we are
-         // trying to validate. FotMob must supply explicit FT team counters too.
-         const counters=kind==='corner'?cornerCounts:cardCounts;
-         if(!counters)continue;
-         await persistTimedKind('fotmob',kind,counters.home,counters.away,events,timelineAvailable,
-          parsed.homeScore,parsed.awayScore,kind==='corner'?fotmobThroughMinute:(parsed.timelineThroughMinute??91));
-        }
-       }
-       try{
-        const detailsIncidents=fotMobIncidents(details).filter(item=>
-         ['goal','card'].includes(item.kind));
-        const mergedCornerIncidents=fotmobCornerEvents.map(event=>({
-         ...event,kind:'corner',providerEventId:event.providerEventId??event.id,
-         addedMinute:Number(event.addedMinute??event.injury??0)
-        }));
-        const incidents=[...detailsIncidents,...mergedCornerIncidents]
-         .filter(item=>['goal','corner','card'].includes(item.kind));
-        const cardIncidents=incidents.filter(item=>item.kind==='card');
-        const eventList=details?.content?.matchFacts?.events?.events;
-        const shotList=details?.content?.shotmap?.shots;
-        const completeKinds=[];
-        const reconcileKind=(kind,home,away,hasTimeline)=>{
-         if(!hasTimeline||!validCount(home)||!validCount(away))return;
-         const rows=incidents.filter(item=>item.kind===kind&&item.team&&item.minute!=null);
-         if(rows.filter(item=>item.team==='home').length===Number(home)&&
-            rows.filter(item=>item.team==='away').length===Number(away))
-          completeKinds.push(kind);
-        };
-        // A kind is marked complete only when its timed events reconcile with
-        // independent team totals. This keeps corrections safe without erasing
-        // valid corners/cards merely because another category was returned.
-        const sameFinalScore=final&&parsed.finished&&result&&
-         Number(parsed.homeScore)===Number(result.home_score)&&
-         Number(parsed.awayScore)===Number(result.away_score);
-        if(sameFinalScore)reconcileKind('goal',parsed.homeScore,parsed.awayScore,Array.isArray(eventList));
-        reconcileKind('corner',cornerCounts?.home,cornerCounts?.away,fotmobCornerTimelineAvailable);
-        reconcileKind('card',cardCounts?.home,cardCounts?.away,parsed.cardTimelineAvailable);
-        reconcileKind('foul',parsed.statistics?.fouls?.home,parsed.statistics?.fouls?.away,Array.isArray(eventList));
-        reconcileKind('shot',parsed.statistics?.shots?.home,parsed.statistics?.shots?.away,Array.isArray(shotList));
-        await storeSupplementalIncidents(Number(id),'fotmob',fm.match.id,incidents,
-         {execute:runQuery,payload:{matchDetails:details,liveticker:liveticker??null},completeKinds});
-        entry.fotmobTimelineChecked=ltcTimelineAvailable;
-        // FotMob goal rows remain display-only. Timed corner/card facts enter
-        // the settlement ledger only after independent score and counter checks.
-        await enrichPrimaryActors(Number(id),'fotmob',primaryActors,cardIncidents,{execute:runQuery});
-        await refreshActors();
-        await enrichDashboardActors(Number(id),'fotmob',dashboardActors,cardIncidents,{execute:runQuery});
-        await refreshDashboardActors();
-       }catch(error){
-        console.warn('[supplemental incident archive]',String(error?.message??error));
-       }
-              const fmValues={
-        possession:parsed.statistics.possession,
-        shots:parsed.statistics.shots,
-        shotsOnTarget:parsed.statistics.shotsOnTarget,
-        fouls:parsed.statistics.fouls,
-        goalKicks:parsed.statistics.goalKicks,
-        corners:(parsed.cornersHome!=null&&parsed.cornersAway!=null)
-         ?{home:parsed.cornersHome,away:parsed.cornersAway}:null,
-        cards:(parsed.cardsHome!=null&&parsed.cardsAway!=null)
-         ?{home:parsed.cardsHome,away:parsed.cardsAway}:null,
-        yellow:parsed.yellowCards,
-        red:parsed.redCards
-       };
-       if(!final||parsed.finished){
-        for(const field of supplementalStats){
-         const pair=fmValues[field];
-         if(!pair||pair.home==null||pair.away==null)continue;
-         const current=entry.values[field]??{};
-         if(current.home==null)current.home=pair.home;
-         if(current.away==null)current.away=pair.away;
-         entry.values[field]=current;
-         if(!entry.sources[field])entry.sources[field]='fotmob';
-        }
-        if(final&&parsed.finished){
-         observations.push({
-          provider:'fotmob',final:true,values:supplementalSnapshot(fmValues),
-          fixtureId:fm.match.id,observedAt:new Date(now()).toISOString()
-         });
-        }
-       }else if(fotmobReviewNeeded){
-        unavailable.fotmob='STATS_NOT_FINAL';
-       }
-      }
-     }
-    }catch(error){
-     if(fotmobReviewNeeded)unavailable.fotmob='FOTMOB_ENRICHMENT_ERROR';
-     health.providers.fotmob={...health.providers.fotmob,lastError:'FOTMOB_ENRICHMENT_ERROR'};
-     console.warn('[fotmob] verified fixture enrichment failed:',String(error?.message??error));
-    }
-   }
+    // Timeline gaps are recovered from configured alternative providers only.
+
    // If FotMob did not provide a complete reconciled timeline, try the
    // configured historical event providers. Each source remains separate;
    // persistHistoricalTimedEvents rejects partial lists and any conflict with
@@ -1260,7 +1111,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    }
   }catch{health.lastError='STATS_UNAVAILABLE';}finally{busy=false;}
  }
- return {warm,warmFinalPending,observeMatch,observeDashboardIncident,warmStatistics,displayStatistics,displayGoalIntervalStats,displayScorers,recoverHistoricalMatch,update,tick,enabled,health:()=>({...health,providers:{...health.providers,fotmob:{...health.providers.fotmob,transport:fotMobTransportStatus()}},enabled:enabled(),observedMatches:observed.size,urgentMatches:urgent.size,cachedMatches:offers.size,cachedStatistics:displayCache.size,refreshIntervalMs:realtime()?Number(env.STATS_LIVE_REFRESH_MS)||30000:refreshMs}),allows(id,market){
+ return {warm,warmFinalPending,observeMatch,observeDashboardIncident,warmStatistics,displayStatistics,displayGoalIntervalStats,displayScorers,recoverHistoricalMatch,update,tick,enabled,health:()=>({...health,enabled:enabled(),observedMatches:observed.size,urgentMatches:urgent.size,cachedMatches:offers.size,cachedStatistics:displayCache.size,refreshIntervalMs:realtime()?Number(env.STATS_LIVE_REFRESH_MS)||30000:refreshMs}),allows(id,market){
   if(!enabled())return false;const s=offers.get(String(id));if(!s?.offer||s.expires<=now())return false;
   const name=String(market.market_name??market.name??'');
   if(!supportedContract(market)||!eventSelectionSupported(market))return false;
