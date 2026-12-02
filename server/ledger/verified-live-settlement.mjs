@@ -45,9 +45,10 @@ export function primaryLiveDecision(contract,frame){
  if(!contract||!frame)return null;
  const dashboard=frame.source==='zizobet-dashboard'&&frame.dashboardObservation===true;
  if(frame.source!=='zizobet'&&!dashboard)return null;
- // Dashboard counters have no chronological incidents. They can settle only
- // count-based totals/comparisons; sequence, race and minute markets need events.
- if(dashboard&&!['half-total','period-goal-total','over','under','exact','range','atLeast','team-total-goals'].includes(contract.kind))return null;
+ // Two independent Dashboard snapshots may prove a unique sequence/race
+ // threshold from frozen purchase counters. Ambiguous multiple-event outcomes
+ // and minute-window markets still require a reconciled chronology.
+ if(dashboard&&!['sequence','race','half-race','half-next-event','half-total','period-goal-total','over','under','exact','range','atLeast','team-total-goals'].includes(contract.kind))return null;
  const timed=['window','window-total','nth-time'].includes(contract.kind)&&contract.entryBaseline!=null;
  const timeline=timed||dashboard?null:gradeLiveContract(contract,frame,{ended:frame.ended===true});
  const delta=gradeFromAcceptedCounters(contract,frame);
