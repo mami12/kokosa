@@ -15,7 +15,6 @@ const normalizePeriod=value=>{
  if(['ft','full','fulltime','90','regular','regulartime','normaltime'].includes(token))return 'full_time';
  return null;
 };
-const whole=value=>Number.isSafeInteger(Number(value))?Number(value):null;
 const parseContract=line=>{
  let contract=line?.live_contract??line?.accepted_contract??null;
  if(typeof contract==='string'){try{contract=JSON.parse(contract);}catch{return null;}}
@@ -65,6 +64,10 @@ export function marketEvidenceRequirement(line={}) {
    cardColor:contract?.cardColor??null,
    acceptedSources:['ZIZOBET_FINAL_STATISTICS','ZIZOBET_DASHBOARD_FINAL_COUNTERS','ZIZOBET_COMPLETE_TIMELINE']};
  }
+ if(contract?.kind==='half-first-event'){
+  return {type:'event-sequence',scope:'first_half',event,
+   acceptedSources:['ZIZOBET_TIMELINE','ZIZOBET_STABLE_DASHBOARD_DELTAS']};
+ }
  if(EVENT_SEQUENCE_KINDS.has(contract?.kind)){
   return {type:'event-sequence',scope:period??'full_time',event,
    acceptedSources:['ZIZOBET_TIMELINE','ZIZOBET_STABLE_DASHBOARD_DELTAS','VERIFIED_SECONDARY_CHRONOLOGY']};
@@ -73,10 +76,6 @@ export function marketEvidenceRequirement(line={}) {
     contract?.fromMinute!=null||contract?.toMinute!=null){
   return {type:'event-window',scope:period??'match_window',event,
    acceptedSources:['ZIZOBET_TIMELINE','ZIZOBET_DASHBOARD_CLOCKED_DELTAS','VERIFIED_SECONDARY_CHRONOLOGY']};
- }
- if(contract?.kind==='half-first-event'){
-  return {type:'event-sequence',scope:'first_half',event,
-   acceptedSources:['ZIZOBET_TIMELINE','ZIZOBET_STABLE_DASHBOARD_DELTAS']};
  }
  return {type:'final-score',scope:period??'full_time',event:'score',
   acceptedSources:['ZIZOBET_RESULT_FT','ZIZOBET_RESULT_HT']};
