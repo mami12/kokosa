@@ -150,6 +150,35 @@ function canonicalEvent(row) {
  };
 }
 
+
+function canonicalSupplementalStatistics(rows=[]) {
+ return (Array.isArray(rows)?rows:[]).flatMap(row=>{
+  const source=String(row?.provider??'').trim().toLowerCase();
+  if(!source)return [];
+  const raw=safeObject(row.statistics??row.values);
+  const statistics={};
+  for(const [kind,value] of Object.entries(raw)){
+   if(!value||typeof value!=='object')continue;
+   const home=value.home,away=value.away;
+   const valid=v=>v!=null&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
+   if(valid(home)&&valid(away))statistics[kind]={home:Number(home),away:Number(away)};
+  }
+  const rawScore=safeObject(row.score);
+  const score=rawScore.home!=null&&rawScore.away!=null&&
+   count(rawScore.home)!=null&&count(rawScore.away)!=null
+    ?{home:count(rawScore.home),away:count(rawScore.away)}:null;
+  return [{
+   provider:source,fixtureId:row.fixtureId==null?null:String(row.fixtureId),
+   observedAt:row.observedAt??null,scope:'provider_reported_match_total',
+   statistics,score,phase:row.phase??null,
+   eventCount:count(row.eventCount)??0,
+   // This is an informational snapshot, never merged into primary counters
+   // or per-market settlement readiness.
+   settlementAuthority:false
+  }];
+ });
+}
+
 /**
  * The only canonical shape used by the settlement engine and the admin
  * evidence surfaces. Inputs may be preloaded by a batch endpoint to avoid
@@ -206,6 +235,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
  const observations=(data.dashboardObservations??data.observations??[]).map(canonicalObservation);
  const snapshots=(data.dashboardSnapshots??data.snapshots??[]).map(canonicalSnapshot);
  const coverage=canonicalCoverage(data.eventCoverage??data.coverage??[]);
+ const supplementalStatistics=canonicalSupplementalStatistics(data.supplementalStatistics??[]);
  const eventFacts=(data.eventFacts??data.events??[]).map(canonicalEvent).filter(event=>event.id&&event.kind);
  const timeline=sortEvents(data.eventTimeline??result?.event_evidence?.events??[]);
  const timelineEvents=timeline.map(event=>canonicalEvent({
@@ -346,7 +376,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
    source:source||null,eventCoverage:coverage,eventFacts,timeline,
    dashboardObservations:observations,dashboardSnapshots:snapshots,
    halfTime:storedHalf?{...storedHalf,evidence:storedHalfProof}:null,
-   statistics:stats
+   statistics:stats,supplementalStatistics
   },
   per_market_readiness:perMarketReadiness,
   periodScopes,
