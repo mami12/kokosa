@@ -120,28 +120,14 @@ export function buildMatchPeriodScopes({ snapshots = [], events = [], observatio
     return new Date(row.observedAt).getTime() <= firstExtraTimeObservedAt;
   }) ?? null;
 
-  const penaltyMarkers = [
-    ...orderedSnapshots.filter(row => isPenaltyPhase(row.phase)),
-    ...(events ?? []).filter(row => isPenaltyPhase(row.phase)),
-    ...(observations ?? []).filter(row => isPenaltyPhase(row.phase))
-  ];
-  const penaltyTimes = penaltyMarkers.map(row => new Date(row.observedAt ?? 0).getTime())
-    .filter(value => Number.isFinite(value) && value > 0);
-  const terminalPenaltyTime = penaltyTimes.length ? Math.min(...penaltyTimes) : null;
-
-  const extraTimeSnapshot = [...orderedSnapshots].reverse().find(row => {
-    if (!isExtraTimePhase(row.phase)) return false;
-    if (row.finished === true || row.observedClockMinute != null &&
-        Number(row.observedClockMinute) >= 120) return true;
-    const phase = phaseOf(row.phase);
-    const isFinalExtraPeriod = ['extratime', 'aet', 'overtime',
-      'extratime2', 'et2', 'secondhalfofextratime'].includes(phase);
-    const observedAt = row.observedAt == null ? NaN : new Date(row.observedAt).getTime();
-    // A transition to the penalty phase closes ET, but only an explicit
-    // generic-ET or second-ET snapshot can serve as the pre-shootout boundary.
-    return isFinalExtraPeriod && terminalPenaltyTime != null &&
-      Number.isFinite(observedAt) && observedAt < terminalPenaltyTime;
-  }) ?? null;
+  // A status transition into penalties is NOT proof that the last ET
+  // Dashboard counters were captured at the final whistle. Use only an
+  // explicitly finished ET snapshot or a provider clock at 120 minutes.
+  const extraTimeSnapshot = [...orderedSnapshots].reverse().find(row =>
+    isExtraTimePhase(row.phase) &&
+    (row.finished === true || row.observedClockMinute != null &&
+      Number(row.observedClockMinute) >= 120)
+  ) ?? null;
 
   const regulation = snapshotScope(regulationSnapshot);
   const extraTime = subtractScope(extraTimeSnapshot, regulationSnapshot);

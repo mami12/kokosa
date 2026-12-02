@@ -3,6 +3,7 @@ import {
  isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin,
  isPenaltyShootoutTotalGoalsMarket,gradePenaltyShootoutTotalGoals
 } from '../server/ledger/penalty-shootout.mjs';
+import {gradeQualification,qualificationResultWithShootoutWinner} from '../server/ledger/qualification.mjs';
 
 const fixture={home_team:'CE Europa',away_team:'Rayo Vallecano',home_score:4,away_score:3};
 const market='Soccer Penalty shootout - Winning Margin';
@@ -44,3 +45,24 @@ assert.equal(gradePenaltyShootoutTotalGoals({
  market_name:'Total Goals',line:'4.5',outcome_name:'Over 4.5'
 },fixture),null,'ordinary totals cannot consume a shootout score');
 console.log('PASS shootout totals use only the separate penalty score');
+
+
+const regularNinety={home_team:'Home',away_team:'Away',home_score:1,away_score:0};
+const afterExtraTime={...regularNinety,home_score:1,away_score:1};
+const verifiedShootout={source:'ZIZOBET',home_score:3,away_score:4,
+ base_home_score:1,base_away_score:1};
+const qualification=qualificationResultWithShootoutWinner(afterExtraTime,verifiedShootout);
+assert.deepEqual([qualification.home_score,qualification.away_score,
+ qualification.penalty_winner],[1,1,'away']);
+assert.deepEqual([qualification.penaltyShootout.homeScore,
+ qualification.penaltyShootout.awayScore,qualification.penaltyShootout.source],
+ [3,4,'ZIZOBET'],'qualification audit retains the separate confirmed shootout score');
+assert.equal(gradeQualification({market_name:'To Qualify',outcome_name:'Away'},qualification),'WON',
+ 'qualification uses the post-extra-time draw and the verified penalty winner');
+assert.equal(gradeQualification({market_name:'To Qualify',outcome_name:'Home'},qualification),'LOST');
+assert.equal(gradeQualification({market_name:'To Qualify',outcome_name:'Home'},regularNinety),'WON',
+ 'ordinary score markets stay on the regular-time result view');
+assert.equal(qualificationResultWithShootoutWinner(afterExtraTime,{
+ ...verifiedShootout,base_home_score:0,base_away_score:0
+}).penalty_winner,undefined,'a shootout score with the wrong 120-minute baseline cannot decide qualification');
+console.log('PASS qualification uses post-extra-time result and verified shootout winner without changing ordinary result');

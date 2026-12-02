@@ -29,7 +29,9 @@ import {isWinningMarginMarket,gradeWinningMargin} from './winning-margin.mjs';
 import {isDcHalfBttsMarket,gradeDcHalfBtts} from './dc-half-btts.mjs';
 import {isHtFtComboMarket,isCornersHtFtMarket,gradeHtFtCombo} from './htft-combo.mjs';
 import {isMultiscoresMarket,gradeMultiscores,isMatchbetFirstGoalMarket,gradeMatchbetFirstGoal} from './multiscores.mjs';
-import {isQualificationMarket,gradeQualification} from './qualification.mjs';
+import {
+ isQualificationMarket,gradeQualification,qualificationResultWithShootoutWinner
+} from './qualification.mjs';
 import { systemColumnPayout } from './system-columns.mjs';
 import { eventMarketRequirement } from './event-market-policy.mjs';
 import { isStatisticMarket, statisticMarketContract, hasStatisticEvidence, gradeStatisticLine } from './statistic-markets.mjs';
@@ -2110,7 +2112,8 @@ export async function settleMatch(matchId) {
     [Number(matchId)])).rows;
   if(!lines.length)return {matchId:String(matchId),settled:0};
   const needsPenaltyResult=lines.some(line=>
-    isPenaltyShootoutWinningMarginMarket(line)||isPenaltyShootoutTotalGoalsMarket(line));
+    isPenaltyShootoutWinningMarginMarket(line)||isPenaltyShootoutTotalGoalsMarket(line)||
+    isQualificationMarket(line.market_name));
   const canonicalState=await getCanonicalMatchState(matchId,{
     includeEvidence:true,includePenalty:needsPenaltyResult
   });
@@ -2154,6 +2157,7 @@ export async function settleMatch(matchId) {
   }
 
   const penaltyShootout=needsPenaltyResult?canonicalState?.penaltyResult??null:null;
+  const qualificationResult=qualificationResultWithShootoutWinner(originalResult,penaltyShootout);
   await hydrateHeldZizobetScoreGrid(lines);
   if((result.half_home_score==null||result.half_away_score==null)&&
      lines.some(line=>{
@@ -2209,6 +2213,20 @@ export async function settleMatch(matchId) {
       proposals.push({lineId:line.id,ticketId:line.ticket_id,status,
         settledOdds:null,line,result:auditResult,
         audit:settlementAuditForLine(line,auditResult,status)});
+      continue;
+    }
+    // Knockout qualification is explicitly decided after extra time and,
+    // when required, by the independently verified shootout winner. It uses
+    // the original post-extra-time result, never the projected 90-minute view.
+    if(isQualificationMarket(line.market_name)){
+      const status=gradeQualification(line,qualificationResult);
+      if(!['WON','LOST'].includes(status)){
+        unresolved.push({line,result:qualificationResult});
+        continue;
+      }
+      proposals.push({lineId:line.id,ticketId:line.ticket_id,status,
+        settledOdds:null,line,result:qualificationResult,
+        audit:settlementAuditForLine(line,qualificationResult,status)});
       continue;
     }
     // Player propositions are not part of this sportsbook. Never auto-grade
