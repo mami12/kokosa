@@ -18,9 +18,15 @@ const normalizePhase=value=>{
  if(['1','1h','h1','first','firsthalf','1sthalf','half1','period1','ht'].includes(token))return 'first_half';
  if(['2','2h','h2','second','secondhalf','2ndhalf','half2','period2'].includes(token))return 'second_half';
  if(['et','extratime','aet','overtime'].includes(token))return 'extra_time';
- if(['et1','extra1','extratime1','firstextratime','extra1sthalf'].includes(token))return 'extra_time_1';
- if(['et2','extra2','extratime2','secondextratime','extra2ndhalf'].includes(token))return 'extra_time_2';
- if(['penalties','penalty','shootout','penaltyshootout','penaltyshootoutphase'].includes(token))return 'penalties';
+ if(['et1','extra1','extratime1','firstextratime','extra1sthalf','et1sthalf',
+  '1sthalfofextratime','firsthalfofextratime','firsthalfextratime','extratimefirsthalf',
+  'extratime1sthalf'].includes(token))return 'extra_time_1';
+ if(['et2','extra2','extratime2','secondextratime','extra2ndhalf','et2ndhalf',
+  '2ndhalfofextratime','secondhalfofextratime','secondhalfextratime','extratimesecondhalf',
+  'extratime2ndhalf'].includes(token))return 'extra_time_2';
+ if(['penalties','penalty','shootout','penaltyshootout','penaltyshootoutphase',
+  'awaitingpenalty','awaitingpenalties','afterpenalty','afterpenalties',
+  'penaltybreak','penaltiesbreak'].includes(token))return 'penalties';
  return null;
 };
 const phaseOrder=value=>({
