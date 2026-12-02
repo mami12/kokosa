@@ -4,7 +4,7 @@
  */
 const norm=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/^\s*\*+\s*/,'').replace(/\s+/g,' ').trim();
 export function cornerTotalContract(line={},teams={}){
- let name=norm(line.market_name??line.marketName??line.name);
+ let name=norm(line.market_name??line.marketName??line.name).replace(/\s+(?:aggregated|aggregate)$/,'').trim();
  if(!/\bcorners?\b/.test(name)||
     /\b(?:race|next|first|last|which|who|most|winner|result|1x2|chance|handicap|asian|odd|even|exact|range|between|minute|minutes|interval|period|half|card|booking|player|extra|time)\b|[&+]/.test(name))return null;
  // Preserve a threshold embedded in the provider market title before stripping it.
