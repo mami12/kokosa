@@ -2157,8 +2157,8 @@ export async function settleMatch(matchId) {
     const completeGoalProviders=Object.values(coverage)
       .filter(row=>row.kind==='goal'&&row.complete===true&&row.confirmed===true)
       .map(row=>String(row.provider??'').toLowerCase())
-      .sort((a,b)=>(['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(a)<0?99:['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(a))-
-        (['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(b)<0?99:['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(b)));
+      .sort((a,b)=>(['zizobet','zizobet-dashboard','bsd'].indexOf(a)<0?99:['zizobet','zizobet-dashboard','bsd'].indexOf(a))-
+        (['zizobet','zizobet-dashboard','bsd'].indexOf(b)<0?99:['zizobet','zizobet-dashboard','bsd'].indexOf(b)));
     for(const provider of completeGoalProviders){
       const goals=(canonicalState?.events??[]).filter(event=>{
         const phase=String(event.phase??'').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -2413,9 +2413,8 @@ export async function settleVerifiedEventFacts({
                 or (e.dashboard_count_complete=true and e.dashboard_count_confirmed_at is not null
                  and l.live_contract->>'kind' in ('over','under','exact','atLeast','range','team-total-goals'))
               ))
-           or (e.provider in ('fotmob','apifootball','sportapi','goalapi','bsd','worldcup26')
-             and (l.live_contract->>'event'<>'goal' or e.provider<>'fotmob')
-             and e.complete=true and e.confirmed_at is not null
+           or (e.provider in ('apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet')
+                          and e.complete=true and e.confirmed_at is not null
              and exists(select 1 from app_match_result mr where mr.match_id=l.match_id
                and mr.source in ('ZIZOBET','ADMIN','RECOVERY')
                and mr.home_score is not null and mr.away_score is not null))
