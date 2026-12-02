@@ -77,6 +77,35 @@ check(pick('1st half - Total Offsides','Over',{line:'2.5'}),'WON');
 check(pick('1st half - Total Corners','Over',{line:'9.5'}),'WON');
 check(pick('1st half - Total Cards','Over',{line:'2.5'}),'WON');
 check(pick('1st half - Total Goals','Under',{line:'2.5'}),'LOST');
+const halfScoreOneZero={...half,half_home_score:1,half_away_score:0};
+const underHalfGoal={version:1,kind:'half-total',event:'goal',half:1,choice:'under',threshold:0.5};
+const overHalfGoal={...underHalfGoal,choice:'over'};
+const underHalfLine=pick('1st half - Total Goals','Under',{line:'0.5',live_contract:underHalfGoal});
+const overHalfLine=pick('1st half - Total Goals','Over',{line:'0.5',live_contract:overHalfGoal});
+assert.equal(firstHalfScoreOnly(underHalfLine),true,
+ 'A frozen first-half total counter contract is eligible for HT settlement');
+assert.equal(gradeAtVerifiedHalfTime(underHalfLine,halfScoreOneZero),'LOST',
+ 'Under 0.5 first-half goals loses at confirmed HT when the score is 1-0');
+assert.equal(gradeAtVerifiedHalfTime(overHalfLine,halfScoreOneZero),'WON',
+ 'Over 0.5 first-half goals wins at confirmed HT when the score is 1-0');
+const underNoGoal={...underHalfLine,market_name:'1st half - Total Goals'};
+assert.equal(gradeAtVerifiedHalfTime(underNoGoal,{...half,half_home_score:0,half_away_score:0}),'WON',
+ 'Under 0.5 first-half goals wins at confirmed HT when the score is 0-0');
+const firstHalfCornerUnder=pick('1st half - Total Corners','Under',{
+ line:'10.5',live_contract:{version:1,kind:'half-total',event:'corner',half:1,choice:'under',threshold:10.5}
+});
+assert.equal(gradeAtVerifiedHalfTime(firstHalfCornerUnder,half),'WON',
+ 'First-half corner total contracts use only the confirmed HT corner counters');
+const firstHalfCardOver=pick('1st half - Total Cards','Over',{
+ line:'2.5',live_contract:{version:1,kind:'half-total',event:'card',half:1,choice:'over',threshold:2.5}
+});
+assert.equal(gradeAtVerifiedHalfTime(firstHalfCardOver,half),'LOST',
+ 'First-half card totals settle from the confirmed yellow-plus-red HT counters');
+const firstHalfExactPush=pick('1st half - Total Goals','Over',{
+ line:'3',live_contract:{version:1,kind:'half-total',event:'goal',half:1,choice:'over',threshold:3}
+});
+assert.equal(gradeAtVerifiedHalfTime(firstHalfExactPush,half),'VOID',
+ 'A confirmed integer first-half total push can be voided without waiting for FT');
 check(pick('1st half - Result','1'),'WON');
 check(pick('1st half - Result','2'),'LOST');
 check(pick('Halftime - 3way','1'),'WON');
