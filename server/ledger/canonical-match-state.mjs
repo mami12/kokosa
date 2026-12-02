@@ -1,4 +1,3 @@
-import {getResult,getPenaltyShootoutResult} from './results.mjs';
 import {marketEvidenceRequirement} from './market-evidence-requirements.mjs';
 
 const safeObject=value=>{
@@ -296,11 +295,12 @@ export async function getCanonicalMatchState(matchId,{
  const id=Number(matchId);
  if(!Number.isSafeInteger(id)||id<=0)return null;
  if(preloaded)return buildCanonicalMatchState(id,preloaded);
+ const results=await import('./results.mjs');
  const runQuery=execute??(await import('../db.mjs')).query;
- const result=await getResult(id,{execute:runQuery});
+ const result=await results.getResult(id,{execute:runQuery});
  if(!result)return null;
  const penaltyPromise=includePenalty
-  ?getPenaltyShootoutResult(id,{execute:runQuery}).catch(()=>null):Promise.resolve(null);
+  ?results.getPenaltyShootoutResult(id,{execute:runQuery}).catch(()=>null):Promise.resolve(null);
  const evidencePromise=includeEvidence?Promise.all([
   runQuery("select match_id,home_team,away_team,half_home_score,half_away_score,source,first_seen_at,confirmed_at,statistics,evidence from app_match_half_result where match_id=$1 and confirmed_at is not null",[id]).then(r=>r.rows[0]??null).catch(()=>null),
   runQuery("select provider,kind,through_minute,complete,confirmed_at,count_home,count_away,card_colors_verified,dashboard_count_home,dashboard_count_away,dashboard_yellow_home,dashboard_yellow_away,dashboard_red_home,dashboard_red_away,dashboard_count_complete,dashboard_count_confirmed_at from app_match_event_coverage where match_id=$1",[id]).then(r=>r.rows).catch(()=>[]),
