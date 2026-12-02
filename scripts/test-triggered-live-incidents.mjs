@@ -4,6 +4,24 @@ import {
  normalizeTriggeredIncidentPayload,incidentFixtureMatches
 } from '../server/stats-providers/triggered-live-incidents.mjs';
 import {teamsMatch} from '../server/stats-providers/adapters.mjs';
+import {providerUrls,ticketIncidentEndpoints} from '../server/stats-providers/service.mjs';
+
+assert.equal(providerUrls.livescore,'https://prod-cdn-public-api.lsmedia1.com');
+assert.equal(ticketIncidentEndpoints.livescore.live,
+ 'https://prod-cdn-mev-api.lsmedia1.com/api/v2/live/soccer/1?direction=down&locale=en');
+assert.equal(ticketIncidentEndpoints.livescore.statistics,
+ '/v1/api/app/statistics/soccer/{eventId}');
+assert.equal(providerUrls.cloudbet,'https://www.cloudbet.com/sports-api/c/v6/sports');
+assert.equal(ticketIncidentEndpoints.cloudbet.live,'/events?live=true&locale=en&sports=soccer');
+assert.equal(ticketIncidentEndpoints.cloudbet.details,'/events/{eventId}?entities=all&locale=en');
+assert.equal(providerUrls.worldcup26,'https://worldcup26.ir');
+assert.equal(ticketIncidentEndpoints.worldcup26.meta,'/get/soccer/meta');
+assert.equal(ticketIncidentEndpoints.worldcup26.scoreboard,
+ '/get/soccer/{league}/scoreboard?dates={yyyymmdd}');
+assert.equal(ticketIncidentEndpoints.worldcup26.plays,
+ '/get/soccer/{league}/events/{eventId}/plays?pageIndex={page}&pageSize=100');
+assert.equal(Object.hasOwn(providerUrls,'fotmob'),false,'retired FotMob provider is absent');
+assert.equal(Object.hasOwn(ticketIncidentEndpoints,'fotmob'),false,'no FotMob endpoints remain');
 
 const kickoff='2026-12-02T18:00:00.000Z';
 const liveScore=liveScoreFixtures({Stages:[{
