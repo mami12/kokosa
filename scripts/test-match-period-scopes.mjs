@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {buildMatchPeriodScopes,projectRegularTimeResult} from '../server/ledger/match-period-scopes.mjs';
 import {parsePeriodGoalTotal,gradePeriodGoalTotal} from '../server/ledger/period-goal-totals.mjs';
 import {statisticMarketContract,hasStatisticEvidence,gradeStatisticLine} from '../server/ledger/statistic-markets.mjs';
+import {gradeLine,hasRequiredSettlementEvidence} from '../server/ledger/settler.mjs';
 
 const snapshots=[
  {id:1,phase:'second_half',observedClockMinute:90,observedClockSecond:0,
@@ -25,6 +26,13 @@ const snapshots=[
 ];
 const scopes=buildMatchPeriodScopes({snapshots,events:[],observations:[]});
 assert.equal(scopes.extraTimeDetected,true);
+assert.equal(scopes.penaltiesDetected,true);
+assert.equal(scopes.penaltySnapshot,4);
+assert.equal(scopes.penaltyBoundaryVerified,true);
+assert.deepEqual(scopes.penalties.cards,{home:0,away:0});
+assert.deepEqual(scopes.penalties.corners,{home:0,away:0});
+assert.deepEqual(scopes.afterExtraTime.score,{home:3,away:2});
+assert.deepEqual(scopes.afterExtraTime.corners,{home:7,away:6});
 assert.equal(scopes.regulationSnapshot,1);
 assert.equal(scopes.extraTimeSnapshot,3);
 assert.equal(scopes.boundariesVerified,true);
@@ -51,6 +59,9 @@ assert.deepEqual([regular.cards_home,regular.cards_away],[1,1],
 assert.deepEqual(regular.statistics.periods.extraTime.score,{home:1,away:1});
 assert.deepEqual(regular.statistics.periods.extraTime.corners,{home:2,away:2});
 assert.deepEqual(regular.statistics.periods.extraTime.cards,{home:1,away:1});
+assert.deepEqual(regular.statistics.periods.afterExtraTime.score,{home:3,away:2});
+assert.deepEqual(regular.statistics.periods.afterExtraTime.corners,{home:7,away:6});
+assert.deepEqual(regular.statistics.periods.penalties.cards,{home:0,away:0});
 
 const regularGoals={market_name:'Total Goals',outcome_name:'Under 3.5',line:'3.5'};
 const regularGoalContract=parsePeriodGoalTotal(regularGoals,regular);
@@ -62,6 +73,14 @@ const extraGoalContract=parsePeriodGoalTotal(extraGoals,regular);
 assert.equal(extraGoalContract.half,3);
 assert.equal(gradePeriodGoalTotal(extraGoalContract,regular),'WON',
  'explicit extra-time goal totals use only the ET delta');
+const afterExtraGoals={market_name:'After Extra Time Total Goals',outcome_name:'Over 4.5',line:'4.5'};
+const afterExtraGoalContract=parsePeriodGoalTotal(afterExtraGoals,regular);
+assert.equal(afterExtraGoalContract.half,5,
+ 'After Extra Time is cumulative through 120 minutes, not the ET-only delta');
+assert.equal(gradePeriodGoalTotal(afterExtraGoalContract,regular),'WON');
+assert.equal(hasRequiredSettlementEvidence(afterExtraGoals,regular),true);
+assert.equal(gradeLine(afterExtraGoals,regular),'WON',
+ 'the settlement engine uses the cumulative post-ET score for After Extra Time');
 
 const normalCards={market_name:'Total Cards',outcome_name:'Under 2.5',line:'2.5'};
 assert.equal(statisticMarketContract(normalCards).period,0);
@@ -79,6 +98,25 @@ assert.equal(statisticMarketContract(extraCorners).period,3);
 assert.equal(hasStatisticEvidence(extraCorners,regular),true);
 assert.equal(gradeStatisticLine(extraCorners,regular),'WON',
  'extra-time corners use the extra-time delta only');
+const afterCards={market_name:'After Extra Time Total Cards',outcome_name:'Over 3.5',line:'3.5'};
+assert.equal(statisticMarketContract(afterCards).period,5);
+assert.equal(hasStatisticEvidence(afterCards,regular),true);
+assert.equal(gradeStatisticLine(afterCards,regular),'WON');
+assert.equal(hasRequiredSettlementEvidence(afterCards,regular),true);
+assert.equal(gradeLine(afterCards,regular),'WON');
+const penaltyCards={market_name:'Penalty Shootout Total Cards',outcome_name:'Under 0.5',line:'0.5'};
+assert.equal(statisticMarketContract(penaltyCards).period,4);
+assert.equal(hasStatisticEvidence(penaltyCards,regular),true);
+assert.equal(gradeStatisticLine(penaltyCards,regular),'WON',
+ 'shootout cards use only the confirmed post-ET counter delta');
+assert.equal(gradeLine(penaltyCards,regular),'WON');
+const afterCorners={market_name:'After Extra Time Total Corners',outcome_name:'Over 12.5',line:'12.5'};
+assert.equal(hasRequiredSettlementEvidence(afterCorners,regular),true);
+assert.equal(gradeLine(afterCorners,regular),'WON',
+ 'cumulative after-ET corners use the final 120-minute Dashboard snapshot');
+const penaltyCorners={market_name:'Penalty Shootout Total Corners',outcome_name:'Under 0.5',line:'0.5'};
+assert.equal(statisticMarketContract(penaltyCorners).period,4);
+assert.equal(gradeStatisticLine(penaltyCorners,regular),'WON');
 
 
 const stoppedAfterSecondExtraHalf=buildMatchPeriodScopes({
@@ -148,3 +186,31 @@ assert.equal(unsafe.corners_home,null,
  'without a verified 90-minute boundary ordinary corners must remain pending');
 
 console.log('PASS regulation, extra-time and missing-boundary statistic isolation');
+
+const makeDashboardCornerEvents=(regHome,regAway,etHome,etAway)=>[
+ ...Array.from({length:regHome},()=>({provider:'zizobet-dashboard',kind:'corner',team:'home',phase:'second_half',confirmed:true})),
+ ...Array.from({length:regAway},()=>({provider:'zizobet-dashboard',kind:'corner',team:'away',phase:'second_half',confirmed:true})),
+ ...Array.from({length:etHome},()=>({provider:'zizobet-dashboard',kind:'corner',team:'home',phase:'extra_time_1',confirmed:true})),
+ ...Array.from({length:etAway},()=>({provider:'zizobet-dashboard',kind:'corner',team:'away',phase:'extra_time_2',confirmed:true}))
+];
+const dashboardCornerCoverage={'zizobet-dashboard:corner':{
+ complete:true,confirmed:true,countHome:7,countAway:6
+}};
+const reconciledChronology=buildMatchPeriodScopes({
+ snapshots,events:makeDashboardCornerEvents(5,4,2,2),observations:[],
+ coverage:dashboardCornerCoverage
+});
+assert.equal(reconciledChronology.phaseChronology.corner.verified,true,
+ 'complete Dashboard chronology must reconcile to both overall and phase-specific counters');
+const conflictingChronology=buildMatchPeriodScopes({
+ snapshots,events:makeDashboardCornerEvents(6,5,1,1),observations:[],
+ coverage:dashboardCornerCoverage
+});
+assert.equal(conflictingChronology.phaseChronology.corner.verified,false);
+assert.deepEqual(conflictingChronology.regulation.corners,{home:null,away:null},
+ 'a complete but contradictory event chronology blocks unsafe 90-minute corner grading');
+assert.deepEqual(conflictingChronology.extraTime.corners,{home:null,away:null},
+ 'a complete but contradictory event chronology blocks unsafe ET corner grading');
+assert.deepEqual(conflictingChronology.afterExtraTime.corners,{home:7,away:6},
+ 'cumulative post-ET corners remain provable from the final 120-minute snapshot');
+
