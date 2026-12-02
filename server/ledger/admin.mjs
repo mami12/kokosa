@@ -586,7 +586,7 @@ const listTickets = (scoped) =>
             case when f.supplemental_verified then f.supplemental_player_name
               when f.aiscore_verified then f.aiscore_player_name
               when f.fotmob_verified then f.fotmob_player_name else f.player_name end as player_name,
-            f.card_color,f.own_goal,f.phase,c.confirmed_at
+            f.card_color,f.own_goal,f.phase,f.canonical_event_id,c.confirmed_at
           from app_match_event_fact f
           left join app_match_event_coverage c
             on c.match_id=f.match_id and c.provider=f.provider and c.kind=f.kind
@@ -602,7 +602,8 @@ const listTickets = (scoped) =>
             team:String(row.team),minute:Number(row.minute),
             seconds:row.seconds==null?null:Number(row.seconds),
             playerName:row.player_name??null,cardColor:row.card_color??null,
-            ownGoal:row.own_goal??null,phase:row.phase??null,verified:row.confirmed_at!=null
+            ownGoal:row.own_goal??null,phase:row.phase??null,
+            canonicalEventId:row.canonical_event_id??null,verified:row.confirmed_at!=null
           });
         }
         const archived=(await query(`select z.match_id,z.provider_event_id,z.kind,z.team,z.minute,z.detail
@@ -621,7 +622,7 @@ const listTickets = (scoped) =>
             minute:Number(row.minute),seconds:detail.seconds==null?null:Number(detail.seconds),
             minuteLabel:detail.minuteLabel??null,playerName:detail.playerName??detail.player??null,
             cardColor:detail.cardColor??null,ownGoal:detail.ownGoal??null,phase:detail.phase??null,
-            verified:false
+            canonicalEventId:detail.canonicalEventId??detail.canonical_event_id??null,verified:false
           });
         }
         const supplemental=(await query(`select match_id,provider_event_id,kind,team,minute,added_minute,
