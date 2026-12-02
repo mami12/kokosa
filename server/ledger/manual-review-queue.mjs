@@ -16,54 +16,111 @@ const nowDate=value=>{const n=new Date(value).getTime();return Number.isFinite(n
  */
 export function dedupeFotMobTimelineAgainstPrimary(events=[]){
  if(!Array.isArray(events)||!events.length)return [];
+ const secondaryProviders=new Set(['fotmob','livescore','cloudbet','worldcup26']);
+ const providerOf=event=>String(event?.provider??'').toLowerCase();
+ const sourceRef=event=>({
+  provider:providerOf(event),
+  eventId:String(event?.id??event?.providerEventId??''),
+  displayOnly:true
+ });
  const keyOf=event=>{
   if(!['goal','corner','card'].includes(String(event?.kind??''))||
      !['home','away'].includes(String(event?.team??'')))return null;
-  const minute=Number(event.minute)+Number(event.addedMinute??0);
+  const minute=Number(event.minute)+Number(event.addedMinute??event.added_minute??0);
   return Number.isSafeInteger(minute)&&minute>=0&&minute<=130
    ?String(event.kind)+'|'+String(event.team)+'|'+minute:null;
  };
  const normalizeName=value=>String(value??'').normalize('NFD')
   .replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
- const compatible=(primary,backup)=>{
-  if(primary.kind==='card'&&primary.cardColor&&backup.cardColor&&
-     String(primary.cardColor).toLowerCase()!==String(backup.cardColor).toLowerCase())return false;
-  const left=normalizeName(primary.playerName),right=normalizeName(backup.playerName);
-  if(left&&right&&left!==right)return false;
-  const a=Number(primary.seconds),b=Number(backup.seconds);
-  return !Number.isFinite(a)||!Number.isFinite(b)||Math.abs(a-b)<=60;
+ const normalizePhase=value=>{
+  const token=String(value??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  if(!token)return '';
+  if(['1','h1','1h','first','firsthalf','1sthalf'].includes(token))return 'first_half';
+  if(['2','h2','2h','second','secondhalf','2ndhalf'].includes(token))return 'second_half';
+  if(['et','aet','extratime','overtime'].includes(token))return 'extra_time';
+  if(['et1','extra1','extratime1','firstextratime','firsthalfofextratime'].includes(token))return 'extra_time_1';
+  if(['et2','extra2','extratime2','secondextratime','secondhalfofextratime'].includes(token))return 'extra_time_2';
+  if(['pens','penalties','penalty','shootout','penaltyshootout'].includes(token))return 'penalties';
+  return token;
  };
- const buckets=new Map();
+ const compatible=(left,right)=>{
+  if(left.kind!==right.kind||left.team!==right.team)return false;
+  if(left.kind==='card'&&left.cardColor&&right.cardColor&&
+     String(left.cardColor).toLowerCase()!==String(right.cardColor).toLowerCase())return false;
+  for(const key of ['ownGoal','penalty']){
+   if(typeof left[key]==='boolean'&&typeof right[key]==='boolean'&&left[key]!==right[key])return false;
+  }
+  const leftPhase=normalizePhase(left.phase),rightPhase=normalizePhase(right.phase);
+  if(leftPhase&&rightPhase&&leftPhase!==rightPhase)return false;
+  const leftName=normalizeName(left.playerName??left.player),rightName=normalizeName(right.playerName??right.player);
+  if(leftName&&rightName&&leftName!==rightName)return false;
+  const a=Number(left.seconds),b=Number(right.seconds);
+  if(Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)>60)return false;
+  return true;
+ };
+ const secondsDistance=(left,right)=>{
+  const a=Number(left.seconds),b=Number(right.seconds);
+  return Number.isFinite(a)&&Number.isFinite(b)?Math.abs(a-b):null;
+ };
+ const mergeSource=(base,backup)=>{
+  const provider=providerOf(backup),refs=Array.isArray(base.sourceRefs)?base.sourceRefs:[];
+  const nextRef=sourceRef(backup);
+  const sourceRefs=[...refs.filter(ref=>!(ref.provider===nextRef.provider&&ref.eventId===nextRef.eventId)),nextRef];
+  const reported=Array.isArray(base.alsoReportedBy)?base.alsoReportedBy:[];
+  return {
+   ...base,
+   // Preserve the base event's event-time/actor/phase and its verified status.
+   // A backup only fills holes; it never replaces a Zizobet detail.
+   playerName:base.playerName??backup.playerName??null,
+   player:base.player??backup.playerName??null,
+   playerId:base.playerId??backup.playerId??null,
+   cardColor:base.cardColor??backup.cardColor??null,
+   ownGoal:typeof base.ownGoal==='boolean'?base.ownGoal:
+    typeof backup.ownGoal==='boolean'?backup.ownGoal:null,
+   penalty:typeof base.penalty==='boolean'?base.penalty:
+    typeof backup.penalty==='boolean'?backup.penalty:null,
+   phase:base.phase??backup.phase??null,
+   alsoReportedBy:[...new Set([...reported,provider])],
+   sourceRefs,
+   displayOnly:base.displayOnly===true&&backup.displayOnly===true
+  };
+ };
+ const kept=[],primaryBuckets=new Map();
  for(const event of events){
-  if(String(event?.provider??'').toLowerCase()==='fotmob')continue;
+  if(secondaryProviders.has(providerOf(event)))continue;
+  kept.push(event);
   const key=keyOf(event);if(!key)continue;
-  if(!buckets.has(key))buckets.set(key,[]);
-  buckets.get(key).push({event,used:false});
+  if(!primaryBuckets.has(key))primaryBuckets.set(key,[]);
+  primaryBuckets.get(key).push(event);
  }
- const kept=[];
- for(const event of events){
-  if(String(event?.provider??'').toLowerCase()!=='fotmob'){
-   kept.push(event);continue;
+ const backups=events.filter(event=>secondaryProviders.has(providerOf(event)));
+ // Stable provider ordering lets later sources corroborate an already retained
+ // secondary-only row when Zizobet has no incident at that minute.
+ const providerRank={fotmob:0,livescore:1,cloudbet:2,worldcup26:3};
+ backups.sort((a,b)=>(providerRank[providerOf(a)]??9)-(providerRank[providerOf(b)]??9));
+ for(const backup of backups){
+  const key=keyOf(backup);
+  if(!key){kept.push({...backup,verified:false,displayOnly:true,sourceRefs:[sourceRef(backup)]});continue;}
+  const candidates=kept.filter(event=>keyOf(event)===key&&
+   providerOf(event)!==providerOf(backup)&&compatible(event,backup));
+  let match=null;
+  if(candidates.length===1)match=candidates[0];
+  else if(candidates.length>1&&Number.isFinite(Number(backup.seconds))){
+   const ranked=candidates.map(event=>({event,distance:secondsDistance(event,backup)}))
+    .filter(item=>item.distance!==null)
+    .sort((a,b)=>a.distance-b.distance);
+   if(ranked.length&&ranked[0].distance<=60&&
+      (ranked.length===1||ranked[1].distance>ranked[0].distance))match=ranked[0].event;
   }
-  const key=keyOf(event),bucket=key?buckets.get(key):null;
-  if(!bucket){kept.push(event);continue;}
-  let match=null,matchScore=Infinity;
-  for(const candidate of bucket){
-   if(candidate.used||!compatible(candidate.event,event))continue;
-   const a=Number(candidate.event.seconds),b=Number(event.seconds);
-   const score=Number.isFinite(a)&&Number.isFinite(b)?Math.abs(a-b):0;
-   if(score<matchScore){match=candidate;matchScore=score;}
-  }
-  if(!match){kept.push(event);continue;}
-  match.used=true;
-  const overlap=Array.isArray(match.event.alsoReportedBy)?match.event.alsoReportedBy:[];
-  match.event.alsoReportedBy=[...new Set([...overlap,'fotmob'])];
-  if(event.id!=null){
-   const ids=Array.isArray(match.event.fotmobEventIds)?match.event.fotmobEventIds:[];
-   match.event.fotmobEventIds=[...new Set([...ids,String(event.id)])];
+  if(match){
+   const index=kept.indexOf(match);
+   kept[index]=mergeSource(match,backup);
+  }else{
+   kept.push({...backup,verified:false,displayOnly:true,sourceRefs:[sourceRef(backup)]});
   }
  }
- return kept.sort((a,b)=>Number(a.minute)-Number(b.minute)||
+ return kept.sort((a,b)=>
+  Number(a.minute)+Number(a.addedMinute??0)-Number(b.minute)-Number(b.addedMinute??0)||
   (a.seconds==null?Infinity:Number(a.seconds))-(b.seconds==null?Infinity:Number(b.seconds))||
   String(a.id??'').localeCompare(String(b.id??'')));
 }
