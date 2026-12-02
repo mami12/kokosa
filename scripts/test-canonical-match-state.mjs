@@ -39,7 +39,9 @@ const state=buildCanonicalMatchState(8000079216911,{
   {id:2,observation_type:'event',kind:'goal',team:'away',
    before_count:0,after_count:1,counter_ordinal:1,phase:'second',
    status:'confirmed-by-final-result',observed_at:'2026-12-02T00:25:00Z',
-   canonical_event_id:'away-event-1',event_minute:null}
+   canonical_event_id:'away-event-1',event_minute:null,event_seconds:null,
+   display_minute:83,observed_clock_minute:83,observed_clock_second:12,
+   minute_source:'zizobet_dashboard'}
  ],
  eventTimeline:[
   {id:'a-goal',provider:'zizobet',kind:'goal',team:'home',minute:29,seconds:1740,phase:'first_half'},
@@ -78,6 +80,10 @@ assert.equal(state.evidence.dashboardObservations[0].observationType,'aggregate_
 assert.equal(state.events.length,2);
 assert.equal(state.events[0].minute,29);
 assert.equal(state.events[1].minute,83);
+assert.equal(state.events[1].seconds,83*60+12,
+ 'confirmed Dashboard match-clock seconds remain part of canonical event time');
+assert.equal(state.events[1].minuteSource,'zizobet_dashboard',
+ 'canonical chronology preserves the exact time source');
 
 const pending=buildCanonicalMatchState(123,{});
 assert.equal(pending.final_result.status,'unavailable');
