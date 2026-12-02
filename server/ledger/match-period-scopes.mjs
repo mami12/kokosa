@@ -80,13 +80,80 @@ function subtractScope(finalSnapshot, regulationSnapshot) {
   };
 }
 
+const countPair = rows => ({
+  home: rows.filter(row => row.team === 'home').length,
+  away: rows.filter(row => row.team === 'away').length
+});
+const samePair = (a,b) => Boolean(a&&b&&a.home===b.home&&a.away===b.away);
+const eventPeriod = event => isRegularPhase(event.phase) ? 'regulation'
+  : isExtraTimePhase(event.phase) ? 'extraTime'
+  : isPenaltyPhase(event.phase) ? 'penalties' : null;
+
+/**
+ * A complete Dashboard event chronology must reconcile to the cumulative
+ * counter totals and to its assigned phases. Partial timelines do not veto
+ * Dashboard snapshots; contradictory complete timelines invalidate only the
+ * statistic whose phase split cannot be proven.
+ */
+function reconcileDashboardChronology(scopes, events, coverage) {
+  const audit = {};
+  for (const [kind,field] of [['goal','score'],['corner','corners'],['card','cards'],['foul','fouls']]) {
+    const row = coverage?.['zizobet-dashboard:'+kind];
+    if (row?.complete !== true || row?.confirmed !== true) continue;
+    const expected = safePair({home:row.countHome??row.dashboardCountHome,away:row.countAway??row.dashboardCountAway});
+    if (!expected) {
+      audit[kind] = {complete:true,verified:false,reason:'MISSING_EVENT_COUNT_BASELINE'};
+      continue;
+    }
+    const sourceEvents = (events ?? []).filter(event =>
+      String(event.provider ?? '').toLowerCase()==='zizobet-dashboard' &&
+      event.kind===kind && event.confirmed===true
+    );
+    const known = sourceEvents.every(event =>
+      ['regulation','extraTime','penalties'].includes(eventPeriod(event))
+    );
+    const actual = countPair(sourceEvents);
+    if (!known || !samePair(actual,expected)) {
+      for (const scope of [scopes.regulation,scopes.extraTime,scopes.penalties]) {
+        if (scope) scope[field] = {home:null,away:null};
+      }
+      audit[kind] = {complete:true,verified:false,
+        reason:!known?'EVENT_PHASE_MISSING':'EVENT_COUNTS_DO_NOT_RECONCILE',
+        expected,actual};
+      continue;
+    }
+    const expectedByPeriod = {
+      regulation:scopes.regulation?.[field],
+      extraTime:scopes.extraTime?.[field],
+      penalties:scopes.penalties?.[field]
+    };
+    const actualByPeriod = {
+      regulation:countPair(sourceEvents.filter(event=>eventPeriod(event)==='regulation')),
+      extraTime:countPair(sourceEvents.filter(event=>eventPeriod(event)==='extraTime')),
+      penalties:countPair(sourceEvents.filter(event=>eventPeriod(event)==='penalties'))
+    };
+    const mismatches=[];
+    for (const period of ['regulation','extraTime','penalties']) {
+      if (field==='score'&&period==='penalties') continue;
+      if (expectedByPeriod[period]&&!samePair(expectedByPeriod[period],actualByPeriod[period])) {
+        if (scopes[period]) scopes[period][field]={home:null,away:null};
+        mismatches.push(period);
+      }
+    }
+    audit[kind]={complete:true,verified:mismatches.length===0,
+      reason:mismatches.length?'EVENT_PHASE_COUNTS_CONFLICT':'RECONCILED',
+      mismatches,expected,actual,byPeriod:actualByPeriod};
+  }
+  return audit;
+}
+
 /**
  * Extra time is detected only from an explicit provider phase, never inferred
  * from a displayed minute. Its statistics are derived from the last verified
  * 90-minute Dashboard snapshot and the last verified extra-time snapshot.
  * If either boundary is missing, that period remains ungradeable.
  */
-export function buildMatchPeriodScopes({ snapshots = [], events = [], observations = [] } = {}) {
+export function buildMatchPeriodScopes({ snapshots = [], events = [], observations = [], coverage = {} } = {}) {
   const orderedSnapshots = ordered(snapshots);
   const phaseRows = [...orderedSnapshots.map(row => row.phase),
     ...(events ?? []).map(row => row.phase), ...(observations ?? []).map(row => row.phase)];
@@ -129,11 +196,15 @@ export function buildMatchPeriodScopes({ snapshots = [], events = [], observatio
   const penaltyBaselineSnapshot = extraTimeDetected ? extraTimeSnapshot : regulationSnapshot;
   const penalties = penaltySnapshot && penaltyBaselineSnapshot
     ? subtractScope(penaltySnapshot, penaltyBaselineSnapshot) : null;
+  const afterExtraTime = extraTimeDetected && extraTimeSnapshot ? snapshotScope(extraTimeSnapshot) : null;
+  const phaseChronology = reconcileDashboardChronology({regulation,extraTime,penalties},events,coverage);
   return {
     extraTimeDetected, penaltiesDetected, regulation, extraTime, penalties,
+    afterExtraTime, phaseChronology,
     regulationSnapshot: regulationSnapshot?.id ?? null,
     extraTimeSnapshot: extraTimeSnapshot?.id ?? null,
     penaltySnapshot: penaltySnapshot?.id ?? null,
+    afterExtraTimeSnapshot: extraTimeSnapshot?.id ?? null,
     boundariesVerified: Boolean(!extraTimeDetected || regulationSnapshot && extraTimeSnapshot),
     penaltyBoundaryVerified: Boolean(penaltySnapshot && penaltyBaselineSnapshot)
   };
@@ -170,17 +241,20 @@ export function projectRegularTimeResult(result, scopes) {
   };
   const pairSum = (a,b) => !a || !b || a.home == null || a.away == null || b.home == null || b.away == null
     ? nullPair : {home:Number(a.home)+Number(b.home),away:Number(a.away)+Number(b.away)};
+  const afterExtraTimeSnapshot = scopes.afterExtraTime ?? null;
   const afterExtraTime = {
-    score:pairSum(regular.score,extraTime.score),goals:pairSum(regular.goals,extraTime.goals),
-    corners:pairSum(regular.corners,extraTime.corners),yellow:pairSum(regular.yellow,extraTime.yellow),
-    red:pairSum(regular.red,extraTime.red),cards:pairSum(regular.cards,extraTime.cards),
-    fouls:pairSum(regular.fouls,extraTime.fouls),
+    score:afterExtraTimeSnapshot?.score ?? nullPair,
+    goals:afterExtraTimeSnapshot?.goals ?? afterExtraTimeSnapshot?.score ?? nullPair,
+    corners:afterExtraTimeSnapshot?.corners ?? nullPair,
+    yellow:afterExtraTimeSnapshot?.yellow ?? nullPair,
+    red:afterExtraTimeSnapshot?.red ?? nullPair,
+    cards:afterExtraTimeSnapshot?.cards ?? nullPair,
+    fouls:afterExtraTimeSnapshot?.fouls ?? nullPair,
     _evidence:{
       source:'ZIZOBET_DASHBOARD_CUMULATIVE_AFTER_EXTRA_TIME',
-      confirmed:Boolean(scopes.regulation?._evidence?.confirmed===true && scopes.extraTime?._evidence?.confirmed===true),
-      regulationSnapshotId:scopes.regulationSnapshot??null,extraTimeSnapshotId:scopes.extraTimeSnapshot??null,
-      reason:scopes.regulation?._evidence?.confirmed===true && scopes.extraTime?._evidence?.confirmed===true
-        ?null:'MISSING_VERIFIED_90_OR_120_MINUTE_BOUNDARY'
+      confirmed:afterExtraTimeSnapshot?._evidence?.confirmed===true,
+      snapshotId:scopes.afterExtraTimeSnapshot??null,
+      reason:afterExtraTimeSnapshot?._evidence?.confirmed===true?null:'MISSING_VERIFIED_120_MINUTE_SNAPSHOT'
     }
   };
   const penalties = scopes.penalties ?? {
