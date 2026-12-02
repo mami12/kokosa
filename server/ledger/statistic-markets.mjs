@@ -6,8 +6,8 @@ const number=value=>value!=null&&/^\d+(?:[.,]\d+)?$/.test(String(value).trim())?
 const periodOf=line=>{
  const name=nameOf(line);
  if(/\b(?:penalt(?:y|ies)\s*(?:shoot\s*out|time|kicks?)|shootout)\b/.test(name))return 4;
- if(/\b(?:after\s+the\s+)?extra\s+time\b|\bovertime\b|\baet\b/.test(name)&&
-    !/\bafter\s+(?:the\s+)?extra\s+time\b/.test(name))return 3;
+ if(/\bafter\s+(?:the\s+)?extra\s+time\b|\bincluding\s+extra\s+time\b/.test(name))return 0;
+ if(/\b(?:extra\s+time|overtime|aet)\b/.test(name))return 3;
  if(/\b(?:first|1st)\s*half\b|\b1h\b/.test(name))return 1;
  if(/\b(?:second|2nd)\s*half\b|\b2h\b/.test(name))return 2;
  const raw=Number(line?.period??line?.accepted_contract?.providerPeriod??0);
