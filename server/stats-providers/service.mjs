@@ -303,7 +303,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   const results=await Promise.all(requests);
   const complete=new Set(results.filter(Boolean).flatMap(evidence=>evidence.completeKinds??[]));
   const missing=[...kinds].filter(kind=>!complete.has(kind));
-  const historical=missing.length&&finished(row)?await collectWorldCupIncident(row):null;
+  const historical=finished(row)?await collectWorldCupIncident(row):null;
   return {sources:results.filter(Boolean).length+(historical?1:0),missing};
  };
  const scheduleIncidentRetry=id=>{
