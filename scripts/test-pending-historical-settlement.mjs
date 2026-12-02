@@ -34,12 +34,12 @@ try{
  await query(`insert into app_ticket_line(ticket_id,match_id,market_key,line,outcome_key,outcome_name,market_name,match_name,odds_at_placement,status)
   values($1,$2,'result','','1','Home','Full Time Result','Home - Away',2,'PENDING')`,
   [secondTicket,missingResultMatch]);
- const queuedBefore=(await unsettledMatchIds({runQuery:query})).map(Number).sort((a,b)=>a-b);
- assert.deepEqual(queuedBefore,[matchId,missingResultMatch],
-  'the settlement queue must include pending tickets even when app_match_result has no row');
  const line=(await query(`insert into app_ticket_line(ticket_id,match_id,market_key,line,outcome_key,outcome_name,market_name,match_name,odds_at_placement,status,live_contract)
  values($1,$2,'zz79100@eyJhIjoxfQ','','1','Home','Next Corner 2nd','Home - Away',2,'PENDING',$3::jsonb) returning id`,
  [ticket,matchId,JSON.stringify(original)])).rows[0];
+ const queuedBefore=(await unsettledMatchIds({runQuery:query})).map(Number).sort((a,b)=>a-b);
+ assert.deepEqual(queuedBefore,[matchId,missingResultMatch],
+  'the settlement queue must include pending tickets even when app_match_result has no row');
  const timestamp=new Date();
  await query(`insert into app_match_event_coverage
  (match_id,provider,kind,through_minute,count_home,count_away,complete,observed_at,confirmed_at)
