@@ -25,6 +25,23 @@ const supplementalSnapshot=values=>Object.fromEntries(supplementalStats
 const finished=row=>row.final===true||[row.status,row.service,row.feed_status].some(value=>/^(?:ft|full.?time|finished|ended|cancelled|canceled|after (?:match|penalt(?:y|ies)))(?:\b|$)/i.test(String(value??'')));
 const live=row=>!finished(row)&&String(row.service??row.status).toUpperCase()==='LIVE';
 export const providerUrls=Object.fromEntries(Object.entries(specs).map(([k,v])=>[k,v.base]));
+export const ticketIncidentEndpoints=Object.freeze({
+ livescore:{
+  live:'https://prod-cdn-mev-api.lsmedia1.com/api/v2/live/soccer/1?direction=down&locale=en',
+  scoreboard:'/v1/api/app/scoreboard/soccer/{eventId}?locale=en',
+  incidents:'/v1/api/app/incidents/soccer/{eventId}?locale=en',
+  statistics:'/v1/api/app/statistics/soccer/{eventId}'
+ },
+ cloudbet:{
+  live:'/events?live=true&locale=en&sports=soccer',
+  details:'/events/{eventId}?entities=all&locale=en'
+ },
+ worldcup26:{
+  meta:'/get/soccer/meta',
+  scoreboard:'/get/soccer/{league}/scoreboard?dates={yyyymmdd}',
+  plays:'/get/soccer/{league}/events/{eventId}/plays?pageIndex={page}&pageSize=100'
+ }
+});
 export function createStatsService({runQuery=query,env=process.env,request=fetch,now=Date.now,setTimeoutFn=setTimeout,clearTimeoutFn=clearTimeout,saveEvidence,persistGoalFacts,persistTimedFacts,loadMatch,loadSnapshots,getWatchIds,getEventWatchIds}={}){
  let initFlight,busy=false,active=0;const offers=new Map(),inflight=new Map();
  const viewed=new Map(),observed=new Map(),urgent=new Set();
@@ -201,13 +218,13 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  const cloudbetFixtureFor=async row=>{
   let fixture=await providerStoredFixture(row.match_id,'cloudbet');
   if(fixture&&incidentFixtureMatches(row,fixture))return fixture;
-  const payload=await api('cloudbet','/events?live=true&locale=en&sports=soccer',10000);
+  const payload=await api('cloudbet',ticketIncidentEndpoints.cloudbet.live,10000);
   return uniqueIncidentFixture(row,cloudbetFixtures(payload));
  };
  const collectCloudbetIncident=async row=>{
   try{
    const fixture=await cloudbetFixtureFor(row);if(!fixture)return null;
-   const detail=await api('cloudbet','/events/'+encodeURIComponent(String(fixture.id))+'?entities=all&locale=en',0);
+   const detail=await api('cloudbet',ticketIncidentEndpoints.cloudbet.details.replace('{eventId}',encodeURIComponent(String(fixture.id))),0);
    const detailFixtures=cloudbetFixtures(detail);
    if(detailFixtures.length){
     const matched=uniqueIncidentFixture(row,detailFixtures);
@@ -250,7 +267,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    // snapshots into an in-play comparison.
    if(!finished(row))return null;
    const league=worldCupLeagueForRow(row);if(!league)return null;
-   const meta=await api('worldcup26','/get/soccer/meta',60000);
+   const meta=await api('worldcup26',ticketIncidentEndpoints.worldcup26.meta,60000);
    if(!worldCupMetaIsFresh(meta,now(),5*60*1000)||!worldCupLeagueIsAvailable(meta,league)){
     health.providers.worldcup26={...(health.providers.worldcup26??{}),lastError:'WORLDCUP26_META_STALE_OR_UNVERIFIED'};
     return null;
@@ -258,12 +275,12 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const kickoff=Date.parse(row.start_at??row.startAt??'');
    if(!Number.isFinite(kickoff))return null;
    const day=new Date(kickoff).toISOString().slice(0,10).replaceAll('-','');
-   const scoreboard=await api('worldcup26','/get/soccer/'+league+'/scoreboard?dates='+day,0);
+   const scoreboard=await api('worldcup26',ticketIncidentEndpoints.worldcup26.scoreboard.replace('{league}',league).replace('{yyyymmdd}',day),0);
    const fixture=uniqueIncidentFixture(row,worldCupScoreboardFixtures(scoreboard,league));
    if(!fixture)return null;
    const pages=[];
    for(let pageIndex=1;pageIndex<=25;pageIndex++){
-    const page=await api('worldcup26','/get/soccer/'+league+'/events/'+encodeURIComponent(fixture.id)+'/plays?pageIndex='+pageIndex+'&pageSize=100',0);
+    const page=await api('worldcup26',ticketIncidentEndpoints.worldcup26.plays.replace('{league}',league).replace('{eventId}',encodeURIComponent(fixture.id)).replace('{page}',String(pageIndex)),0);
     pages.push(...(page.items??[]));
     if(Number(pageIndex)>=Number(page.pageCount??1))break;
    }
