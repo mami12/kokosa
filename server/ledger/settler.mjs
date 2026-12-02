@@ -942,7 +942,13 @@ export function hasRequiredSettlementEvidence(line, result) {
     return ['WON','LOST','VOID'].includes(aggregateCornerStatus);
   if(/^full[\s.-]*time[\s:.-]*(?:1up|2up|3up)$/i.test(String(line.market_name??'').trim()))
     return hasRequiredSettlementEvidence({...line,market_name:'Full Time Result',live_contract:null},result);
-  if (!result||scoreValue(result.home_score)===null||scoreValue(result.away_score)===null)return false;
+  if(!result)return false;
+  // Aggregate totals consume their own verified counters. They do not need
+  // an unrelated goal scoreboard, especially when a match entered extra time.
+  if(!isStatisticMarket(line)&&scoreValue(result.home_score)===null&&
+     !['period-counter','final-counter'].includes(marketEvidenceRequirement(line).type))return false;
+  if(!isStatisticMarket(line)&&scoreValue(result.away_score)===null&&
+     !['period-counter','final-counter'].includes(marketEvidenceRequirement(line).type))return false;
   if(isBookingBetMarket(line))return ['WON','LOST'].includes(gradeBookingBet(line,result));
   // Conflicts block only selections whose settlement depends on that statistic.
   if(needsSecondaryStatisticReview(line,result))return false;
