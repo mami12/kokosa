@@ -769,6 +769,17 @@ const awaitingPenaltyInfo=infoOf({match_id:8899,service:'LIVE'},
  {statuses:new Map([['1_40','Awaiting Penalty']])},{penaltyPhase:true});
 assert.equal(awaitingPenaltyInfo.feedStatus,'Awaiting Penalty',
  'an unfinished penalty phase must not be relabelled as a completed match');
+const carriedAwaitingInfo=infoOf({match_id:8899,service:'LIVE'},
+ {EventStatus:40,Score:'4:4'},
+ {statuses:new Map()},{penaltyPhase:true,awaitingPenaltyPhase:true});
+assert.equal(carriedAwaitingInfo.feedStatus,'Awaiting Penalty',
+ 'the last known Awaiting Penalty state survives a temporarily missing status label');
+const explicitShootoutInfo=infoOf({match_id:8899,service:'LIVE'},
+ {EventStatus:40,Score:'8:7'},
+ {statuses:new Map([['1_40','Penalty Shootout']])},
+ {penaltyPhase:true,awaitingPenaltyPhase:false});
+assert.equal(explicitShootoutInfo.feedStatus,'After Penalties',
+ 'an explicit completed shootout status overrides a previously awaiting state');
 assert.equal(awaitingPenaltyInfo.homeScore,4);
 assert.equal(awaitingPenaltyInfo.awayScore,4);
 assert.equal(awaitingPenaltyInfo.penaltyShootoutScore,undefined);
