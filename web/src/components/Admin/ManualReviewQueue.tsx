@@ -149,6 +149,18 @@ const labels: Record<string, string> = {
   UNRESOLVED_FINAL_SELECTION: 'Ndeshja ka përfunduar, por përzgjedhja ende nuk është zgjidhur automatikisht',
   MISSING_FINAL_RESULT: 'Mungon rezultati përfundimtar i konfirmuar nga burimi sportiv',
   AWAITING_RESULT: 'Në pritje të rezultatit ose provës së mjaftueshme nga burimi sportiv',
+  FINAL_COUNTER_EVIDENCE_UNVERIFIED: 'Mungon konfirmimi i numëruesit final nga Dashboard dhe rezultati Zizobet',
+  PERIOD_RESULT_OR_STATISTICS_UNVERIFIED: 'Mungojnë provat për rezultatin ose statistikat e periudhës përkatëse',
+  PENALTY_SHOOTOUT_RESULT_UNVERIFIED: 'Mungon rezultati i veçantë i gjuajtjeve të penalltive',
+  GOAL_ATTRIBUTION_UNVERIFIED: 'Mungon verifikimi i atributit të golit',
+  EVENT_TIME_OR_PHASE_UNVERIFIED: 'Mungon minuta ose faza e verifikuar e ngjarjes',
+  EVENT_ORDER_OR_COVERAGE_UNVERIFIED: 'Mungon rendi i plotë dhe i konfirmuar i ngjarjeve',
+  EVENT_SECOND_OR_COVERAGE_UNVERIFIED: 'Mungon prova e ngjarjes së dytë ose mbulimi i intervalit',
+  FIRST_HALF_EVENT_PHASE_OR_COVERAGE_UNVERIFIED: 'Mungon faza ose kronologjia e verifikuar e pjesës së parë',
+  CARD_COLOR_OR_TIMELINE_UNVERIFIED: 'Mungon konfirmimi i ngjyrës së kartonit ose kronologjisë',
+  PLAYER_IDENTITY_OR_PARTICIPATION_UNVERIFIED: 'Mungon verifikimi i lojtarit ose pjesëmarrjes së tij',
+  NO_LIVE_CONTRACT: 'Marketit i mungon kontrata e strukturuar e shlyerjes',
+  NO_SETTLEMENT_RULE: 'Marketit i mungon rregulli i shlyerjes',
 };
 
 const fresh: Decision = { status: 'PENDING', reason: '', source: '' };
