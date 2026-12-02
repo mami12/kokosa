@@ -1375,7 +1375,6 @@ export function createSettlementCheckSinglesPlacer({
       ticket_id uuid,match_id bigint,market_key text,line text,outcome_key text,
       live_contract jsonb,accepted_contract jsonb,settlement_hold text)
      where l.ticket_id=x.ticket_id and l.match_id=x.match_id
-      and l.market_key=x.market_key and l.line=x.line and l.outcome_key=x.outcome_key
       and l.accepted_contract is null`,[JSON.stringify(batch)]);
    }
 
