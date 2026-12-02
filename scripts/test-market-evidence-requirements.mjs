@@ -34,8 +34,10 @@ const firstHalfOddEven=marketEvidenceRequirement({
  market_name:'1st Half - Odd/Even',
  live_contract:{kind:'half-parity',event:'goal',half:'1st Half',choice:'odd'}
 });
-assert.equal(firstHalfOddEven.type,'unmapped',
- 'The half-parity contract is not a goal-parity contract; unsupported combinations must not fall through to HT score');
+assert.equal(firstHalfOddEven.type,'period-result',
+ 'Goal half-parity consumes the verified period score, not individual goal chronology');
+assert.equal(firstHalfOddEven.scope,'first_half');
+assert.ok(firstHalfOddEven.acceptedSources.includes('ZIZOBET_DASHBOARD_PHASE_COUNTERS'));
 const goalParity=marketEvidenceRequirement({
  market_name:'1st Half - Odd/Even',
  live_contract:{kind:'period-goal-total',event:'goal',half:'1st Half',mode:'parity'}
