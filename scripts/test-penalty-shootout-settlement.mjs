@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import {isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin} from '../server/ledger/penalty-shootout.mjs';
+import {
+ isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin,
+ isPenaltyShootoutTotalGoalsMarket,gradePenaltyShootoutTotalGoals
+} from '../server/ledger/penalty-shootout.mjs';
 
 const fixture={home_team:'CE Europa',away_team:'Rayo Vallecano',home_score:4,away_score:3};
 const market='Soccer Penalty shootout - Winning Margin';
@@ -24,3 +27,17 @@ assert.equal(gradePenaltyShootoutWinningMargin(line('Hometeam by 3+'),{...fixtur
 assert.equal(gradePenaltyShootoutWinningMargin({market_name:'Penalty shootout - Winning Margin',outcome_name:'Unknown'},fixture),null,
  'unknown native selections stay pending');
 console.log('PASS penalty-shootout winning margin is graded from its separate shootout score only');
+
+
+const shootoutTotal={market_name:'Soccer Penalty Shootout - Total Goals',line:'4.5'};
+assert.equal(isPenaltyShootoutTotalGoalsMarket(shootoutTotal),true);
+assert.equal(gradePenaltyShootoutTotalGoals({...shootoutTotal,outcome_name:'Over 4.5'},fixture),'WON',
+ 'shootout goals are counted independently of the 4-4 match score');
+assert.equal(gradePenaltyShootoutTotalGoals({...shootoutTotal,outcome_name:'Under 4.5'},fixture),'LOST');
+assert.equal(gradePenaltyShootoutTotalGoals({
+ market_name:'Penalty Shootout Total Goals',line:'4',outcome_name:'Under 4'
+},{home_score:2,away_score:2}),'VOID','a two-way integer shootout total pushes');
+assert.equal(gradePenaltyShootoutTotalGoals({
+ market_name:'Total Goals',line:'4.5',outcome_name:'Over 4.5'
+},fixture),null,'ordinary totals cannot consume a shootout score');
+console.log('PASS shootout totals use only the separate penalty score');
