@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import {buildCanonicalMatchState} from '../server/ledger/canonical-match-state.mjs';
+
+const state=buildCanonicalMatchState(8000079216911,{
+ result:{
+  source:'ZIZOBET',home_team:'Cordobes FC II',away_team:'Ajolotes Lerma FC',
+  home_score:2,away_score:1,half_home_score:null,half_away_score:null,
+  corners_home:7,corners_away:4,cards_home:2,cards_away:1,
+  finished_at:'2026-12-02T00:40:00Z',
+  statistics:{
+   yellow:{home:2,away:1},red:{home:0,away:0},
+   fouls:{home:10,away:9},
+   periods:{
+    firstHalf:{corners:{home:3,away:2},yellow:{home:1,away:0},red:{home:0,away:0},cards:{home:1,away:0},fouls:{home:4,away:5}},
+    secondHalf:{corners:{home:4,away:2},yellow:{home:1,away:1},red:{home:0,away:0},cards:{home:1,away:1},fouls:{home:6,away:4}}
+   }
+  }
+ },
+ halfTime:{
+  source:'ZIZOBET_DASHBOARD',half_home_score:2,half_away_score:0,
+  first_seen_at:'2026-12-01T21:44:58Z',confirmed_at:'2026-12-02T00:45:00Z',
+  evidence:{source:'zizobet-dashboard'}
+ },
+ penalties:{
+  home_team:'Cordobes FC II',away_team:'Ajolotes Lerma FC',
+  home_score:4,away_score:3,base_home_score:2,base_away_score:1,
+  source:'ZIZOBET',recorded_at:'2026-12-02T00:43:00Z'
+ },
+ eventCoverage:[
+  {provider:'zizobet-dashboard',kind:'goal',complete:false,
+   dashboard_count_home:2,dashboard_count_away:1,
+   dashboard_count_complete:true,dashboard_count_confirmed_at:'2026-12-02T00:42:00Z'},
+  {provider:'zizobet',kind:'goal',complete:false,confirmed_at:null}
+ ],
+ dashboardObservations:[
+  {id:1,observation_type:'aggregate_dashboard_correction',kind:'goal',team:'home',
+   before_count:0,after_count:2,counter_ordinal:2,phase:'first',
+   status:'confirmed-by-final-result',observed_at:'2026-12-01T21:44:58Z'},
+  {id:2,observation_type:'event',kind:'goal',team:'away',
+   before_count:0,after_count:1,counter_ordinal:1,phase:'second',
+   status:'confirmed-by-final-result',observed_at:'2026-12-02T00:25:00Z'}
+ ],
+ eventTimeline:[
+  {id:'a-goal',provider:'zizobet',kind:'goal',team:'home',minute:29,seconds:1740,phase:'first_half'},
+  {id:'b-goal',provider:'zizobet',kind:'goal',team:'away',minute:83,seconds:4980,phase:'second_half'}
+ ],
+ dashboardSnapshots:[
+  {id:11,observed_at:'2026-12-01T21:44:58Z',phase:'first',observed_clock_minute:45,
+   score_home:2,score_away:0,corners_home:3,corners_away:2},
+  {id:12,observed_at:'2026-12-01T21:45:05Z',phase:'second',observed_clock_minute:45,
+   score_home:2,score_away:0,corners_home:3,corners_away:2},
+  {id:13,observed_at:'2026-12-02T00:40:00Z',phase:'second',finished:true,
+   score_home:2,score_away:1,corners_home:7,corners_away:4}
+ ]
+});
+
+assert.equal(state.match_id,'8000079216911');
+assert.deepEqual(state.score,{
+ home:2,away:1,ht_home:2,ht_away:0,ft_home:2,ft_away:1,
+ second_half_home:0,second_half_away:1
+},'regular-time score and period scores remain independent from penalties');
+assert.deepEqual([state.penalties.home,state.penalties.away,state.penalties.margin],[4,3,1]);
+assert.deepEqual([state.counters.goals_home,state.counters.goals_away],[2,1]);
+assert.deepEqual([state.counters.corners_home_1h,state.counters.corners_away_1h],[3,2]);
+assert.deepEqual([state.counters.corners_home_2h,state.counters.corners_away_2h],[4,2]);
+assert.deepEqual([state.counters.cards_home_1h,state.counters.cards_away_1h],[1,0]);
+assert.equal(state.final_result.status,'confirmed');
+assert.equal(state.per_market_readiness.fullTimeScore,true);
+assert.equal(state.per_market_readiness.firstHalfScore,true);
+assert.equal(state.per_market_readiness.secondHalfScore,true);
+assert.equal(state.per_market_readiness.penalties,true);
+assert.equal(state.evidence.eventCoverage['zizobet-dashboard:goal'].dashboardCountComplete,true);
+assert.equal(state.evidence.eventCoverage['zizobet:goal'].complete,false,
+ 'Dashboard aggregate count confirmation must not imply individual timeline completeness');
+assert.equal(state.evidence.dashboardObservations[0].observationType,'aggregate_dashboard_correction');
+assert.equal(state.events.length,2);
+assert.equal(state.events[0].minute,29);
+assert.equal(state.events[1].minute,83);
+
+const pending=buildCanonicalMatchState(123,{});
+assert.equal(pending.final_result.status,'unavailable');
+assert.equal(pending.per_market_readiness.fullTimeScore,false);
+assert.equal(pending.penalties,null);
+
+console.log('PASS canonical match state keeps score, periods, counter proof, chronology and shootout evidence distinct');
