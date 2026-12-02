@@ -33,8 +33,6 @@ create table if not exists app_match_event_fact (
  aiscore_player_id text,
  aiscore_player_name text,
  aiscore_verified boolean not null default false,
- fotmob_player_name text,
- fotmob_verified boolean not null default false,
  supplemental_player_name text,
  supplemental_actor_provider text,
  supplemental_verified boolean not null default false,
@@ -58,8 +56,9 @@ alter table app_match_event_fact add column if not exists source_clock_second in
 alter table app_match_event_fact add column if not exists aiscore_player_id text;
 alter table app_match_event_fact add column if not exists aiscore_player_name text;
 alter table app_match_event_fact add column if not exists aiscore_verified boolean not null default false;
-alter table app_match_event_fact add column if not exists fotmob_player_name text;
-alter table app_match_event_fact add column if not exists fotmob_verified boolean not null default false;
+ -- Retire legacy FotMob actor columns in existing databases.
+ alter table app_match_event_fact drop column if exists fotmob_player_name;
+ alter table app_match_event_fact drop column if exists fotmob_verified;
 alter table app_match_event_fact add column if not exists supplemental_player_name text;
 alter table app_match_event_fact add column if not exists supplemental_actor_provider text;
 alter table app_match_event_fact add column if not exists supplemental_verified boolean not null default false;
@@ -250,16 +249,6 @@ export async function persistVerifiedEventFacts(matchId, frame, execute, observe
           and (excluded.player_name is null or app_match_event_fact.aiscore_player_name is null
                or lower(excluded.player_name)=lower(app_match_event_fact.aiscore_player_name))
           then app_match_event_fact.aiscore_player_id else null end,
-        fotmob_verified=case when app_match_event_fact.team=excluded.team
-          and app_match_event_fact.minute=excluded.minute and excluded.own_goal=false
-          and (excluded.player_name is null or app_match_event_fact.fotmob_player_name is null
-               or lower(excluded.player_name)=lower(app_match_event_fact.fotmob_player_name))
-          then app_match_event_fact.fotmob_verified else false end,
-        fotmob_player_name=case when app_match_event_fact.team=excluded.team
-          and app_match_event_fact.minute=excluded.minute and excluded.own_goal=false
-          and (excluded.player_name is null or app_match_event_fact.fotmob_player_name is null
-               or lower(excluded.player_name)=lower(app_match_event_fact.fotmob_player_name))
-          then app_match_event_fact.fotmob_player_name else null end,
         supplemental_verified=case when app_match_event_fact.team=excluded.team
           and app_match_event_fact.minute=excluded.minute
           and (excluded.kind<>'goal' or excluded.own_goal=false)
@@ -1303,7 +1292,7 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
   if(c.event!=='goal'||(!full&&provider!=='zizobet'))return null;
   const {rows:facts}=await execute(`select minute,seconds,team,phase,player_id,
     player_name,aiscore_player_id,aiscore_player_name,aiscore_verified,
-    fotmob_player_name,fotmob_verified,supplemental_player_name,
+    supplemental_player_name,
     supplemental_verified,own_goal
     from app_match_event_fact where match_id=$1 and provider=$2
       and kind='goal' and active=true`,[line.match_id,provider]);
@@ -1315,7 +1304,7 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
   if(c.event!=='goal'||(!full&&(provider!=='zizobet'||c.position!=='first')))return null;
   const {rows:facts}=await execute(`select minute,seconds,team,player_id,
     player_name,aiscore_player_id,aiscore_player_name,aiscore_verified,
-    fotmob_player_name,fotmob_verified,supplemental_player_name,
+    supplemental_player_name,
     supplemental_verified,own_goal
     from app_match_event_fact where match_id=$1 and provider=$2
       and kind='goal' and active=true`,[line.match_id,provider]);
