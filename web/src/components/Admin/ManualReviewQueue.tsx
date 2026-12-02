@@ -956,6 +956,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                             eventTimeline: matchLine.eventTimeline ?? [],
                             eventCoverage: matchLine.eventCoverage ?? [],
                             dashboardObservations: matchLine.dashboardObservations ?? [],
+                            canonicalMatchState: matchLine.canonicalMatchState ?? null,
                           }} />
                         ) : null;
                       })()}
