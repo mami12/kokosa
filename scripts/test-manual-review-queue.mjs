@@ -99,6 +99,9 @@ const runQuery=async(sql,params)=>{
    supplemental_method_verified:false,supplemental_method_conflict:false
   }]};
  }
+ if(sql.includes('from app_match_half_result')){
+  return {rows:[]};
+ }
  if(sql.includes('from app_match_penalty_result')){
   return {rows:[{match_id:123,home_team:'Home',away_team:'Away',home_score:4,away_score:3,
    base_home_score:4,base_away_score:4,source:'ZIZOBET',recorded_at:new Date(now).toISOString()}]};
