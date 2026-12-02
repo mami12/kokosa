@@ -1063,8 +1063,8 @@ const dashboardDbFlagOnly=dashboardFinishedResultParameters({
 });
 assert.ok(dashboardDbFlagOnly,
  'a persisted finished=true Dashboard snapshot must not be rejected because raw payload omitted finished');
-assert.deepEqual(dashboardDbFlagOnly.slice(0,9),[8897,'Home FC','Away FC',3,2,6,4,null,null],
- 'final score columns are a durable fallback when the raw payload omits score');
+assert.deepEqual(dashboardDbFlagOnly.slice(0,9),[8897,'Home FC','Away FC',3,2,6,4,3,1],
+ 'durable Dashboard score and card columns are retained when the raw payload omits score and counters');
 assert.deepEqual(JSON.parse(dashboardDbFlagOnly[9]),{
  corners:{home:6,away:4},yellow:{home:2,away:1},red:{home:1,away:0},
  cards:{home:3,away:1},fouls:{home:10,away:12}
