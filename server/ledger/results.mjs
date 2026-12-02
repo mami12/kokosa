@@ -149,7 +149,8 @@ const dashboardPayload=value=>{
 export function dashboardFinishedResultParameters(match,snapshot){
  if(snapshot?.finished!==true)return null;
  const payload=dashboardPayload(snapshot.payload);
- if(payload?.finished!==true)return null;
+ // The database finished flag is written only from an explicit Zizobet
+ // Dashboard FT signal. Do not require the raw payload to repeat that flag.
  const phase=[payload.phase,snapshot.phase,payload.feedStatus,payload.dashboardStatus]
   .filter(value=>value!=null).join(' ').toLowerCase().replace(/[^a-z0-9]/g,'');
  if(/extratime|penalt|shootout/.test(phase))return null;
@@ -281,7 +282,8 @@ export async function captureFinishedMatches() {
     try{
       const snapshots=(await query(`select distinct on(match_id) *
        from app_zizobet_dashboard_snapshot
-       where match_id=any($1::bigint[])
+       where match_id=any($1::bigint[]) and finished=true
+        and score_home is not null and score_away is not null
        order by match_id,observed_at desc,id desc`,[[...pendingMatchIds]])).rows;
       for(const snapshot of snapshots){
         const id=Number(snapshot.match_id);
