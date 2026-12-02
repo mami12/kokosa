@@ -11,6 +11,18 @@ import { formatOdds } from '../utils/formatOdds';
 
 const formatMoney=(value:number)=>Number.isFinite(value)?value.toLocaleString('sq-AL',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
 
+type LiveMatchStats = {
+  score?: {home:number|null;away:number|null};
+  minute?: number|null;
+  eventText?: string;
+  homeStats?: Record<string,number|null>;
+  awayStats?: Record<string,number|null>;
+};
+const statPair=(home:number|null|undefined,away:number|null|undefined)=>{
+  if(home==null&&away==null)return null;
+  return String(home??'–')+'-'+String(away??'–');
+};
+
 const ticketFetchError=(error:unknown)=>{
   const failure=error as {response?:{status?:number};message?:string};
   const status=Number(failure?.response?.status)||0;
@@ -33,6 +45,7 @@ export default function MyBetsPage(){
   const [historyLoaded,setHistoryLoaded]=useState(false);
   const [activeError,setActiveError]=useState<string|null>(null);
   const [historyError,setHistoryError]=useState<string|null>(null);
+  const [liveStats,setLiveStats]=useState<Record<string,LiveMatchStats>>({});
 
   const fetchTickets=useCallback(async(silent=false)=>{
     if(silent)setRefreshing(true);else setLoading(true);
@@ -72,6 +85,30 @@ export default function MyBetsPage(){
     const timer=window.setInterval(()=>void fetchTickets(true),30000);
     return()=>window.clearInterval(timer);
   },[isAuthenticated,fetchTickets]);
+
+  // Keep the live scoreboard on each active ticket independent of the slower
+  // ticket-list refresh. The tracker endpoint reads the current Zizobet
+  // counters: score, corners and yellow/red cards.
+  useEffect(()=>{
+    if(!isAuthenticated||!activeTickets.length)return;
+    let cancelled=false;
+    const matchIds=[...new Set(activeTickets.flatMap(ticket=>
+      (ticket.lines??[]).map(line=>String(line.matchId)).filter(Boolean)))];
+    const refresh=async()=>{
+      const values=await Promise.all(matchIds.map(async matchId=>{
+        try{
+          const response=await apiClient.get<LiveMatchStats>('/matches/'+encodeURIComponent(matchId)+'/tracker');
+          return [matchId,response.data] as const;
+        }catch{return null;}
+      }));
+      if(cancelled)return;
+      const next=Object.fromEntries(values.filter((value):value is readonly [string,LiveMatchStats]=>value!==null));
+      if(Object.keys(next).length)setLiveStats(previous=>({...previous,...next}));
+    };
+    void refresh();
+    const timer=window.setInterval(()=>void refresh(),10000);
+    return()=>{cancelled=true;window.clearInterval(timer);};
+  },[isAuthenticated,activeTickets]);
 
   const formatDate=(dateStr?:string)=>{
     if(!dateStr)return '—';
@@ -122,6 +159,20 @@ export default function MyBetsPage(){
                 {line.matchName}
                 {line.scoreAtPlacement && <span className="ml-1.5 font-bold text-slate-100">{line.scoreAtPlacementLabel ? `${line.scoreAtPlacementLabel} ` : ''}{line.scoreAtPlacement}</span>}
               </p>
+              {liveStats[String(line.matchId)]&&(()=>{
+                const live=liveStats[String(line.matchId)];
+                const score=statPair(live.score?.home,live.score?.away);
+                const corners=statPair(live.homeStats?.corners,live.awayStats?.corners);
+                const yellow=statPair(live.homeStats?.yellow,live.awayStats?.yellow);
+                const red=statPair(live.homeStats?.red,live.awayStats?.red);
+                const parts=[
+                  score?'Gola '+score:null,
+                  corners?'Kornera '+corners:null,
+                  yellow?'🟨 '+yellow:null,
+                  red?'🟥 '+red:null,
+                ].filter(Boolean);
+                return parts.length?<p className="mt-1 break-words text-[11px] font-medium text-emerald-300">LIVE · {parts.join(' · ')}</p>:null;
+              })()}
               <p className="mt-1 break-words text-xs leading-relaxed text-slate-400">
                 {formatMarketSelectionLabel(line.marketName,line.marketLine,t)}
               </p>
