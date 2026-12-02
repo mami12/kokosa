@@ -2126,7 +2126,11 @@ export async function settleMatch(matchId) {
   }
 
   const lines = (
-    await query(`select l.* from app_ticket_line l where match_id = $1 and l.status = 'PENDING' and not exists(select 1 from app_settlement_override o where o.line_id=l.id)`, [Number(matchId)])
+    await query(`select l.*,t.placed_at from app_ticket_line l
+      join app_ticket t on t.id=l.ticket_id
+      where l.match_id = $1 and l.status = 'PENDING'
+       and t.status='PENDING'
+       and not exists(select 1 from app_settlement_override o where o.line_id=l.id)`, [Number(matchId)])
   ).rows;
   if (!lines.length) return { matchId: String(matchId), settled: 0 };
   const penaltyShootout=lines.some(isPenaltyShootoutWinningMarginMarket)
