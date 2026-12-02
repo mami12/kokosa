@@ -146,30 +146,36 @@ function trackBackground(task) {
 }
 
 // Trigger match-scoped milestone settlement as soon as primary evidence has
-// been archived. Coalesce overlapping callbacks for a fixture so frequent
-// Dashboard updates cannot flood the ledger with duplicate settlement passes.
+// been archived. Coalesce repeated updates and cap concurrent match passes so
+// a busy Dashboard cannot saturate the ledger connection pool.
 const liveMilestoneActive=new Set();
-const liveMilestoneQueued=new Set();
+const liveMilestonePending=new Set();
+const liveMilestoneRerun=new Set();
+const liveMilestoneConcurrency=Math.max(1,Math.min(4,
+ Math.trunc(Number(process.env.LIVE_MILESTONE_CONCURRENCY)||3)));
+function drainLiveMilestoneQueue(){
+ while(!shuttingDown&&liveMilestoneActive.size<liveMilestoneConcurrency&&liveMilestonePending.size){
+  const id=liveMilestonePending.values().next().value;
+  liveMilestonePending.delete(id);
+  if(liveMilestoneActive.has(id)){liveMilestoneRerun.add(id);continue;}
+  liveMilestoneActive.add(id);
+  trackBackground((async()=>{
+   try{await settleLiveMatchMilestones(id);}
+   catch(error){console.warn('[settle] live milestone check failed for',id,error?.message??error);}
+   finally{
+    liveMilestoneActive.delete(id);
+    if(liveMilestoneRerun.delete(id))liveMilestonePending.add(id);
+    drainLiveMilestoneQueue();
+   }
+  })());
+ }
+}
 function scheduleLiveMilestoneSettlement(matchId) {
  const id=Number(matchId);
  if(!Number.isSafeInteger(id)||id<=0||!ledgerReady||shuttingDown)return;
- if(liveMilestoneActive.has(id)){liveMilestoneQueued.add(id);return;}
- liveMilestoneActive.add(id);
- trackBackground((async()=>{
-  let passes=0;
-  try{
-   do{
-    liveMilestoneQueued.delete(id);
-    await settleLiveMatchMilestones(id);
-    passes++;
-   }while(liveMilestoneQueued.has(id)&&passes<2);
-  }catch(error){
-   console.warn('[settle] live milestone check failed for',id,error?.message??error);
-  }finally{
-   liveMilestoneActive.delete(id);
-   if(liveMilestoneQueued.delete(id))scheduleLiveMilestoneSettlement(id);
-  }
- })());
+ if(liveMilestoneActive.has(id))liveMilestoneRerun.add(id);
+ else liveMilestonePending.add(id);
+ drainLiveMilestoneQueue();
 }
 
 // prices for one selection can arrive from two books at once ("10:…" and "12:L:…"): keep one
