@@ -373,7 +373,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   for(const limit of limits){try{await reserve(provider,limit.period,limit.limit);}catch(e){if(e.message==='STATS_QUOTA')await write('blocked:'+provider,{until:limit.until});throw e;}}
   const headers=s.header?{[s.header]:(s.prefix??'')+env[s.env]}:{};
   health.providers[provider]={...(health.providers[provider]??{}),lastRequestAt:new Date(now()).toISOString()};
-  const url=/^https?:\\/\\//i.test(String(path))?String(path):s.base+path;\n  const r=await request(url,{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0 KokosaStats/1.0',...headers},signal:AbortSignal.timeout(12000)});
+  const url=/^https?:\\/\\//i.test(String(path))?String(path):s.base+path;
+  const r=await request(url,{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0 KokosaStats/1.0',...headers},signal:AbortSignal.timeout(12000)});
   const headersOf=name=>r.headers?.get(name),resetAt=value=>{const n=Number(value);return value!=null&&Number.isFinite(n)&&n>0?n*1000:0;};
   let until=0;
   for(const [remaining,reset,fallback] of [['X-RateLimit-Remaining','X-RateLimit-Reset',dayEnd],['X-RateLimit-Month-Remaining','X-RateLimit-Month-Reset',monthEnd],['x-ratelimit-requests-remaining','x-ratelimit-requests-reset',dayEnd]]){
