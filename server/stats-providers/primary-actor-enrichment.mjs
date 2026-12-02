@@ -62,7 +62,7 @@ const dashboardGroup=e=>[e.kind??e.type,e.team,e.cardColor??e.card_color??''].jo
  * ambiguous same-minute order is rejected. This writes actor provenance only.
  */
 export async function enrichDashboardActors(matchId,source,dashboardFacts,events,{execute}={}){
- const id=Number(matchId),providers=new Set(['fotmob','bsd','apifootball','sportapi','goalapi','worldcup26']);
+ const id=Number(matchId),providers=new Set(['bsd','apifootball','sportapi','goalapi','worldcup26','livescore','cloudbet']);
  if(!Number.isSafeInteger(id)||id<=0||!providers.has(String(source).toLowerCase())||
     typeof execute!=='function'||!Array.isArray(dashboardFacts)||!Array.isArray(events))
   return {updated:0,reason:'UNVERIFIED_FIXTURE_OR_EVIDENCE'};
