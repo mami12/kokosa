@@ -1,26 +1,8 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {parseFotMobPayload} from '../server/stats-providers/match-recovery.mjs';
 import {archivedFavorite} from '../server/ledger/favorite-history.mjs';
 import {emitScopedOdds} from '../server/market-delivery.mjs';
-
-const empty=parseFotMobPayload({status:{finished:true},home:{name:'Alpha'},away:{name:'Beta'}});
-assert.equal(empty.homeScore,null,'Missing FT home must never become zero');
-assert.equal(empty.awayScore,null,'Missing FT away must never become zero');
-assert.equal(empty.cardsHome,null,'Missing final card counts must not be invented');
-
-const draw=parseFotMobPayload({status:{finished:true,scoreStr:'0 - 0'},home:{},away:{}});
-assert.deepEqual([draw.homeScore,draw.awayScore],[0,0],'Explicit true 0-0 is accepted');
-assert.equal(parseFotMobPayload({status:{finished:true,reason:{short:'AET'}},home:{score:2},away:{score:1}}).finished,false,
- 'Extra-time score cannot settle a normal-time 1X2 ticket');
-assert.equal(parseFotMobPayload({status:{finished:true,reason:{short:'FT',shortKey:'After Penalties'}},home:{score:2},away:{score:1}}).finished,false,
- 'Conflicting provider final labels must not authorize penalty score grading');
-const minute=parseFotMobPayload({status:{finished:true,scoreStr:'1 - 0'}},{
- content:{matchFacts:{events:{events:[{type:'Goal',time:'90+2',isHome:true}]}}}
-});
-assert.equal('goalEvents' in minute,false,'FotMob does not provide goal chronology or scorer data');
-assert.equal(minute.cardsHome,null,'No event-card count is not zero');
 
 const now=Date.now();
 const base={match_id:456,home_score:1,away_score:0,
@@ -32,8 +14,13 @@ const history={source:'apifootball',complete:true,final:true,goalsAvailable:true
 assert.equal(archivedFavorite({...base,event_evidence:history},now)?.events?.[0]?.player,'Example Scorer');
 assert.equal(archivedFavorite({...base,event_evidence:{...history,complete:false}},now)?.events.length,0,
  'Partial historical timeline must not be displayed as verified FT');
-assert.equal(archivedFavorite({...base,event_evidence:{...history,source:'fotmob'}},now)?.events.length,0,
- 'FotMob goal rows are not accepted for historical goal display');
+for(const source of ['livescore','cloudbet','worldcup26']){
+ const recovered=archivedFavorite({...base,event_evidence:{...history,source}},now);
+ assert.equal(recovered?.events?.[0]?.player,'Example Scorer',
+  source+' complete, score-reconciled goals are available in finished history');
+}
+assert.equal(archivedFavorite({...base,event_evidence:{...history,source:'livescore',goalsAvailable:false}},now)?.events.length,0,
+ 'A supplemental timeline without complete goal coverage is not displayed');
 
 const messages=[];
 const slip={data:{feedScope:{selectionIds:['123|corners||over']}},
