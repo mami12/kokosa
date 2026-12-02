@@ -303,7 +303,7 @@ export async function captureFinishedMatches() {
         if(!params)continue;
         try{
           const saved=await query(DASHBOARD_FINAL_RESULT_UPSERT,params);
-          if(saved.rows?.[0]?.inserted===true)stored++;
+          if((saved.rowCount??saved.rows?.length??0)>0)stored++;
         }catch(error){
           console.error('[settle] Dashboard final result archive failed for match',id,error.message);
         }
