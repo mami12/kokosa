@@ -13,7 +13,7 @@ const cards=[
  {team:'away',minute:70,seconds:4200,phase:'2H',card_color:'yellow'},
  {team:'away',minute:74,seconds:4440,phase:'Second Half',card_color:'red'},
  {team:'home',minute:120,seconds:7200,phase:'ET',card_color:'red'}
-]; // Regulation: home 2, away 3. H1 2 cards, H2 3 cards. ET is not regulation.
+]; // Regulation: home 2, away 3. H1 3 cards (including 45+), H2 2 cards. ET is not regulation.
 
 for(const [title,selection,mode,field,expected] of [
  ['Most Cards','1','most-team','side','home'],
@@ -35,8 +35,8 @@ for(const [title,selection,mode,field,expected] of [
   title==='Most Cards'&&selection==='1'?'LOST':
   title==='Most Cards'&&selection==='2'?'WON':
   title==='Most Cards'&&selection==='X'?'LOST':
-  title==='Highest scoring halve in cards'&&selection==='1st Half'?'LOST':
-  title==='Highest scoring halve in cards'&&selection==='2nd Half'?'WON':
+  title==='Highest scoring halve in cards'&&selection==='1st Half'?'WON':
+  title==='Highest scoring halve in cards'&&selection==='2nd Half'?'LOST':
   title==='Highest scoring halve in cards'&&selection==='Draw'?'LOST':
   title==='Both teams to receive cards'&&selection==='Yes'?'WON':
   title==='Both teams to receive cards'&&selection==='No'?'LOST':
