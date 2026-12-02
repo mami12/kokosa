@@ -1,0 +1,98 @@
+import './fixtures/isolated-casino-env.mjs';
+import assert from 'node:assert/strict';
+import {liveContract} from '../server/ledger/live-contract-rules.mjs';
+import {gradeCardComparisonFacts} from '../server/ledger/card-comparisons.mjs';
+import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
+import {marketEvidenceRequirement} from '../server/ledger/market-evidence-requirements.mjs';
+import {eventMarketRequirement} from '../server/ledger/event-market-policy.mjs';
+
+const cards=[
+ {team:'home',minute:10,seconds:610,phase:'1H',card_color:'yellow'},
+ {team:'away',minute:25,seconds:1500,phase:'First Half',card_color:'red'},
+ {team:'home',minute:47,seconds:2820,phase:'45+2',card_color:'yellow'},
+ {team:'away',minute:70,seconds:4200,phase:'2H',card_color:'yellow'},
+ {team:'away',minute:74,seconds:4440,phase:'Second Half',card_color:'red'},
+ {team:'home',minute:120,seconds:7200,phase:'ET',card_color:'red'}
+]; // Regulation: home 2, away 3. H1 2 cards, H2 3 cards. ET is not regulation.
+
+for(const [title,selection,mode,field,expected] of [
+ ['Most Cards','1','most-team','side','home'],
+ ['Most Cards','2','most-team','side','away'],
+ ['Most Cards','X','most-team','side','none'],
+ ['Highest scoring halve in cards','1st Half','most-half','choice',1],
+ ['Highest scoring halve in cards','2nd Half','most-half','choice',2],
+ ['Highest scoring halve in cards','Draw','most-half','choice',0],
+ ['Both teams to receive cards','Yes','both-teams','choice',true],
+ ['Both teams to receive cards','No','both-teams','choice',false],
+ ['Card shown in both halves','Yes','both-halves','choice',true],
+ ['Card shown in both halves','No','both-halves','choice',false]
+]){
+ const contract=liveContract({market_name:title,outcome_name:selection});
+ assert.equal(contract?.kind,'card-comparison',title+' must be admitted as an event contract');
+ assert.equal(contract.mode,mode,title+' comparison mode');
+ assert.equal(contract[field],expected,title+' parsed choice');
+ assert.equal(gradeCardComparisonFacts(contract,cards,{complete:true}),
+  title==='Most Cards'&&selection==='1'?'LOST':
+  title==='Most Cards'&&selection==='2'?'WON':
+  title==='Most Cards'&&selection==='X'?'LOST':
+  title==='Highest scoring halve in cards'&&selection==='1st Half'?'LOST':
+  title==='Highest scoring halve in cards'&&selection==='2nd Half'?'WON':
+  title==='Highest scoring halve in cards'&&selection==='Draw'?'LOST':
+  title==='Both teams to receive cards'&&selection==='Yes'?'WON':
+  title==='Both teams to receive cards'&&selection==='No'?'LOST':
+  title==='Card shown in both halves'&&selection==='Yes'?'WON':'LOST',
+  title+' '+selection);
+ assert.equal(gradeCardComparisonFacts(contract,cards,{complete:false}),null,
+  'Partial chronology cannot settle '+title);
+}
+
+// A tie refunds a two-way "Most Cards" quote. A quoted Draw changes it to a
+// real third outcome instead of a refund.
+const tieCards=[
+ {team:'home',minute:10,phase:'1H'},
+ {team:'away',minute:22,phase:'1H'}
+];
+const twoWay=liveContract({market_name:'Most Cards',outcome_name:'1'});
+assert.equal(gradeCardComparisonFacts(twoWay,tieCards,{complete:true}),'VOID');
+const threeWay=liveContract({market_name:'Most Cards',outcome_name:'1',cardDrawOffered:true});
+assert.equal(gradeCardComparisonFacts(threeWay,tieCards,{complete:true}),'LOST');
+const drawPick=liveContract({market_name:'Most Cards',outcome_name:'X',cardDrawOffered:true});
+assert.equal(gradeCardComparisonFacts(drawPick,tieCards,{complete:true}),'WON');
+
+// A minute-45 event without an explicit phase cannot be assigned to either half.
+assert.equal(gradeCardComparisonFacts(
+ liveContract({market_name:'Card shown in both halves',outcome_name:'Yes'}),
+ [...cards,{team:'home',minute:45,phase:null}],{complete:true}),null);
+
+// Period/event comparisons must never fall back to the ordinary final-score grader.
+const admission=eventMarketRequirement({market_name:'Most Cards'});
+assert.equal(admission,'EVENT_SEQUENCE_DATA_REQUIRED');
+const requirement=marketEvidenceRequirement({
+ market_name:'Most Cards',
+ live_contract:liveContract({market_name:'Most Cards',outcome_name:'2'})
+});
+assert.equal(requirement.type,'event-sequence');
+
+const execute=async(sql,args=[])=>{
+ if(sql.startsWith('with covered as'))return {rows:[{
+  home:2,away:3,total:5,count_home:2,count_away:3,through_minute:92,
+  complete:true,phase_ambiguous:false,open_recovery_gap:false,
+  observed_at:'2026-11-08T19:42:01Z',confirmed_at:'2026-11-08T19:42:00Z',
+  second_poll_at:'2026-11-08T19:42:01Z'
+ }]};
+ if(sql.includes('select minute,seconds,team,phase,card_color'))
+  return {rows:cards};
+ throw Error('Unexpected SQL '+sql.slice(0,140));
+};
+const officialResult={
+ source:'ZIZOBET',home_score:1,away_score:1,
+ cards_home:2,cards_away:3
+};
+assert.equal(await gradeStoredEventContract({
+ id:'00000000-0000-4000-8000-000000000003',
+ match_id:99,
+ live_contract:liveContract({market_name:'Most Cards',outcome_name:'2'})
+},officialResult,{execute}),'WON',
+ 'The primary event-fact grader must settle the accepted quote from complete Zizobet facts');
+
+console.log('PASS full-time and half card comparisons, draw refunds, phase ambiguity and primary event-fact settlement');
