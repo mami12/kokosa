@@ -8,6 +8,7 @@ import {gradeHalfExactFacts} from './half-exact-markets.mjs';
 import {gradeHalfCombination} from './half-combinations.mjs';
 import {gradePeriodGoalTotal} from './period-goal-totals.mjs';
 import {canonicalZizobetEventId} from './canonical-event-id.mjs';
+import {marketEvidenceRequirement} from './market-evidence-requirements.mjs';
 /**
  * Persistent PRIMARY-feed football incidents. Provider IDs and player names are
  * preserved verbatim. Only an incident list reconciled with the same provider's
@@ -611,7 +612,9 @@ function gradeOfficialCornerPeriodContract(contract,result){
 const DASHBOARD_FINAL_COUNT_KINDS=new Set(['over','under','exact','atLeast','range','team-total-goals']);
 async function gradeDashboardFinalCount(line,result,{execute}={}){
  const c=line?.live_contract;
- if(!c||!DASHBOARD_FINAL_COUNT_KINDS.has(c.kind)||!['goal','corner','card','foul'].includes(c.event)||
+ const requirement=marketEvidenceRequirement(line);
+ if(requirement.type!=='final-counter'||requirement.scope!=='full_time'||
+    !c||!DASHBOARD_FINAL_COUNT_KINDS.has(c.kind)||!['goal','corner','card','foul'].includes(c.event)||
     !result||String(result.source??'').toUpperCase()!=='ZIZOBET'||typeof execute!=='function')return null;
  const {rows}=await execute(`select dashboard_count_home,dashboard_count_away,
    dashboard_yellow_home,dashboard_yellow_away,dashboard_red_home,dashboard_red_away,
