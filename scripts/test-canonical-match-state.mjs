@@ -38,11 +38,13 @@ const state=buildCanonicalMatchState(8000079216911,{
    status:'confirmed-by-final-result',observed_at:'2026-12-01T21:44:58Z'},
   {id:2,observation_type:'event',kind:'goal',team:'away',
    before_count:0,after_count:1,counter_ordinal:1,phase:'second',
-   status:'confirmed-by-final-result',observed_at:'2026-12-02T00:25:00Z'}
+   status:'confirmed-by-final-result',observed_at:'2026-12-02T00:25:00Z',
+   canonical_event_id:'away-event-1',event_minute:null}
  ],
  eventTimeline:[
   {id:'a-goal',provider:'zizobet',kind:'goal',team:'home',minute:29,seconds:1740,phase:'first_half'},
-  {id:'b-goal',provider:'zizobet',kind:'goal',team:'away',minute:83,seconds:4980,phase:'second_half'}
+  {id:'b-goal',provider:'zizobet',kind:'goal',team:'away',minute:83,seconds:4980,
+   phase:'second_half',canonicalEventId:'away-event-1'}
  ],
  dashboardSnapshots:[
   {id:11,observed_at:'2026-12-01T21:44:58Z',phase:'first',observed_clock_minute:45,
