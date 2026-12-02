@@ -1087,10 +1087,12 @@ export function gradeFromAcceptedCounters(contract,frame={}){
   return null;
  }
  if(['half-total','period-goal-total'].includes(contract.kind)){
-  // The match-wide counters are exact first-half counters only while 1H
-  // remains open. Second-half totals require their own period evidence.
-  if(contract.half!==1||!Number.isFinite(Number(frame.clock))||Number(frame.clock)>=45)
-   return null;
+  // Live match counters are an exact 1H snapshot only while the first half
+  // is open. After HT, accept them only when supplied by the separately
+  // confirmed half-time result path, never from cumulative 2H counters.
+  const halfClosed=frame.halfTimeConfirmed===true&&frame.phase==='halftime';
+  if(contract.half!==1||!halfClosed&&
+     (!Number.isFinite(Number(frame.clock))||Number(frame.clock)>=45))return null;
   const colorPair=contract.cardColor?frame.teams?.[contract.cardColor+'Card']:null;
   if(contract.cardColor&&
      (contract.event!=='card'||frame.cardColorsVerified!==true||!colorPair))return null;
@@ -1100,17 +1102,32 @@ export function gradeFromAcceptedCounters(contract,frame={}){
   const count=contract.side==='home'?home:contract.side==='away'?away:home+away;
   if(contract.kind==='half-total'){
    if(!Number.isFinite(contract.threshold)||!['over','under'].includes(contract.choice))return null;
-   return count>contract.threshold?
-    (contract.choice==='over'?'WON':'LOST'):null;
+   if(count>contract.threshold)return contract.choice==='over'?'WON':'LOST';
+   if(!halfClosed)return null;
+   if(Number.isInteger(contract.threshold)&&count===contract.threshold)return 'VOID';
+   return contract.choice==='over'?'LOST':'WON';
   }
   const selection=contract.selection,target=Number(contract.target);
   if(selection==='over'||selection==='under'){
    if(!Number.isFinite(target))return null;
-   return count>target?(selection==='over'?'WON':'LOST'):null;
+   if(count>target)return selection==='over'?'WON':'LOST';
+   if(!halfClosed)return null;
+   if(Number.isInteger(target)&&count===target)return 'VOID';
+   return selection==='over'?'LOST':'WON';
   }
-  if(selection==='atLeast')return Number.isSafeInteger(target)&&count>=target?'WON':null;
-  if(selection==='exact')return Number.isSafeInteger(target)&&count>target?'LOST':null;
-  if(selection==='range')return Number.isSafeInteger(contract.max)&&count>contract.max?'LOST':null;
+  if(selection==='atLeast'){
+   if(!Number.isSafeInteger(target))return null;
+   return count>=target?'WON':halfClosed?'LOST':null;
+  }
+  if(selection==='exact'){
+   if(!Number.isSafeInteger(target))return null;
+   return count>target?'LOST':halfClosed?(count===target?'WON':'LOST'):null;
+  }
+  if(selection==='range'){
+   if(!Number.isSafeInteger(contract.min)||!Number.isSafeInteger(contract.max))return null;
+   if(count>contract.max)return 'LOST';
+   return halfClosed?(count>=contract.min?'WON':'LOST'):null;
+  }
   return null;
  }
  const base=contract.baseline;
