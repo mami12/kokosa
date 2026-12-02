@@ -47,13 +47,14 @@ const candidate=(raw,section={},provider)=>{
   NED:'Netherlands',NLD:'Netherlands',BEL:'Belgium',TUR:'Turkey',USA:'United States',MEX:'Mexico',
   ARG:'Argentina',BRA:'Brazil',ALB:'Albania',GRE:'Greece',GRC:'Greece'};
  const countryName=first(v.Cnm,s.Cnm,v.Csnm,s.Csnm,v.countryName,v.country_name,
-  name(v.country),name(v.region),v.Rnm,s.Rnm,v.Ctry,countryByCode[countryCode]);
+  name(v.country),name(v.region),name(v.competition?.category),v.competition?.categoryName,
+  v.Rnm,s.Rnm,v.Ctry,countryByCode[countryCode]);
  const europeanCup=/^(?:champions-league|europa-league|conference-league|uefa-champions-league|uefa-europa-league)$/i
   .test(String(first(v.Ccd,s.Ccd,'')).replace(/[^a-z-]/gi,''));
  const comp=first(leagueName,europeanCup?countryName:stageName,countryName);
  const country=europeanCup?null:countryName;
  let start=first(v.start,v.startAt,v.start_at,v.startTime,v.start_time,v.kickoff,v.kickoffTime,
-  v.kickoff_time,v.date,v.utcTime,v.utc_time,v.Esdt,v.Esd,s.start,s.date);
+  v.kickoff_time,v.startsAt,v.starts_at,v.date,v.utcTime,v.utc_time,v.Esdt,v.Esd,s.start,s.date);
  start=provider==='livescore'?liveScorePacked(start):epoch(start);
  return {id:String(id),home:String(homeName),away:String(awayName),start,
   competition:comp==null?null:String(comp),country:country==null?null:String(country),
