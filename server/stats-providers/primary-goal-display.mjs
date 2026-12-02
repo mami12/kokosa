@@ -3,7 +3,7 @@ import {groupGoalsIntoIntervals} from './display-stats.mjs';
 /**
  * Display-only reconciliation. Zizobet owns goal identity, clock, score and
  * chronology. AiScore/approved supplemental actor mappings may add a name to
- * an existing primary incident; FotMob is never a source of goal or scorer data.
+ * an existing primary incident; supplemental feeds never create goal/scorer data.
  * This never writes a bet verdict or introduces a synthetic event.
  */
 const validCount=value=>value!==null&&value!==undefined&&value!==''&&
