@@ -224,7 +224,7 @@ try{
   await h.service.tick();assert.equal(h.calls.length,0);h.verify();
  }
  {
-  const h=await harness({rows:[row(101,{feed_status:'FT'})]});await h.bet(101);
+  const h=await harness({env:{BSD_API_KEY:'test-key'},rows:[row(101,{feed_status:'FT'})]});await h.bet(101);
   await database.query("update app_ticket_line set market_name='Total Corners Over/Under' where match_id=101");
   await database.query('insert into app_match_result(match_id,home_score,away_score) values(101,0,0)');
   const oldFetch=globalThis.fetch;globalThis.fetch=async()=>new Response('{}',{status:503});
