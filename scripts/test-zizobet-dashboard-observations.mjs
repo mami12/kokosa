@@ -531,8 +531,16 @@ assert.deepEqual(recoveredCorners.map(row=>row.event_minute),[4,9]);
 assert.ok(recoveredCorners.every(row=>row.minute_source==='zizobet_timeline'));
 const recoveredAwayCorner=db.observations.find(row=>row.match_id===8809&&row.kind==='corner'&&
  row.team==='away'&&row.observation_type==='event');
-assert.equal(recoveredAwayCorner.event_minute,10);
-assert.equal(recoveredAwayCorner.minute_source,'zizobet_timeline');
+assert.equal(recoveredAwayCorner.event_minute,2,
+ 'a single Dashboard-observed increment keeps its supplied match-clock minute');
+assert.equal(recoveredAwayCorner.event_seconds,120,
+ 'the Dashboard occurrence seconds remain the canonical event time');
+assert.equal(recoveredAwayCorner.minute_source,'zizobet_dashboard',
+ 'Timeline enrichment must not replace the primary Dashboard event clock');
+assert.equal(recoveredAwayCorner.payload.timelineConfirmation.minute,10,
+ 'the later Timeline minute is retained separately as enrichment evidence');
+assert.equal(recoveredAwayCorner.payload.timelineConfirmation.seconds,2,
+ 'the later Timeline seconds are retained separately as enrichment evidence');
 assert.equal(new Date(db.coverage.find(row=>row.match_id===8809&&row.kind==='corner')?.confirmed_at).toISOString(),at(130));
 
 // 10. A final-result conflict is limited to the affected Dashboard observation.
