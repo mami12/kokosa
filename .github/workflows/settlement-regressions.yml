@@ -69,6 +69,8 @@ jobs:
       - run: npm ci
       - run: node scripts/test-feed-delivery.mjs
       - run: npm run test:settlement-focused
+      # Ticket-scoped secondary provider requests and unified source chronology.
+      - run: node scripts/test-triggered-live-incidents.mjs && node scripts/test-ticket-incident-trigger.mjs && node scripts/test-ticket-incident-requeue.mjs && node scripts/test-triggered-live-incident-timeline.mjs
       - run: npm run test:historical-settlement
       - run: npm run test:selection-market
       - run: node scripts/test-football-competitions.mjs && node scripts/test-configured-feed-competitions.mjs && node scripts/test-board-settings.mjs && node scripts/test-board-settings-api.mjs && npm run test:matches && npm run test:match-order

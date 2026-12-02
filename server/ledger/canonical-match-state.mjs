@@ -142,8 +142,41 @@ function canonicalEvent(row) {
    row.confirmed===true||row.confirmed_at!=null||row.coverage_confirmed_at!=null||row.verified===true?'confirmed':'unconfirmed'),
   confirmed:row.confirmed===true||row.confirmed_at!=null||
    row.coverage_confirmed_at!=null||row.verified===true,
-  canonicalEventId:row.canonical_event_id??row.canonicalEventId??null
+  canonicalEventId:row.canonical_event_id??row.canonicalEventId??null,
+  alsoReportedBy:Array.isArray(row.alsoReportedBy)?[...new Set(row.alsoReportedBy.map(String))]:[],
+  sourceRefs:Array.isArray(row.sourceRefs)?row.sourceRefs:[],
+  displayOnly:row.displayOnly===true,
+  addedMinute:count(row.addedMinute??row.added_minute)
  };
+}
+
+
+function canonicalSupplementalStatistics(rows=[]) {
+ return (Array.isArray(rows)?rows:[]).flatMap(row=>{
+  const source=String(row?.provider??'').trim().toLowerCase();
+  if(!source)return [];
+  const raw=safeObject(row.statistics??row.values);
+  const statistics={};
+  for(const [kind,value] of Object.entries(raw)){
+   if(!value||typeof value!=='object')continue;
+   const home=value.home,away=value.away;
+   const valid=v=>v!=null&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
+   if(valid(home)&&valid(away))statistics[kind]={home:Number(home),away:Number(away)};
+  }
+  const rawScore=safeObject(row.score);
+  const score=rawScore.home!=null&&rawScore.away!=null&&
+   count(rawScore.home)!=null&&count(rawScore.away)!=null
+    ?{home:count(rawScore.home),away:count(rawScore.away)}:null;
+  return [{
+   provider:source,fixtureId:row.fixtureId==null?null:String(row.fixtureId),
+   observedAt:row.observedAt??null,scope:'provider_reported_match_total',
+   statistics,score,phase:row.phase??null,
+   eventCount:count(row.eventCount)??0,
+   // This is an informational snapshot, never merged into primary counters
+   // or per-market settlement readiness.
+   settlementAuthority:false
+  }];
+ });
 }
 
 /**
@@ -202,6 +235,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
  const observations=(data.dashboardObservations??data.observations??[]).map(canonicalObservation);
  const snapshots=(data.dashboardSnapshots??data.snapshots??[]).map(canonicalSnapshot);
  const coverage=canonicalCoverage(data.eventCoverage??data.coverage??[]);
+ const supplementalStatistics=canonicalSupplementalStatistics(data.supplementalStatistics??[]);
  const eventFacts=(data.eventFacts??data.events??[]).map(canonicalEvent).filter(event=>event.id&&event.kind);
  const timeline=sortEvents(data.eventTimeline??result?.event_evidence?.events??[]);
  const timelineEvents=timeline.map(event=>canonicalEvent({
@@ -251,6 +285,10 @@ export function buildCanonicalMatchState(matchId,data={}) {
    observedClockMinute:event.observedClockMinute??old.observedClockMinute,
    observedClockSecond:event.observedClockSecond??old.observedClockSecond,
    confirmed:old.confirmed||event.confirmed,
+   alsoReportedBy:[...new Set([...(old.alsoReportedBy??[]),...(event.alsoReportedBy??[])])],
+   sourceRefs:[...(old.sourceRefs??[]),...(event.sourceRefs??[])].filter((ref,index,all)=>
+    ref&&all.findIndex(item=>item?.provider===ref.provider&&item?.eventId===ref.eventId)===index),
+   displayOnly:old.displayOnly===true&&event.displayOnly===true,
    status:old.confirmed||event.confirmed?'confirmed':event.status??old.status
   });
  }
@@ -338,7 +376,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
    source:source||null,eventCoverage:coverage,eventFacts,timeline,
    dashboardObservations:observations,dashboardSnapshots:snapshots,
    halfTime:storedHalf?{...storedHalf,evidence:storedHalfProof}:null,
-   statistics:stats
+   statistics:stats,supplementalStatistics
   },
   per_market_readiness:perMarketReadiness,
   periodScopes,

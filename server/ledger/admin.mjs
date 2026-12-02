@@ -553,7 +553,7 @@ const listTickets = (scoped) =>
           "from app_match_event_coverage where match_id=any($1::bigint[]) "+
           "and provider in ('zizobet','zizobet-dashboard','fotmob') and kind in ('goal','corner','card','foul') "+
           "order by match_id,kind,provider",[matchIds])).rows;
-        const byMatch=new Map(),eventsByMatch=new Map();
+        const byMatch=new Map(),eventsByMatch=new Map(),supplementalStatisticsByMatch=new Map();
         const resultRows=(await query("select * from app_match_result where match_id=any($1::bigint[])",[matchIds])).rows;
         const resultByMatch=new Map(resultRows.map(row=>[String(row.match_id),row]));
         const penaltyRows=(await query("select match_id,home_team,away_team,home_score,away_score,base_home_score,base_away_score,source,recorded_at from app_match_penalty_result where match_id=any($1::bigint[])",[matchIds])).rows;
@@ -625,24 +625,33 @@ const listTickets = (scoped) =>
             canonicalEventId:detail.canonicalEventId??detail.canonical_event_id??null,verified:false
           });
         }
-        const supplemental=(await query(`select match_id,provider_event_id,kind,team,minute,added_minute,
-            seconds,player_name,card_color,raw
+        const supplemental=(await query(`select match_id,provider,provider_event_id,kind,team,minute,added_minute,
+            seconds,player_name,card_color,phase,own_goal,penalty,raw
           from app_supplemental_match_incident
-          where match_id=any($1::bigint[]) and provider='fotmob' and active=true
-            and kind in ('goal','corner','card') and team in ('home','away') and minute is not null
-          order by match_id,minute,added_minute nulls first,seconds nulls first,source_order`,[matchIds])).rows;
+          where match_id=any($1::bigint[])
+            and provider in ('fotmob','livescore','cloudbet','worldcup26')
+            and active=true and kind in ('goal','corner','card')
+            and team in ('home','away') and minute is not null
+          order by match_id,minute,added_minute nulls first,seconds nulls first,provider,source_order`,[matchIds])).rows;
         for(const row of supplemental){
           const id=String(row.match_id),eventId=String(row.provider_event_id);
           if(!eventsByMatch.has(id))eventsByMatch.set(id,[]);
           const events=eventsByMatch.get(id);
-          if(events.some(event=>event.provider==='fotmob'&&event.id===eventId))continue;
+          const provider=String(row.provider??'fotmob');
+          if(events.some(event=>event.provider===provider&&event.id===eventId))continue;
           let raw=row.raw??{};if(typeof raw==='string'){try{raw=JSON.parse(raw);}catch{raw={};}}
           const added=Number(row.added_minute)||0;
-          events.push({id:eventId,provider:'fotmob',kind:String(row.kind),team:String(row.team),
+          const ownGoal=typeof row.own_goal==='boolean'?row.own_goal:
+            typeof raw?.ownGoal==='boolean'?raw.ownGoal:
+            typeof raw?.isOwnGoal==='boolean'?raw.isOwnGoal:null;
+          const penalty=typeof row.penalty==='boolean'?row.penalty:
+            typeof raw?.penalty==='boolean'?raw.penalty:
+            typeof raw?.isPenalty==='boolean'?raw.isPenalty:null;
+          events.push({id:eventId,provider,kind:String(row.kind),team:String(row.team),
             minute:Number(row.minute),addedMinute:added,
             minuteLabel:added>0?`${Number(row.minute)}+${added}`:String(row.minute),
             seconds:row.seconds==null?null:Number(row.seconds),playerName:row.player_name??null,
-            cardColor:row.card_color??null,ownGoal:raw?.ownGoal===true||raw?.isOwnGoal===true,
+            cardColor:row.card_color??null,ownGoal,penalty,phase:row.phase??null,
             verified:false,displayOnly:true});
         }
         for(const [id,events] of eventsByMatch)
@@ -692,6 +701,28 @@ const listTickets = (scoped) =>
             finalConfirmation:row.final_confirmation??null,finalConfirmedAt:row.final_confirmed_at??null
           });
         }
+        // Keep provider aggregate statistics source-separated. These are
+        // audit references only and are never merged into Zizobet counters.
+        const statisticSnapshots=(await query(`select distinct on (match_id,provider)
+            match_id,provider,provider_fixture_id,payload,observed_at
+          from app_supplemental_match_snapshot
+          where match_id=any($1::bigint[])
+            and provider in ('fotmob','livescore','cloudbet','worldcup26')
+          order by match_id,provider,observed_at desc`,[matchIds])).rows;
+        for(const row of statisticSnapshots){
+          const id=String(row.match_id);
+          let payload=row.payload??{};
+          if(typeof payload==='string'){try{payload=JSON.parse(payload);}catch{payload={};}}
+          const statistics=payload?.statistics??payload?.stats??{};
+          if(!statistics||typeof statistics!=='object'||Array.isArray(statistics))continue;
+          if(!supplementalStatisticsByMatch.has(id))supplementalStatisticsByMatch.set(id,[]);
+          supplementalStatisticsByMatch.get(id).push({
+            provider:String(row.provider),fixtureId:String(row.provider_fixture_id??''),
+            observedAt:row.observed_at??null,statistics,
+            score:payload?.score??null,phase:payload?.phase??null,
+            eventCount:Array.isArray(payload?.events)?payload.events.length:0
+          });
+        }
         // Every ticket is a separate API object, but evidence belongs to the
         // fixture. Attach the same match-keyed evidence map to every ticket so
         // the ticket that was recorded from Dashboard and the ticket that was
@@ -702,7 +733,8 @@ const listTickets = (scoped) =>
           dashboardByMatch,
           resultByMatch,
           penaltyByMatch,
-          halfTimeByMatch
+          halfTimeByMatch,
+          supplementalStatisticsByMatch
         });
       }catch(error){
         console.warn('[admin tickets] event coverage lookup failed:',error?.message??error);

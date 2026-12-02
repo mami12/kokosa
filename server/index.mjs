@@ -1258,8 +1258,15 @@ async function boot() {
       },
       onDashboardObservation:payload=>{
         if(!ledgerReady||shuttingDown)return;
-        trackBackground(archiveZizobetDashboardObservation(payload)
-          .catch(error=>console.warn('[zizobet] Dashboard observation:',payload?.matchId,error?.message)));
+        // First compare with the PREVIOUS persisted Dashboard frame, then archive
+        // this frame. Only a new goal/corner/card delta on a match with a PENDING
+        // ticket schedules secondary provider reads (10s debounce in stats service).
+        trackBackground((async()=>{
+          try{await statsProviders.observeDashboardIncident(payload);}
+          catch(error){console.warn('[stats] ticket-scoped incident trigger:',payload?.matchId,error?.message);}
+          try{await archiveZizobetDashboardObservation(payload);}
+          catch(error){console.warn('[zizobet] Dashboard observation:',payload?.matchId,error?.message);}
+        })());
       },
       onInfo:async info=>{
         // Archive the exact primary event list delivered to Match statistics and

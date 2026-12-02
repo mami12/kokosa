@@ -31,8 +31,12 @@ type TimelineEvent = {
   playerName?: string | null;
   cardColor?: string | null;
   ownGoal?: boolean | null;
+  penalty?: boolean | null;
   phase?: string | null;
   verified?: boolean;
+  displayOnly?: boolean;
+  alsoReportedBy?: string[];
+  sourceRefs?: { provider: string; eventId: string; displayOnly?: boolean }[];
 };
 type EventCoverage = {
   provider?: string;
@@ -375,11 +379,16 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
   const canonicalDashboardObservations = canonicalEvidence?.dashboardObservations;
   const dashboardObservations = Array.isArray(canonicalDashboardObservations) && canonicalDashboardObservations.length > 0
     ? canonicalDashboardObservations : item.dashboardObservations ?? [];
+  const supplementalStatistics = Array.isArray(canonicalEvidence?.supplementalStatistics)
+    ? canonicalEvidence.supplementalStatistics : [];
   const coverageLabels: Record<string, string> = { goal: 'Gola', corner: 'Kornera', card: 'Kartona', foul: 'Faulle' };
   const providerLabels: Record<string, string> = {
     zizobet: 'ZIZOBET · burimi kryesor',
     'zizobet-dashboard': 'ZIZOBET DASHBOARD · numëruesi kryesor',
-    fotmob: 'FOTMOB · verifikim alternativ'
+    fotmob: 'FOTMOB · verifikim alternativ',
+    livescore: 'LIVESCORE · verifikim alternativ',
+    cloudbet: 'CLOUDBET · verifikim alternativ',
+    worldcup26: 'WORLDCUP26 · arkiv alternativ'
   };
   const providers = [...new Set([
     ...coverage.map(entry => String(entry.provider ?? 'zizobet').toLowerCase()),
@@ -479,6 +488,8 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                             <span className="font-semibold text-white">Rezultati: {scoreAfterGoal.get(key)}</span>
                           )}
                           {event.playerName && <span className="font-medium text-white">{event.playerName}</span>}
+                          {event.ownGoal === true && <span>Autogol</span>}
+                          {event.penalty === true && <span>Penallti</span>}
                           {event.cardColor && <span>{event.cardColor === 'red' ? 'I kuq' : 'I verdhë'}</span>}
                           {event.phase && <span>· {eventPhaseLabel(event.phase)}</span>}
                           {relation && (
@@ -487,8 +498,18 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                             </span>
                           )}
                           <span className={event.verified ? 'text-emerald-300' : 'text-amber-300'}>
-                            · {event.verified ? 'E konfirmuar' : 'E arkivuar, pa konfirmim'}
+                            · {event.verified ? 'E konfirmuar nga burimi kryesor' : 'E arkivuar, pa konfirmim'}
                           </span>
+                          {!!event.alsoReportedBy?.length && (
+                            <span className="text-sky-300" title={(event.sourceRefs ?? []).map(ref => ref.provider + ':' + ref.eventId).join(' · ')}>
+                              · Raportuar gjithashtu nga: {[...new Set(event.alsoReportedBy)].map(source =>
+                                providerLabels[source] ?? source.toUpperCase()
+                              ).join(', ')}
+                            </span>
+                          )}
+                          {event.displayOnly === true && (
+                            <span className="text-amber-300">· Vetëm referencë, jo provë shlyerjeje</span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -509,6 +530,54 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
             Kjo nuk provon se nuk pati ngjarje. Pa një kronologji të verifikuar, tregjet që varen nga renditja mbeten në pritje.
           </p>
         </div>
+      )}
+      {supplementalStatistics.length > 0 && (
+        <section className="rounded-lg border border-sky-500/25 bg-sky-500/5 p-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-bold text-white">Statistikat e raportuara nga burimet alternative</div>
+            <span className="text-[10px] text-amber-200">Nuk zëvendësojnë statistikat Zizobet dhe nuk shlyejnë bileta</span>
+          </div>
+          {supplementalStatistics.map((source: any) => {
+            const labels: Record<string, string> = {
+              corners: 'Kornera', yellow: 'Kartona të verdhë', red: 'Kartona të kuq',
+              cards: 'Gjithsej kartona', fouls: 'Faulle', shots: 'Gjuajtje',
+              shotsOnTarget: 'Gjuajtje në kuadrat', possession: 'Mbajtja e topit',
+              goalKicks: 'Goditje nga porta',
+            };
+            const rows = Object.entries(source.statistics ?? {}).filter(([, value]: [string, any]) =>
+              value && value.home != null && value.away != null
+            );
+            return (
+              <div key={source.provider + ':' + source.fixtureId} className="rounded-md border border-tertiary bg-primary/70 p-2 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-white">{providerLabels[String(source.provider).toLowerCase()] ?? String(source.provider).toUpperCase()}</span>
+                  <span className="text-[10px] text-text-secondary">
+                    {source.observedAt ? 'Lexuar: ' + formatDateTime(source.observedAt) : ''}
+                    {source.fixtureId ? ' · ID provider: ' + source.fixtureId : ''}
+                  </span>
+                </div>
+                {source.score && source.score.home != null && source.score.away != null && (
+                  <div className="text-[11px] text-text-secondary">
+                    Rezultati i raportuar nga provider-i: <span className="font-semibold text-white">{source.score.home}–{source.score.away}</span>
+                  </div>
+                )}
+                {rows.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+                    {rows.map(([key, value]: [string, any]) => (
+                      <div key={key} className="rounded border border-tertiary/70 bg-secondary/40 px-2 py-1.5">
+                        <div className="text-[10px] text-text-secondary">{labels[key] ?? key}</div>
+                        <div className="text-xs font-bold tabular-nums text-white">{value.home}–{value.away}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-text-secondary">Ky provider nuk raportoi statistika aggregate të lexueshme për këtë ndeshje.</p>
+                )}
+                <p className="text-[10px] text-amber-200">Snapshot informues · Scope: ndeshja sipas provider-it · Jo burim autoritativ për settlement</p>
+              </div>
+            );
+          })}
+        </section>
       )}
       {item.penaltyShootoutResult && (
         <section className="rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 space-y-2">

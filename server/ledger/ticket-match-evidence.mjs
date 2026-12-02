@@ -18,6 +18,7 @@ export function attachTicketMatchEvidence(tickets, {
   resultByMatch = new Map(),
   penaltyByMatch = new Map(),
   halfTimeByMatch = new Map(),
+  supplementalStatisticsByMatch = new Map(),
 } = {}) {
   for (const ticket of tickets ?? []) {
     const matchEvidenceById = {};
@@ -31,6 +32,7 @@ export function attachTicketMatchEvidence(tickets, {
         eventCoverage: coverageByMatch.get(matchId) ?? [],
         eventTimeline: timelineByMatch.get(matchId) ?? [],
         dashboardObservations: dashboardByMatch.get(matchId) ?? [],
+        supplementalStatistics: supplementalStatisticsByMatch.get(matchId) ?? [],
       };
       const penaltyRow=penaltyByMatch.get(matchId)??null;
       line.penaltyShootoutResult=penaltyRow?{
@@ -51,7 +53,8 @@ export function attachTicketMatchEvidence(tickets, {
         halfTime:halfTimeByMatch.get(matchId)??null,
         eventCoverage:evidence.eventCoverage,
         eventTimeline:evidence.eventTimeline,
-        dashboardObservations:evidence.dashboardObservations
+        dashboardObservations:evidence.dashboardObservations,
+        supplementalStatistics:evidence.supplementalStatistics
       });
       canonicalMatchStateById[matchId]=canonicalState;
       line.canonicalMatchState=canonicalState;
