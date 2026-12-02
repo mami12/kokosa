@@ -29,7 +29,7 @@ const supplementalSnapshot=values=>Object.fromEntries(supplementalStats
 const finished=row=>row.final===true||[row.status,row.service,row.feed_status].some(value=>/^(?:ft|full.?time|finished|ended|cancelled|canceled|after (?:match|penalt(?:y|ies)))(?:\b|$)/i.test(String(value??'')));
 const live=row=>!finished(row)&&String(row.service??row.status).toUpperCase()==='LIVE';
 export const providerUrls=Object.fromEntries(Object.entries(specs).map(([k,v])=>[k,v.base]));
-export function createStatsService({runQuery=query,env=process.env,request=fetch,now=Date.now,saveEvidence,persistGoalFacts,persistTimedFacts,loadMatch,loadSnapshots,getWatchIds,getEventWatchIds}={}){
+export function createStatsService({runQuery=query,env=process.env,request=fetch,now=Date.now,setTimeoutFn=setTimeout,clearTimeoutFn=clearTimeout,saveEvidence,persistGoalFacts,persistTimedFacts,loadMatch,loadSnapshots,getWatchIds,getEventWatchIds}={}){
  let initFlight,busy=false,active=0;const offers=new Map(),inflight=new Map();
  const viewed=new Map(),observed=new Map(),urgent=new Set();
  const realtime=()=>env.STATS_REALTIME_ENABLED!=='false';
@@ -287,7 +287,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  const dispatchIncidentJob=async id=>{
   const job=incidentPending.get(id);if(!job)return;
   if(incidentFlights.has(id)||incidentActive>=2){
-   const timer=setTimeout(()=>void dispatchIncidentJob(id),Math.max(1000,incidentDebounceMs()));
+   const timer=setTimeoutFn(()=>void dispatchIncidentJob(id),Math.max(1000,incidentDebounceMs()));
    incidentTimers.set(id,timer);return;
   }
   incidentPending.delete(id);incidentTimers.delete(id);
@@ -312,7 +312,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   const changes=await dashboardIncidentChanges(payload);
   if(!changes.length)return {scheduled:false,reason:'NO_INCIDENT_DELTA'};
   if(!await activeTicketForMatch(id)){
-   const timer=incidentTimers.get(id);if(timer)clearTimeout(timer);
+   const timer=incidentTimers.get(id);if(timer)clearTimeoutFn(timer);
    incidentTimers.delete(id);incidentPending.delete(id);
    return {scheduled:false,reason:'NO_ACTIVE_TICKET'};
   }
@@ -322,7 +322,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   for(const change of changes){job.kinds.add(change.kind);job.changes.push(change);}
   job.lastPayload=payload;
   if(!incidentTimers.has(id)){
-   const timer=setTimeout(()=>void dispatchIncidentJob(id),incidentDebounceMs());
+   const timer=setTimeoutFn(()=>void dispatchIncidentJob(id),incidentDebounceMs());
    incidentTimers.set(id,timer);
   }
   return {scheduled:true,matchId:id,delayMs:incidentDebounceMs(),kinds:[...job.kinds]};
