@@ -167,7 +167,7 @@ function kindOf(e){
  return null;
 }
 function sideOf(e,fixture){
- const values=[e.side,e.teamSide,e.team_side,e.homeAway,e.home_away,e.TeamSide,e.Ts,
+ const values=[e.side,e.teamSide,e.team_side,e.homeAway,e.home_away,e.TeamSide,e.Ts,typeof e.team==='string'?e.team:null,
   e.competitor?.side,e.team?.side];
  for(const value of values){
   const s=String(value??'').trim().toLowerCase();
@@ -274,7 +274,7 @@ function liveScoreIncidents(detail){
    rows.push({type,team,minute:item.Min??item.minute??item.Mn,
     addedMinute:item.AddedMin??item.addedMinute??item.InjuryTime??0,
     player:{name:item.Pn??item.playerName??null,id:item.Aid??item.playerId??null},
-    eventId:item.Id??item.ID??item.EventId??(String(item.Sor??'')+'-'+code),
+    eventId:item.Id??item.ID??item.EventId??(String(item.Sor??item.sort??[item.Min??item.minute??item.Mn,item.Aid??item.playerId??item.Pn??'']).replaceAll(',','-')+'-'+code),
     cardType:/yellow/.test(type)?'yellow':/red/.test(type)?'red':null,
     ownGoal:type==='own goal',penalty:type==='penalty goal',
     phase:/shootout/.test(type)?'penalties':item.Phase??item.phase??null,
