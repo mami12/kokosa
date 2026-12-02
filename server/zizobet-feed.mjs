@@ -79,9 +79,11 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   const previousPhase=parsed(previousSignal?.phase);
   const previousScore=parsed(previousSignal?.score);
   const previousFeedStatus=parsed(previousSignal?.feedStatus);
-  const info=infoOf(row,game,meta,{penaltyPhase:previousPhase==='penalties',
-   awaitingPenaltyPhase:isAwaitingZizobetPenalty(previousFeedStatus)}),signal={};
   const providerStatus=Number(game.EventStatus??game.MatchStatusID);
+  const statusName=meta.statuses.get('1_'+providerStatus)??'';
+  const awaitingPenaltyPhase=!statusName&&isAwaitingZizobetPenalty(previousFeedStatus);
+  const info=infoOf(row,game,meta,{penaltyPhase:previousPhase==='penalties',
+   awaitingPenaltyPhase}),signal={};
   if(Number.isFinite(providerStatus))signal.providerStatus=providerStatus;
   if(typeof info.feedStatus==='string'&&info.feedStatus.trim())
    signal.feedStatus=info.feedStatus.trim().toLowerCase();
@@ -90,7 +92,6 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    game.MatchTime==null?null:Number(game.MatchTime);
   if(Number.isFinite(clockMinute)&&clockMinute>=0)
    signal.clock={minute:Math.floor(clockMinute),second:rawClock?Number(rawClock[2]):null};
-  const statusName=meta.statuses.get('1_'+providerStatus)??'';
   const phase=classifyZizobetPhase({phaseLabel:statusName,feedStatus:info.feedStatus,
    clockMinute,previousPhase});
   signal.phase=phase;
@@ -353,7 +354,11 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    const id=Number(g.ID),previous=games.get(id);
    const statusId=Number(g.EventStatus??g.MatchStatusID);
    const statusName=meta.statuses.get('1_'+statusId)??'';
-   r.status=isFinalZizobetMatch(g,statusName)?'ended':'live';rows.push(r);
+   const priorSignal=headerEventSignals.get(id);
+   let priorFeedStatus=null;
+   try{priorFeedStatus=JSON.parse(priorSignal?.feedStatus??'null');}catch{}
+   const effectiveStatusName=statusName||priorFeedStatus||'';
+   r.status=isFinalZizobetMatch(g,effectiveStatusName)?'ended':'live';rows.push(r);
    // A delayed catalogue cannot roll back a newer detail or resurrect FT.
    if(previous?.live&&(previous.row.status==='ended'||startedAt<(versions.get(r.match_id)??0)))continue;
    if(Array.isArray(previous?.row?.raw?.eventTimeline))r.raw={...r.raw,eventTimeline:previous.row.raw.eventTimeline};
