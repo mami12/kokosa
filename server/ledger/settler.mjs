@@ -16,7 +16,7 @@ import {isPlayerOfferMarket} from '../market-policy.mjs';
 import {gradeEventLine,needsEvents,gradeClosedCornerWindow,loadEventEvidence} from './event-evidence.mjs';
 import { getMatchById } from '../matches.mjs';
 import { getResult, getPenaltyShootoutResult, captureFinishedMatches, unsettledMatchIds } from './results.mjs';
-import {captureHalfTimeResults} from './halftime-results.mjs';
+import {captureHalfTimeResults,captureDashboardHalfTimeResults} from './halftime-results.mjs';
 import { chargeManagerCommission, refundManagerCommission } from './manager-finance.mjs';
 import { isResultBttsMarket, parseResultBttsOutcome, gradeResultBtts } from './result-btts.mjs';
 import {isOrTotalMarket,parseOrTotalSelection,gradeOrTotalSelection} from './or-total-combinations.mjs';
@@ -1837,12 +1837,12 @@ export async function settleVerifiedHalftimes({
  runQuery=query,update=updatePendingLine,recalc=recalcTicket
 }={}){
  const rows=await nextHalfTimeLines(runQuery,[
-  'select l.*,t.placed_at,h.home_team,h.away_team,h.half_home_score,h.half_away_score,h.statistics,h.confirmed_at,h.first_seen_at',
+  'select l.*,t.placed_at,h.home_team,h.away_team,h.half_home_score,h.half_away_score,h.statistics,h.confirmed_at,h.first_seen_at,h.source as halftime_source,h.evidence as halftime_evidence',
   'from app_ticket_line l',
   'join app_ticket t on t.id=l.ticket_id',
   'join app_match_half_result h on h.match_id=l.match_id',
-  "where l.status='PENDING' and t.status='PENDING' and h.source='ZIZOBET' and h.confirmed_at is not null and t.placed_at < h.first_seen_at",
-  "and exists(select 1 from app_match_snapshot s where s.match_id=h.match_id and s.snapshot->'raw'->>'provider'='ZIZOBET' and s.snapshot->'periods_score'->0->>'t1'=h.half_home_score::text and s.snapshot->'periods_score'->0->>'t2'=h.half_away_score::text)",
+  "where l.status='PENDING' and t.status='PENDING' and h.source in ('ZIZOBET','ZIZOBET_DASHBOARD') and h.confirmed_at is not null and t.placed_at < h.first_seen_at",
+  "and ((h.source='ZIZOBET' and exists(select 1 from app_match_snapshot s where s.match_id=h.match_id and s.snapshot->'raw'->>'provider'='ZIZOBET' and s.snapshot->'periods_score'->0->>'t1'=h.half_home_score::text and s.snapshot->'periods_score'->0->>'t2'=h.half_away_score::text)) or (h.source='ZIZOBET_DASHBOARD' and h.evidence->>'source'='zizobet-dashboard'))",
   'and not exists(select 1 from app_settlement_override o where o.line_id=l.id)'
  ].join(' '),5000);
  const proposals=[];let held=0;
@@ -2417,8 +2417,6 @@ export async function settleAll() {
   try{halfTime=await captureHalfTimeResults();}
   catch(error){console.warn('[settle] half-time capture failed:',error?.message);}
   let atHalfTime={examined:0,graded:0,held:0,closed:[]};
-  try{atHalfTime=await settleVerifiedHalftimes();}
-  catch(error){console.error('[settle] verified half-time settlement failed:',error?.message);}
   let captured = 0;
   // A malformed/unavailable catalogue must not block already stored results or
   // recovery of payments whose line grading succeeded in an earlier pass.
@@ -2435,6 +2433,11 @@ export async function settleAll() {
   let dashboardFinal={examined:0,confirmed:0,conflicts:0};
   try{dashboardFinal=await reconcileZizobetDashboardFinalObservations();}
   catch(error){console.warn('[settle] Dashboard final reconciliation failed:',error?.message);}
+  let dashboardHalfTime={examined:0,recorded:0,confirmed:0};
+  try{dashboardHalfTime=await captureDashboardHalfTimeResults();}
+  catch(error){console.warn('[settle] Dashboard halftime reconstruction failed:',error?.message);}
+  try{atHalfTime=await settleVerifiedHalftimes();}
+  catch(error){console.error('[settle] verified half-time settlement failed:',error?.message);}
   const ids = await unsettledMatchIds();
 
   // Matches are independent work units. Bound concurrency to protect the local DB,
@@ -2481,6 +2484,7 @@ export async function settleAll() {
     livePreview:preview,
     dashboardFinal,
     dashboardPenalty,
+    dashboardHalfTime,
   };
 }
 
