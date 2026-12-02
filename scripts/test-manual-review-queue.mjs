@@ -190,7 +190,7 @@ assert.deepEqual(queue.items[0].penaltyShootoutResult,{
 assert.equal(queue.items[0].placementSnapshot.scoreHome,1);
 assert.equal(queue.items[0].placementSnapshot.scoreAway,0);
 assert.equal(queue.items[0].eventTimeline.length,7,
- 'Zizobet and separately archived Cloudbet events remain visible in Admin');
+ 'Zizobet and separately archived Cloudbet events remain visible in Admin: '+JSON.stringify(queue.items[0].eventTimeline.map(event=>({provider:event.provider,kind:event.kind,team:event.team,minute:event.minute,seconds:event.seconds,alsoReportedBy:event.alsoReportedBy}))));
 assert.equal(queue.items[0].eventTimeline[0].minute,12);
 assert.equal(queue.items[0].eventTimeline[1].minute,24);
 assert.equal(queue.items[0].eventTimeline[1].playerName,'Test Scorer');
