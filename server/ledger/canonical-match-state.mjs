@@ -1,4 +1,3 @@
-import {query} from '../db.mjs';
 import {getResult,getPenaltyShootoutResult} from './results.mjs';
 import {marketEvidenceRequirement} from './market-evidence-requirements.mjs';
 
@@ -292,21 +291,22 @@ export function buildCanonicalMatchState(matchId,data={}) {
  * can pass the same preloaded evidence into buildCanonicalMatchState above.
  */
 export async function getCanonicalMatchState(matchId,{
- execute=query,preloaded=null,includeEvidence=true,includePenalty=true
+ execute=null,preloaded=null,includeEvidence=true,includePenalty=true
 }={}) {
  const id=Number(matchId);
  if(!Number.isSafeInteger(id)||id<=0)return null;
  if(preloaded)return buildCanonicalMatchState(id,preloaded);
- const result=await getResult(id,{execute});
+ const runQuery=execute??(await import('../db.mjs')).query;
+ const result=await getResult(id,{execute:runQuery});
  if(!result)return null;
  const penaltyPromise=includePenalty
-  ?getPenaltyShootoutResult(id,{execute}).catch(()=>null):Promise.resolve(null);
+  ?getPenaltyShootoutResult(id,{execute:runQuery}).catch(()=>null):Promise.resolve(null);
  const evidencePromise=includeEvidence?Promise.all([
-  execute("select match_id,home_team,away_team,half_home_score,half_away_score,source,first_seen_at,confirmed_at,statistics,evidence from app_match_half_result where match_id=$1 and confirmed_at is not null",[id]).then(r=>r.rows[0]??null).catch(()=>null),
-  execute("select provider,kind,through_minute,complete,confirmed_at,count_home,count_away,card_colors_verified,dashboard_count_home,dashboard_count_away,dashboard_yellow_home,dashboard_yellow_away,dashboard_red_home,dashboard_red_away,dashboard_count_complete,dashboard_count_confirmed_at from app_match_event_coverage where match_id=$1",[id]).then(r=>r.rows).catch(()=>[]),
-  execute("select o.id,o.observation_type,o.kind,o.team,o.card_color,o.observed_at,o.observed_clock_minute,o.observed_clock_second,o.before_count,o.after_count,o.counter_ordinal,o.phase,o.display_minute,o.event_minute,o.event_seconds,o.provider_event_id,o.player_name,o.minute_source,o.status,o.confirmation_source,o.final_confirmation,o.final_confirmed_at,o.retracted_at,o.retraction_reason,o.canonical_event_id,f.supplemental_player_name,f.supplemental_verified,f.supplemental_own_goal,f.supplemental_penalty from app_zizobet_dashboard_observation o left join app_match_event_fact f on f.match_id=o.match_id and f.dashboard_observation_id=o.id and f.active=true where o.match_id=$1 order by o.observed_at,o.id",[id]).then(r=>r.rows).catch(()=>[]),
-  execute("select id,observed_at,phase,finished,observed_clock_minute,observed_clock_second,score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away,fouls_home,fouls_away from app_zizobet_dashboard_snapshot where match_id=$1 order by observed_at,id",[id]).then(r=>r.rows).catch(()=>[]),
-  execute("select f.provider,f.provider_event_id,f.kind,f.team,f.minute,f.seconds,f.player_name,f.player_id,f.card_color,f.own_goal,f.phase,f.active,f.canonical_event_id,f.dashboard_observation_id,c.confirmed_at as coverage_confirmed_at from app_match_event_fact f left join app_match_event_coverage c on c.match_id=f.match_id and c.provider=f.provider and c.kind=f.kind where f.match_id=$1 and f.active=true order by f.minute,f.seconds nulls last,f.provider_event_id",[id]).then(r=>r.rows).catch(()=>[])
+  runQuery("select match_id,home_team,away_team,half_home_score,half_away_score,source,first_seen_at,confirmed_at,statistics,evidence from app_match_half_result where match_id=$1 and confirmed_at is not null",[id]).then(r=>r.rows[0]??null).catch(()=>null),
+  runQuery("select provider,kind,through_minute,complete,confirmed_at,count_home,count_away,card_colors_verified,dashboard_count_home,dashboard_count_away,dashboard_yellow_home,dashboard_yellow_away,dashboard_red_home,dashboard_red_away,dashboard_count_complete,dashboard_count_confirmed_at from app_match_event_coverage where match_id=$1",[id]).then(r=>r.rows).catch(()=>[]),
+  runQuery("select o.id,o.observation_type,o.kind,o.team,o.card_color,o.observed_at,o.observed_clock_minute,o.observed_clock_second,o.before_count,o.after_count,o.counter_ordinal,o.phase,o.display_minute,o.event_minute,o.event_seconds,o.provider_event_id,o.player_name,o.minute_source,o.status,o.confirmation_source,o.final_confirmation,o.final_confirmed_at,o.retracted_at,o.retraction_reason,o.canonical_event_id,f.supplemental_player_name,f.supplemental_verified,f.supplemental_own_goal,f.supplemental_penalty from app_zizobet_dashboard_observation o left join app_match_event_fact f on f.match_id=o.match_id and f.dashboard_observation_id=o.id and f.active=true where o.match_id=$1 order by o.observed_at,o.id",[id]).then(r=>r.rows).catch(()=>[]),
+  runQuery("select id,observed_at,phase,finished,observed_clock_minute,observed_clock_second,score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away,fouls_home,fouls_away from app_zizobet_dashboard_snapshot where match_id=$1 order by observed_at,id",[id]).then(r=>r.rows).catch(()=>[]),
+  runQuery("select f.provider,f.provider_event_id,f.kind,f.team,f.minute,f.seconds,f.player_name,f.player_id,f.card_color,f.own_goal,f.phase,f.active,f.canonical_event_id,f.dashboard_observation_id,c.confirmed_at as coverage_confirmed_at from app_match_event_fact f left join app_match_event_coverage c on c.match_id=f.match_id and c.provider=f.provider and c.kind=f.kind where f.match_id=$1 and f.active=true order by f.minute,f.seconds nulls last,f.provider_event_id",[id]).then(r=>r.rows).catch(()=>[])
  ]):Promise.resolve([null,[],[],[],[]]);
  const [penalties,evidence]=await Promise.all([penaltyPromise,evidencePromise]);
  const [halfTime,coverageRows,observationRows,snapshotRows,eventRows]=evidence;
