@@ -198,8 +198,23 @@ export function buildCanonicalMatchState(matchId,data={}) {
   const identity=event.canonicalEventId?'canonical:'+event.canonicalEventId:
    String(event.provider)+':'+String(event.id);
   const old=byIdentity.get(identity);
-  if(!old||event.confirmed&&!old.confirmed||
-    event.provider==='zizobet-dashboard'&&!old.confirmed)byIdentity.set(identity,event);
+  if(!old){byIdentity.set(identity,event);continue;}
+  byIdentity.set(identity,{
+   ...old,...event,
+   minute:event.minute??old.minute,
+   seconds:event.seconds??old.seconds,
+   player:event.player??old.player,
+   playerId:event.playerId??old.playerId,
+   cardColor:event.cardColor??old.cardColor,
+   ownGoal:event.ownGoal??old.ownGoal,
+   penalty:event.penalty??old.penalty,
+   phase:event.phase??old.phase,
+   observedAt:event.observedAt??old.observedAt,
+   observedClockMinute:event.observedClockMinute??old.observedClockMinute,
+   observedClockSecond:event.observedClockSecond??old.observedClockSecond,
+   confirmed:old.confirmed||event.confirmed,
+   status:old.confirmed||event.confirmed?'confirmed':event.status??old.status
+  });
  }
  const events=sortEvents([...byIdentity.values()]);
  const penaltyRow=data.penalties??data.penaltyShootout??null;
