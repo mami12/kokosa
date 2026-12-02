@@ -256,7 +256,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
  }
  const events=sortEvents([...byIdentity.values()]);
  const periodScopes=buildMatchPeriodScopes({snapshots,events,observations});
- const settlementResult=projectRegularTimeResult(result,periodScopes);
+ let settlementResult=projectRegularTimeResult(result,periodScopes);
  const penaltyRow=data.penalties??data.penaltyShootout??null;
  const penalties=penaltyRow?{
   home:count(penaltyRow.home_score??penaltyRow.homeScore),
@@ -279,6 +279,19 @@ export function buildCanonicalMatchState(matchId,data={}) {
  const penaltyConfirmed=Boolean(penalties&&['ZIZOBET','ADMIN'].includes(penaltySource)&&
   penaltyBaselineValid&&validPair(pair(penaltyRow?.home_score??penaltyRow?.homeScore,
     penaltyRow?.away_score??penaltyRow?.awayScore)));
+ if(settlementResult&&periodScopes.penaltiesDetected){
+  const settlementStats=safeObject(settlementResult.statistics);
+  const periods={...(settlementStats.periods??{})};
+  const penaltyGoals=penaltyConfirmed
+   ?pair(penaltyRow?.home_score??penaltyRow?.homeScore,penaltyRow?.away_score??penaltyRow?.awayScore)
+   :pair(null,null);
+  periods.penalties={
+   ...(periods.penalties??{}),
+   goals:penaltyGoals,
+   score:penaltyGoals
+  };
+  settlementResult={...settlementResult,statistics:{...settlementStats,periods}};
+ }
  const finalResult={
   status:scoreConfirmed?'confirmed':result?'unverified':'unavailable',
   source:result?.source??null,
