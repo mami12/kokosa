@@ -1599,9 +1599,7 @@ if(primaryTimeline?.timeline_available===true)return null;
   c.event==='corner'?[result?.corners_home,result?.corners_away]:
    [result?.cards_home,result?.cards_away];
  const validTotal=value=>value!=null&&Number.isSafeInteger(Number(value))&&Number(value)>=0;
- const eligibleProviders=c.event==='goal'
-  ?[...HISTORICAL_TIMED_EVENT_PROVIDERS].filter(provider=>provider!=='fotmob')
-  :[...HISTORICAL_TIMED_EVENT_PROVIDERS];
+ const eligibleProviders=[...HISTORICAL_TIMED_EVENT_PROVIDERS];
  const {rows}=await execute(`select provider from app_match_event_coverage
   where match_id=$1 and kind=$2 and provider=any($3::text[])
     and complete=true and confirmed_at is not null
