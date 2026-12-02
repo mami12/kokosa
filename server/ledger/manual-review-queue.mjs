@@ -200,7 +200,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
         when f.aiscore_verified then f.aiscore_player_name
         when f.fotmob_verified then f.fotmob_player_name
         else f.player_name end as player_name,
-      f.card_color,f.own_goal,f.phase,
+      f.card_color,f.own_goal,f.phase,f.canonical_event_id,
       row_number() over(partition by c.match_id,c.provider,c.kind
         order by f.minute,f.seconds nulls last,f.provider_event_id) as event_index
     from app_match_event_coverage c
@@ -239,7 +239,8 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
      id:String(row.provider_event_id),provider:String(row.coverage_provider??'zizobet'),kind:String(row.event_kind),team:String(row.team),
      minute:Number(row.minute),seconds:row.seconds==null?null:Number(row.seconds),
      playerName:row.player_name??null,cardColor:row.card_color??null,
-     ownGoal:row.own_goal??null,phase:row.phase??null,verified:row.confirmed_at!=null
+     ownGoal:row.own_goal??null,phase:row.phase??null,
+      canonicalEventId:row.canonical_event_id??null,verified:row.confirmed_at!=null
     });
    }
   }
@@ -276,7 +277,8 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     minuteLabel:detail.minuteLabel??null,
     playerName:detail.playerName??detail.player??null,
     cardColor:detail.cardColor??null,ownGoal:detail.ownGoal??null,
-    phase:detail.phase??null,verified:false
+    phase:detail.phase??null,
+    canonicalEventId:detail.canonicalEventId??detail.canonical_event_id??null,verified:false
    });
   }
   // FotMob's separate supplemental archive is display-only. Include its timed
