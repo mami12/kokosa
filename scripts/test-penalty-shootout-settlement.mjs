@@ -35,6 +35,9 @@ assert.equal(gradePenaltyShootoutTotalGoals({...shootoutTotal,outcome_name:'Over
  'shootout goals are counted independently of the 4-4 match score');
 assert.equal(gradePenaltyShootoutTotalGoals({...shootoutTotal,outcome_name:'Under 4.5'},fixture),'LOST');
 assert.equal(gradePenaltyShootoutTotalGoals({
+ market_name:'Penalty Shootout Total Goals',outcome_name:'Over',line:'6.5'
+},fixture),'WON','native Over selection can use the frozen quoted line');
+assert.equal(gradePenaltyShootoutTotalGoals({
  market_name:'Penalty Shootout Total Goals',line:'4',outcome_name:'Under 4'
 },{home_score:2,away_score:2}),'VOID','a two-way integer shootout total pushes');
 assert.equal(gradePenaltyShootoutTotalGoals({
