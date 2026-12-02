@@ -2113,7 +2113,7 @@ export async function settleMatch(matchId) {
   if(!lines.length)return {matchId:String(matchId),settled:0};
   const needsPenaltyResult=lines.some(line=>
     isPenaltyShootoutWinningMarginMarket(line)||isPenaltyShootoutTotalGoalsMarket(line)||
-    isQualificationMarket(line.market_name));
+    isQualificationMarket(line.market_name)||isWinningMethodMarket(line.market_name));
   const canonicalState=await getCanonicalMatchState(matchId,{
     includeEvidence:true,includePenalty:needsPenaltyResult
   });
@@ -2158,6 +2158,12 @@ export async function settleMatch(matchId) {
 
   const penaltyShootout=needsPenaltyResult?canonicalState?.penaltyResult??null:null;
   const qualificationResult=qualificationResultWithShootoutWinner(originalResult,penaltyShootout);
+  // Winning Method consumes a phase decision, not the projected 90-minute
+  // scoreboard alone. Keep the raw post-ET score and separate shootout row
+  // alongside the ordinary regulation-time result for its dedicated grader.
+  if(lines.some(line=>isWinningMethodMarket(line.market_name))){
+    result={...result,_postExtraTimeResult:originalResult,_penaltyShootout:penaltyShootout};
+  }
   await hydrateHeldZizobetScoreGrid(lines);
   if((result.half_home_score==null||result.half_away_score==null)&&
      lines.some(line=>{

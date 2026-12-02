@@ -7,6 +7,7 @@
  * pre-debit parser test. Real ticket grades still need verified source facts.
  */
 import {gradeLine,hasRequiredSettlementEvidence} from './settler.mjs';
+import {isWinningMethodMarket,parseWinningMethod} from './winning-method.mjs';
 
 const snapshots=[
  [0,0,0,0,0,0,0,0],
@@ -22,6 +23,11 @@ const snapshots=[
 const valid=new Set(['WON','LOST','VOID']);
 export function hasFinalSettlementRule(offer,{home='Home',away='Away'}={}){
  if(!offer?.market_name||(!offer.outcome_name&&!offer.outcome_key))return false;
+ // This is a result-family contract, not an aggregate statistic. Accept only
+ // an exact Zizobet football quote with a recognized team and method; the
+ // final winner/method still requires verified phase evidence at settlement.
+ if(String(offer.provider_id??offer.providerId??'').toUpperCase()==='ZIZOBET'&&
+    isWinningMethodMarket(offer.market_name)&&parseWinningMethod(offer,{home,away}))return true;
  // Native decimal totals are graded against the exact quoted threshold.
  // The sportsbook's displayed outcome is a simple Over/Under result here;
  // integer lines still push at equality in gradeLine.
