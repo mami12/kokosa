@@ -87,6 +87,12 @@ export function marketEvidenceRequirement(line={}) {
    acceptedSources:['ZIZOBET_HT_RESULT','ZIZOBET_DASHBOARD_PHASE_COUNTERS','ZIZOBET_FT_PLUS_HT']};
  }
  if(PERIOD_COUNTER_KINDS.has(kind)){
+  // Goal odd/even is a period-score market, not an individual goal sequence.
+  // HT score (or FT minus HT for 2H) is sufficient once that result is verified.
+  if(kind==='half-parity'&&event==='goal')return {
+   type:'period-result',scope:period??'match_period',event:'goal',
+   acceptedSources:['ZIZOBET_HT_RESULT','ZIZOBET_DASHBOARD_PHASE_COUNTERS','ZIZOBET_FT_PLUS_HT']
+  };
   if(!['corner','card','foul'].includes(event)){
    return {type:'unmapped',scope:period??'match_period',event,
     reason:'PERIOD_COUNTER_REQUIRES_KNOWN_STATISTIC',
