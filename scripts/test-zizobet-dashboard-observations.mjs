@@ -1,5 +1,6 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
+import {isAwaitingZizobetPenalty,isFinalZizobetMatch,shouldProcessFinalHistoryDetail} from '../server/zizobet/status.mjs';
 import {enrichDashboardActors} from '../server/stats-providers/primary-actor-enrichment.mjs';
 import {backupIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
 import {infoOf} from '../server/zizobet/normalize.mjs';
@@ -770,18 +771,26 @@ assert.equal(awaitingPenaltyInfo.feedStatus,'Awaiting Penalty',
  'an unfinished penalty phase must not be relabelled as a completed match');
 assert.equal(awaitingPenaltyInfo.homeScore,4);
 assert.equal(awaitingPenaltyInfo.awayScore,4);
+assert.equal(awaitingPenaltyInfo.penaltyShootoutScore,undefined);
+assert.equal(isAwaitingZizobetPenalty(awaitingPenaltyInfo.feedStatus),true);
+assert.equal(isFinalZizobetMatch({EventStatus:40},awaitingPenaltyInfo.feedStatus),false,
+ 'Awaiting Penalty is an active transition, not a completed match');
+assert.equal(shouldProcessFinalHistoryDetail('ended',{EventStatus:40},awaitingPenaltyInfo.feedStatus),true,
+ 'Dashboard and Timeline refreshes continue while awaiting penalties');
 const completedPenaltyInfo=infoOf({match_id:8899,service:'LIVE'},
  {EventStatus:40,Score:'8:7'},
  {statuses:new Map([['1_40','Penalty Shootout']])},{penaltyPhase:true});
 assert.equal(completedPenaltyInfo.feedStatus,'After Penalties',
  'a completed shootout must publish a final status accepted by result archival');
 assert.deepEqual(completedPenaltyInfo.penaltyShootoutScore,{home:8,away:7});
+assert.equal(isFinalZizobetMatch({EventStatus:40},completedPenaltyInfo.feedStatus),true,
+ 'After Penalties is the terminal result state');
 assert.equal(completedPenaltyInfo.homeScore,undefined,
  'shootout score must never overwrite the regular 90/120-minute result');
 const penaltyBase={source:'ZIZOBET',home_team:'CE Europa',away_team:'Rayo Vallecano',home_score:4,away_score:4};
 const penaltySnapshot={
  match_id:8899,observed_at:at(840),finished:true,phase:'penalties',
- payload:{finished:true,phase:'penalties',homeTeam:'CE Europa',awayTeam:'Rayo Vallecano',score:{home:4,away:4},
+ payload:{finished:true,phase:'penalties',feedStatus:'After Penalties',homeTeam:'CE Europa',awayTeam:'Rayo Vallecano',score:{home:4,away:4},
   penaltyBaseScore:{home:4,away:4},penaltyScore:{home:4,away:3}}
 };
 const penaltyCandidate=dashboardPenaltyResultCandidate(penaltySnapshot,penaltyBase);
@@ -802,6 +811,9 @@ assert.equal(dashboardPenaltyResultCandidate({...penaltySnapshot,finished:false}
 assert.equal(dashboardPenaltyResultCandidate({...penaltySnapshot,
  payload:{...penaltySnapshot.payload,penaltyScore:{home:4,away:4}}},penaltyBase),null,
  'a tied shootout result is not decisive');
+assert.equal(dashboardPenaltyResultCandidate({...penaltySnapshot,
+ payload:{...penaltySnapshot.payload,feedStatus:'Awaiting Penalty',penaltyScore:{home:1,away:0}}},penaltyBase),null,
+ 'a non-tied interim shootout tally is not final while Zizobet still says Awaiting Penalty');
 assert.equal(dashboardPenaltyResultCandidate(penaltySnapshot,null)?.homeTeam,'CE Europa',
  'Dashboard can archive the regular result from its explicit pre-shootout baseline when FT result capture was missed');
 const persistedCalls=[];
