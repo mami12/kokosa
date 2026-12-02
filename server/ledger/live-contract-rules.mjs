@@ -255,6 +255,12 @@ export function parseTimedResultMarket(line){
    ...(clock.half==null?{}:{half:clock.half,phaseScoped:true}),
    ...(clock.stoppageEnd?{from:clock.from,to:clock.to,stoppageEnd:true}:{})};
  }
+ const elapsed=elapsedMinuteBand(raw);
+ if(elapsed&&/\s[-–]\s*(?:result|1x2)$/.test(raw)){
+  return {version:1,kind:'interval-result',event:'goal',side,
+   fromSeconds:elapsed.from*60,toExclusiveSeconds:(elapsed.to+1)*60,
+   ...(elapsed.half==null?{}:{half:elapsed.half,phaseScoped:true})};
+ }
  // "Match Result after N Minutes" is a score-at-time contract over the first N
  // complete minute buckets, not an ordinary full-time result alias.
  const after=raw.match(/^(?:match\s+)?result after (\d{1,3}) minutes?$/);
