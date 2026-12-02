@@ -24,7 +24,7 @@ const date=ms=>new Date(ms).toISOString();
 
 try{
  await db.exec(`
-  create table app_ticket(id uuid primary key,status text not null);
+  create table app_ticket(id uuid primary key,status text not null,placed_at timestamptz);
   create table app_ticket_line(
    id uuid primary key,ticket_id uuid not null,match_id bigint not null,status text not null,
    market_key text,market_name text,line text,outcome_key text,outcome_name text,
@@ -33,6 +33,10 @@ try{
    match_id bigint primary key,source text,home_score integer,away_score integer,
    finished_at timestamptz default now(),half_home_score integer,half_away_score integer,corners_home integer,corners_away integer,
    cards_home integer,cards_away integer,statistics jsonb);
+  create table app_match_half_result(
+   match_id bigint primary key,source text,half_home_score integer,half_away_score integer,
+   signature text,first_seen_at timestamptz,signature_first_seen_at timestamptz,
+   confirmed_at timestamptz,statistics jsonb);
   create table app_match_penalty_result(
    match_id bigint primary key,home_team text,away_team text,home_score integer,away_score integer,
    base_home_score integer,base_away_score integer,source text,recorded_at timestamptz);
@@ -49,7 +53,7 @@ try{
   create table app_settlement_override(line_id uuid primary key);
   ${AUTO_SETTLEMENT_VERIFICATION_SQL}
  `);
- await db.query('insert into app_ticket(id,status) values($1,$2)',[ticket,'PENDING']);
+ await db.query('insert into app_ticket(id,status,placed_at) values($1,$2,$3)',[ticket,'PENDING',date(start-600_000)]);
  // Match the production schema: app_ticket_line has no physical period column.
  // The provider period is frozen inside accepted_contract.providerPeriod.
  const marketRows=[
@@ -160,7 +164,7 @@ try{
  const ticket2='10000000-0000-4000-8000-000000000002';
  const line2='20000000-0000-4000-8000-000000000006';
  const match2=88002;
- await db.query('insert into app_ticket(id,status) values($1,$2)',[ticket2,'PENDING']);
+ await db.query('insert into app_ticket(id,status,placed_at) values($1,$2,$3)',[ticket2,'PENDING',date(start-600_000)]);
  await db.query(`insert into app_ticket_line
   (id,ticket_id,match_id,status,market_key,market_name,line,outcome_key,outcome_name,accepted_contract)
   values($1,$2,$3,'PENDING','market:Full Time Result','Full Time Result','','1','Home',$4::jsonb)`,
@@ -177,6 +181,64 @@ try{
   assert.equal(matured.length,check===AUTO_SETTLEMENT_REQUIRED_CHECKS-1?1:0,
    'a finished fixture without fresh dashboard polls must mature from stable persisted final evidence');
  }
+
+ // A completed first-half market holds against its frozen HT result, not
+ // cumulative 2H counters. New second-half goals must not restart the 1H hold.
+ const ticket3='10000000-0000-4000-8000-000000000003';
+ const line3='20000000-0000-4000-8000-000000000008';
+ const match3=88003,halfAt=date(start-300_000);
+ await db.query('insert into app_ticket(id,status,placed_at) values($1,$2,$3)',
+  [ticket3,'PENDING',date(start-600_000)]);
+ await db.query(`insert into app_ticket_line
+  (id,ticket_id,match_id,status,market_key,market_name,line,outcome_key,outcome_name,accepted_contract)
+  values($1,$2,$3,'PENDING','market:1H BTTS','1st half - Both Teams to Score','','no','No',$4::jsonb)`,
+  [line3,ticket3,match3,JSON.stringify({providerPeriod:1})]);
+ await db.query(`insert into app_match_half_result
+  (match_id,source,half_home_score,half_away_score,signature,first_seen_at,
+   signature_first_seen_at,confirmed_at,statistics)
+  values($1,'ZIZOBET',1,0,'confirmed-ht-1-0',$2,$2,$3,'{}'::jsonb)`,
+  [match3,halfAt,date(start-294_000)]);
+ await db.query(`insert into app_match_event_fact
+  (match_id,provider,provider_event_id,kind,team,minute,seconds,phase,observed_at,active)
+  values($1,'zizobet','ht-goal','goal','home',22,1320,'H1',$2,true),
+        ($1,'zizobet','2h-goal','goal','home',60,3600,'H2',$2,true)`,
+  [match3,date(start-1000)]);
+ await db.query(`insert into app_live_event_frame(match_id,observed_at,payload)
+  values($1,$2,$3::jsonb)`,[match3,date(start-1000),JSON.stringify({
+   source:'zizobet-dashboard',teams:{goal:{home:2,away:0}},correctionRevision:0
+  })]);
+ const halfTicketItem={lineId:line3,ticketId:ticket3,status:'LOST'};
+ const halfStart=await verifyAutomaticSettlementBatch(client,[halfTicketItem],{now:start});
+ assert.equal(halfStart.length,0,'confirmed HT evidence begins its own five-minute hold');
+ for(let check=1;check<AUTO_SETTLEMENT_REQUIRED_CHECKS;check++){
+  const at=start+check*AUTO_SETTLEMENT_RECHECK_MS;
+  await db.query(`insert into app_live_event_frame(match_id,observed_at,payload)
+   values($1,$2,$3::jsonb)`,[match3,date(at),JSON.stringify({
+    source:'zizobet-dashboard',teams:{goal:{home:2+check,away:0}},correctionRevision:0
+   })]);
+  await db.query(`insert into app_match_event_fact
+   (match_id,provider,provider_event_id,kind,team,minute,seconds,phase,observed_at,active)
+   values($1,'zizobet',$2,'goal','home',$3,$3*60,'H2',$4,true)`,
+   [match3,'2h-goal-'+check,60+check,date(at)]);
+  const matured=await verifyAutomaticSettlementBatch(client,[halfTicketItem],{now:at});
+  assert.equal(matured.length,check===AUTO_SETTLEMENT_REQUIRED_CHECKS-1?1:0,
+   'new 2H goal/counter updates cannot restart the completed 1H verification');
+ }
+ const halfState=(await db.query('select verification_count,ready_at from app_auto_settlement_verification where line_id=$1',[line3])).rows[0];
+ assert.equal(halfState.verification_count,AUTO_SETTLEMENT_REQUIRED_CHECKS);
+ assert.ok(halfState.ready_at!==null);
+ const varAt=start+AUTO_SETTLEMENT_REQUIRED_CHECKS*AUTO_SETTLEMENT_RECHECK_MS;
+ await db.query(`update app_match_half_result set signature='var-removed-ht-goal',
+  half_home_score=0,half_away_score=0,signature_first_seen_at=$2,confirmed_at=$2
+  where match_id=$1`,[match3,date(varAt)]);
+ const corrected=await verifyAutomaticSettlementBatch(client,[{...halfTicketItem,status:'WON'}],
+  {now:varAt});
+ assert.equal(corrected.length,0,'a VAR correction to the HT signature restarts the full hold');
+ const correctedState=(await db.query('select proposed_status,verification_count,ready_at from app_auto_settlement_verification where line_id=$1',[line3])).rows[0];
+ assert.equal(correctedState.proposed_status,'WON');
+ assert.equal(correctedState.verification_count,1);
+ assert.equal(correctedState.ready_at,null);
+
  console.log('PASS global 5-minute settlement hold, persisted FT rechecks, independent penalty-shootout evidence and baseline-correction reset');
 }finally{
  await db.close();
