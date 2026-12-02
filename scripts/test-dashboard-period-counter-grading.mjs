@@ -57,7 +57,7 @@ const incomplete={
 };
 assert.equal(gradeOfficialCornerPeriodContract({
  kind:'half-total',event:'corner',half:2,choice:'under',threshold:6.5
-},incomplete),undefined,'Incomplete phase proof falls back to chronology and is not treated as zero');
+},incomplete),null,'Incomplete phase proof stays unresolved and is not treated as zero');
 
 const conflict={
  ...result,corners_home:8,
