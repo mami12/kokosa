@@ -513,7 +513,7 @@ export function gradeHalfTotalFacts(contract,facts,{complete=false,cardColorsVer
  * Do not infer a loss from an absent row or an incomplete timeline.
  */
 
-function gradeOfficialCornerPeriodContract(contract,result){
+export function gradeOfficialCornerPeriodContract(contract,result){
  const kind=contract?.kind,event=contract?.event;
  const eligible=(
   event==='corner'&&(
