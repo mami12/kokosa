@@ -86,7 +86,11 @@ select l.id,l.ticket_id,l.match_id,l.market_key,l.market_name,l.line,
           then (l.accepted_contract->>'providerPeriod')::integer
          else null
         end as period,
-        l.accepted_contract,l.live_contract,l.builder_legs,
+        l.accepted_contract,l.live_contract,l.builder_legs,t.placed_at,
+       h.source as half_time_source,h.half_home_score as verified_half_home_score,
+       h.half_away_score as verified_half_away_score,h.signature as half_time_signature,
+       h.first_seen_at as half_time_first_seen_at,h.signature_first_seen_at as half_time_signature_first_seen_at,
+       h.confirmed_at as half_time_confirmed_at,h.statistics as half_time_statistics,
        r.source as result_source,r.finished_at as result_finished_at,r.home_score,r.away_score,r.half_home_score,r.half_away_score,
        r.corners_home,r.corners_away,r.cards_home,r.cards_away,r.statistics,
        p.source as penalty_source,p.home_team as penalty_home_team,p.away_team as penalty_away_team,
@@ -117,6 +121,7 @@ select l.id,l.ticket_id,l.match_id,l.market_key,l.market_name,l.line,
 from app_ticket_line l
 join app_ticket t on t.id=l.ticket_id
 left join app_match_result r on r.match_id=l.match_id
+left join app_match_half_result h on h.match_id=l.match_id
 left join app_match_penalty_result p on p.match_id=l.match_id
 left join app_live_event_cursor c on c.match_id=l.match_id
 where l.id=any($1::uuid[]) and l.status='PENDING' and t.status='PENDING'
@@ -125,25 +130,51 @@ order by l.id
 for update of l
 `;
 
+function contractIsFirstHalf(row){
+ const accepted=parseJson(row?.accepted_contract)??{};
+ const contract=parseJson(row?.live_contract)??accepted.liveContract??accepted.contract??null;
+ const name=String(row?.market_name??'');
+ return contract?.half===1||Number(row?.period)===1||
+  /(?:^|[^a-z0-9])(?:1st|first)\s*[- .]*half(?:[^a-z0-9]|$)|(?:^|[^a-z0-9])1h(?:[^a-z0-9]|$)/i.test(name);
+}
+
 function evidenceSignature(row,status){
  const accepted=parseJson(row.accepted_contract)??{};
  const contract=parseJson(row.live_contract)??accepted.liveContract??accepted.contract??null;
  const event=contract?.event;
  const cardColor=contract?.cardColor;
- const penaltyMarket=/\bpenalt(?:y|ies)\s+shootout\b/i.test(String(row.market_name??''))&&
-  /\bwinning\s+margins?\b/i.test(String(row.market_name??''));
+ const marketName=String(row.market_name??'');
+ const firstHalfMarket=contract?.half===1||Number(row.period)===1||
+  /(?:^|[^a-z0-9])(?:1st|first)\s*[- .]*half(?:[^a-z0-9]|$)|(?:^|[^a-z0-9])1h(?:[^a-z0-9]|$)/i.test(marketName);
+ const halfStatistics=parseJson(row.half_time_statistics)??{};
+ const halfScoped=firstHalfMarket&&row.half_time_confirmed_at!=null&&
+  row.half_time_first_seen_at!=null&&row.half_time_signature;
+ const penaltyMarket=/\bpenalt(?:y|ies)\s+shootout\b/i.test(marketName)&&
+  /\bwinning\s+margins?\b/i.test(marketName);
  const scoped=['goal','corner','card','foul'].includes(event);
  const allCoverage=parseJson(row.coverage)??[];
  const allFacts=parseJson(row.event_facts)??[];
  const allStatistics=parseJson(row.statistics)??{};
- const coverage=scoped?allCoverage.filter(item=>item?.[1]===event):allCoverage;
- const eventFacts=scoped?allFacts.filter(item=>{
+ const coverage=halfScoped?[]:scoped?allCoverage.filter(item=>item?.[1]===event):allCoverage;
+ const eventFacts=halfScoped?allFacts.filter(item=>{
+  const phase=String(item?.[9]??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  return ['1','h1','1h','1sthalf','firsthalf','first','period1'].includes(phase)&&
+   (!scoped||item?.[2]===event)&&(event!=='card'||!cardColor||item?.[7]===cardColor);
+ }):scoped?allFacts.filter(item=>{
   const kind=item?.[2];
   if(kind!==event)return false;
   return event!=='card'||!cardColor||item?.[7]===cardColor;
  }):allFacts;
  let result;
- if(event==='goal'){
+ if(halfScoped){
+  result={source:row.half_time_source??null,
+   home:row.verified_half_home_score??null,away:row.verified_half_away_score??null,
+   signature:row.half_time_signature??null,
+   firstSeenAt:row.half_time_first_seen_at??null,
+   signatureFirstSeenAt:row.half_time_signature_first_seen_at??null,
+   confirmedAt:row.half_time_confirmed_at??null,
+   statistics:halfStatistics};
+ }else if(event==='goal'){
   result={source:row.result_source??null,home:row.home_score??null,away:row.away_score??null,
    ...(contract?.half===1||contract?.kind==='half-total'||contract?.kind==='period-goal-total'
     ?{halfHome:row.half_home_score??null,halfAway:row.half_away_score??null}:{})};
@@ -179,13 +210,15 @@ function evidenceSignature(row,status){
     recordedAt:row.penalty_recorded_at??null}};
  }
  const live=parseJson(row.live_frame)??{};
- const framePair=event==='card'?
+ const framePair=halfScoped?{}:event==='card'?
   (cardColor?{[cardColor+'Card']:live.teams?.[cardColor+'Card']}:
    {yellowCard:live.teams?.yellowCard,redCard:live.teams?.redCard}):
   scoped?{[event]:live.teams?.[event]}:live.teams??{};
  const liveFrame={
   source:live.source??null,
   teams:framePair,
+  // A 2H score/counter change must not restart a completed 1H market's hold.
+  // A Dashboard correction still restarts it, regardless of which phase it was logged in.
   dashboardCorrectionRevision:live.dashboardCorrectionRevision??null
  };
  return hash({
@@ -197,7 +230,7 @@ function evidenceSignature(row,status){
    builderLegs:parseJson(row.builder_legs)
   },
   result,
-  coverage:penaltyMarket?[]:coverage,
+  coverage:penaltyMarket||halfScoped?[]:coverage,
   eventFacts:penaltyMarket?[]:eventFacts,
   liveFrame:penaltyMarket?{}:liveFrame
  });
@@ -229,10 +262,21 @@ export async function verifyAutomaticSettlementBatch(client,items,{
   const persistedFinal=['ZIZOBET','ADMIN'].includes(finalSource)&&
    Number.isSafeInteger(Number(row.home_score))&&Number.isSafeInteger(Number(row.away_score))&&
    Number.isFinite(finalAt)&&finalAt<=Number(now)+5_000;
+  const halfScoped=contractIsFirstHalf(row);
+  const placedAt=row.placed_at==null?NaN:new Date(row.placed_at).getTime();
+  const halfFirstSeen=row.half_time_first_seen_at==null?NaN:new Date(row.half_time_first_seen_at).getTime();
+  const halfConfirmed=row.half_time_confirmed_at==null?NaN:new Date(row.half_time_confirmed_at).getTime();
+  const persistedHalfTime=halfScoped&&
+   ['ZIZOBET','ZIZOBET_DASHBOARD'].includes(String(row.half_time_source??'').toUpperCase())&&
+   Number.isSafeInteger(Number(row.verified_half_home_score))&&
+   Number.isSafeInteger(Number(row.verified_half_away_score))&&
+   typeof row.half_time_signature==='string'&&row.half_time_signature.length>0&&
+   Number.isFinite(placedAt)&&Number.isFinite(halfFirstSeen)&&Number.isFinite(halfConfirmed)&&
+   placedAt<halfFirstSeen&&halfConfirmed<=Number(now)+5_000;
   const advanced=advanceAutoSettlementVerification(
    (await client.query('select * from app_auto_settlement_verification where line_id=$1 for update',[id])).rows[0]??null,
    {status:item.status,evidenceSignature:signature,sourceSeenAt:row.source_seen_at,
-    persistedFinal,now,holdMs,recheckMs,maxGapMs}
+    persistedFinal:persistedFinal||persistedHalfTime,now,holdMs,recheckMs,maxGapMs}
   );
   const state=advanced.state;
   if(!state)continue;
