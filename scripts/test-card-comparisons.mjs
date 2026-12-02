@@ -184,6 +184,7 @@ const dashboardExecute=async(sql,args=[])=>{
   const dashboard=args[15]==='zizobet-dashboard';
   return {rows:[{
    home:dashboard?2:0,away:dashboard?3:0,total:dashboard?5:0,
+   normal_home:dashboard?2:0,normal_away:dashboard?3:0,
    count_home:dashboard?2:0,count_away:dashboard?3:0,
    through_minute:92,complete:dashboard,phase_ambiguous:false,
    open_recovery_gap:false,
@@ -218,7 +219,7 @@ assert.equal(await gradeStoredEventContract(dashboardRedLine,dashboardRedResult,
  'Dashboard red-card comparisons use only its fully color-verified facts');
 const unverifiedDashboard=async(sql,args=[])=>{
  if(sql.startsWith('with covered as')&&args[15]==='zizobet-dashboard')
-  return {rows:[{home:2,away:3,total:5,count_home:2,count_away:3,
+  return {rows:[{home:2,away:3,total:5,normal_home:2,normal_away:3,count_home:2,count_away:3,
    through_minute:92,complete:true,phase_ambiguous:false,open_recovery_gap:false,
    observed_at:'2026-11-08T19:42:01Z',confirmed_at:'2026-11-08T19:42:00Z',
    card_colors_verified:false}]};
