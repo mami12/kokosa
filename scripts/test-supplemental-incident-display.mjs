@@ -7,30 +7,30 @@ const event=(id,type,team,minute,source)=>({
 });
 
 // Fulham-Bournemouth example: primary feed and TV scoreboard show two away
-// corners. FotMob repeats both and invents two more from commentary wording.
+// corners. LiveScore repeats both and invents two more from commentary wording.
 const primaryCorners=[
  event('z-9','corner','away',9),
  event('z-59','corner','away',59),
 ];
-const fotmobCorners=[
- event('fm-9','corner','away',9,'fotmob'),
- event('fm-35','corner','away',35,'fotmob'),
- event('fm-55','corner','away',55,'fotmob'),
- event('fm-59','corner','away',59,'fotmob'),
+const livescoreCorners=[
+ event('fm-9','corner','away',9,'livescore'),
+ event('fm-35','corner','away',35,'livescore'),
+ event('fm-55','corner','away',55,'livescore'),
+ event('fm-59','corner','away',59,'livescore'),
 ];
-assert.deepEqual(verifiedSupplementalIncidents(primaryCorners,fotmobCorners,{
+assert.deepEqual(verifiedSupplementalIncidents(primaryCorners,livescoreCorners,{
  corner:{home:0,away:2}
-}),[],'FotMob corners are hidden when duplicates/extras cannot reconcile with primary counters');
+}),[],'LiveScore corners are hidden when duplicates/extras cannot reconcile with primary counters');
 
-// FotMob may fill events missing from the primary timeline, but only when
+// LiveScore may fill events missing from the primary timeline, but only when
 // the exact per-team count agrees with Zizobet score/stat counters.
 const primaryCards=[event('z-card','yellow_card','away',52)];
-const fotmobMissing=[
- {...event('fm-goal','goal','home',28,'fotmob'),player:'Home scorer'},
- event('fm-corner','corner','away',9,'fotmob'),
- event('fm-card','yellow_card','home',38,'fotmob'),
+const livescoreMissing=[
+ {...event('fm-goal','goal','home',28,'livescore'),player:'Home scorer'},
+ event('fm-corner','corner','away',9,'livescore'),
+ event('fm-card','yellow_card','home',38,'livescore'),
 ];
-const admitted=verifiedSupplementalIncidents(primaryCards,fotmobMissing,{
+const admitted=verifiedSupplementalIncidents(primaryCards,livescoreMissing,{
  goal:{home:1,away:0},
  corner:{home:0,away:1},
  card:{home:1,away:1},
@@ -40,19 +40,19 @@ assert.deepEqual(admitted.map(item=>item.id),['fm-goal','fm-corner','fm-card']);
 // A duplicated source row cannot show a second copy of the same official goal.
 assert.deepEqual(verifiedSupplementalIncidents(
  [event('z-goal','goal','home',28)],
- [event('fm-goal-copy','goal','home',28,'fotmob')],
+ [event('fm-goal-copy','goal','home',28,'livescore')],
  {goal:{home:1,away:0}}
 ),[]);
 
-// No independent count means the partial FotMob stream is not displayed.
+// No independent count means the partial LiveScore stream is not displayed.
 assert.deepEqual(verifiedSupplementalIncidents([],[
- event('fm-corner','corner','away',35,'fotmob')
+ event('fm-corner','corner','away',35,'livescore')
 ],{}),[]);
 
 // Stoppage time is part of the identity slot, so a separate 45+2 incident is
 // not accidentally collapsed into an event at 45'.
 const addedPrimary={...event('z-added','corner','home',45),'minuteLabel':'45+1'};
-const addedSupplement={...event('fm-added','corner','home',45,'fotmob'),minuteLabel:'45+2'};
+const addedSupplement={...event('fm-added','corner','home',45,'livescore'),minuteLabel:'45+2'};
 assert.deepEqual(verifiedSupplementalIncidents([addedPrimary],[addedSupplement],{
  corner:{home:2,away:0}
 }),[addedSupplement]);
@@ -60,7 +60,7 @@ assert.deepEqual(verifiedSupplementalIncidents([addedPrimary],[addedSupplement],
 // New backend payloads carry the absolute 47th/92nd minute. Their original
 // provider offset is metadata only and must not create a second identity slot.
 const absolutePrimary={...event('z-47','corner','home',47),minuteLabel:'47',addedMinute:2};
-const absoluteSupplement={...event('fm-47','corner','home',47,'fotmob'),minuteLabel:'47',addedMinute:2};
+const absoluteSupplement={...event('fm-47','corner','home',47,'livescore'),minuteLabel:'47',addedMinute:2};
 assert.deepEqual(verifiedSupplementalIncidents([absolutePrimary],[absoluteSupplement],{
  corner:{home:1,away:0}
 }),[],'Absolute stoppage minutes reconcile regardless of the retained addedMinute metadata');
@@ -73,4 +73,4 @@ assert.doesNotMatch(tracker,/Supplemental verified incidents|Ngjarje të verifik
 assert.ok(tracker.includes("{team}{event.source?' · '+event.source:''}"),
  'Secondary event rows must retain a visible provider label');
 
-console.log('PASS supplemental display: duplicate FotMob corners removed; only counter-reconciled events are merged');
+console.log('PASS supplemental display: duplicate LiveScore corners removed; only counter-reconciled events are merged');
