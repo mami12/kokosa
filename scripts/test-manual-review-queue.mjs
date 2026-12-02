@@ -292,6 +292,10 @@ assert.ok(adminQueueUi.includes('Vëzhgimet e Dashboard-it Zizobet'),
  'the opened match shows Dashboard observations next to its provider Timeline');
 assert.ok(adminQueueUi.includes('Dashboard: {observedClock}'),
  'the admin audit distinguishes the Dashboard observation clock from the actual event minute');
+assert.ok(adminQueueUi.includes('confirmed-by-stable-dashboard') && adminQueueUi.includes('Konfirmuar nga snapshot i qëndrueshëm i Dashboard-it'),
+ 'stable Dashboard confirmations receive a human-readable confirmed status');
+assert.ok(adminQueueUi.includes('shootoutOrdinal') && adminQueueUi.includes("'Penallti #' + shootoutOrdinal"),
+ 'legacy cumulative goal ordinals are converted to penalty kick numbers using the regular-time baseline');
 assert.ok(adminQueueUi.includes('confirmed-by-final-result')&&adminQueueUi.includes('timeline-confirmed')&&adminQueueUi.includes('reversed'),
  'Dashboard evidence statuses and corrections remain visible for manual inspection');
 assert.ok(adminQueueUi.includes("CASHED_OUT: 'Cash Out'"), 'cash-out status has a distinct admin label');
