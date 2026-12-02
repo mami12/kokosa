@@ -334,6 +334,17 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
     if(values&&Object.keys(values).length)
       groupedMap[period]={...(groupedMap[period]??{}),...values};
   }
+  if(groupedPeriods.extraTimeOccurred){
+    // FT-minus-HT means 2H only in a 90-minute match. Once ET is confirmed,
+    // discard every derived 2H count that could contain extra-time incidents.
+    const secondHalfFacts=groupedPeriods.periods.secondHalf??{};
+    const safeSecondHalf={};
+    for(const field of ['goals','corners','cards','yellow','red','fouls']){
+      if(secondHalfFacts[field])safeSecondHalf[field]=secondHalfFacts[field];
+    }
+    if(Object.keys(safeSecondHalf).length)groupedMap.secondHalf=safeSecondHalf;
+    else delete groupedMap.secondHalf;
+  }
   if(Object.keys(groupedMap).length)resolved.statistics={...resolved.statistics,periods:groupedMap};
   resolved._periodScope={
     extraTimeOccurred:groupedPeriods.extraTimeOccurred,
