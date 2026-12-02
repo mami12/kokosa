@@ -262,7 +262,7 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
   // are available and the final cumulative counter is not below the HT count.
   let firstHalf={};
   try{
-    const half=(await execute("select statistics from app_match_half_result where match_id=$1 and source='ZIZOBET' and confirmed_at is not null",[Number(matchId)])).rows[0];
+    const half=(await execute("select statistics from app_match_half_result where match_id=$1 and source in ('ZIZOBET','ZIZOBET_DASHBOARD') and confirmed_at is not null",[Number(matchId)])).rows[0];
     const value=half?.statistics;
     firstHalf=typeof value==='string'?JSON.parse(value||'{}'):(value??{});
   }catch{}
