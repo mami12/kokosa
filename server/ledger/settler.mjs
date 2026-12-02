@@ -874,8 +874,41 @@ const periodScores=(line,result)=>{
 function fullTimeAggregateCornerContract(line={}){
  const period=scorePeriodOf(line);
  if(period===null)return null;
- const marketName=String(line?.market_name??line?.marketName??'').replace(/^(?:(?:first|1st|second|2nd)\s*half|1h|2h)\s*[-: ]*/i,'');
- const contract=cornerTotalContract({...line,market_name:marketName},{
+ const rawTitle=String(line?.market_name??line?.marketName??'')
+  .replace(/^(?:(?:first|1st|second|2nd)\s*half|1h|2h)\s*[-: ]*/i,'');
+ const title=rawTitle.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  .toLowerCase().replace(/[():.,_-]+/g,' ').replace(/\s+/g,' ').trim();
+ const rawSelection=String(line?.outcome_name??line?.outcome_key??'');
+ const selection=rawSelection.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+  .toLowerCase().replace(/[():.,_-]+/g,' ').replace(/\s+/g,' ').trim();
+ const rawLine=num(line?.line)??num(line?.specifier);
+ // Exact total-corner bands are decided from the final Zizobet counters,
+ // never from an incomplete incident list.
+ if(/^(?:(?:full time|match)\s+)?(?:total\s+)?corners? range$/.test(title)){
+  if(period!==0)return null;
+  const band=selection.match(/^(\d{1,3})\s*(?:to|-)\s*(\d{1,3})$/);
+  if(!band)return null;
+  const min=Number(band[1]),max=Number(band[2]);
+  if(!Number.isInteger(min)||!Number.isInteger(max)||min<0||max<min||max>300)return null;
+  return {scope:'total',period,mode:'range',min,max};
+ }
+ // Provider's "Over-Exactly-Under" menu is a genuine three-way total.
+ // Equality belongs to the explicit Exactly selection; Over/Under must lose,
+ // not push, when the verified integer total equals the quoted line.
+ if(/^(?:(?:full time|match)\s+)?(?:total\s+)?corners?\s+over\s+exactly\s+under$/.test(title)){
+  const over=/^over(?:\s+(\d+(?:\.\d+)?))?$/.exec(selection);
+  const under=/^under(?:\s+(\d+(?:\.\d+)?))?$/.exec(selection);
+  const exact=/^exactly(?:\s+(\d{1,3}))?$/.exec(selection);
+  const choice=over?'over':under?'under':exact?'exact':null;
+  const named=Number((over??under)?.[1]??exact?.[1]);
+  const threshold=Number.isFinite(named)?named:rawLine;
+  if(!choice||!Number.isFinite(threshold)||threshold<0||threshold>300||
+     !Number.isInteger(threshold*2)||
+     choice==='exact'&&!Number.isSafeInteger(threshold))return null;
+  if(rawLine!==null&&Number.isFinite(named)&&rawLine!==named)return null;
+  return {scope:'total',period,mode:'three-way',choice,threshold};
+ }
+ const contract=cornerTotalContract({...line,market_name:rawTitle},{
   home_team:line?.home_team,away_team:line?.away_team
  });
  if(!contract)return null;
@@ -900,13 +933,21 @@ function gradeFinalAggregateCornerTotal(line,result){
  const away=scoreValue(contract.period===0?(result?.corners_away??statistics?.corners?.away):periodCorners?.away);
  const count=contract.scope==='home'?home:contract.scope==='away'?away:
   home===null||away===null?null:home+away;
+ if(count===null)return null;
+ if(contract.mode==='range')
+  return count>=contract.min&&count<=contract.max?'WON':'LOST';
+ if(contract.mode==='three-way'){
+  if(contract.choice==='exact')return count===contract.threshold?'WON':'LOST';
+  return contract.choice==='over'?
+   (count>contract.threshold?'WON':'LOST'):
+   (count<contract.threshold?'WON':'LOST');
+ }
  const threshold=num(line?.line)??num(contract.line);
- if(count===null||threshold===null||!Number.isFinite(threshold)||
+ if(threshold===null||!Number.isFinite(threshold)||
     threshold<0||!Number.isInteger(threshold*2))return null;
  if(Number.isInteger(threshold)&&count===threshold)return 'VOID';
  return contract.over?(count>threshold?'WON':'LOST'):(count<threshold?'WON':'LOST');
 }
-
 
 /** A known final score is not enough to grade first-half/corner/card props.
  * Keep those lines pending for more authoritative feed evidence instead of
