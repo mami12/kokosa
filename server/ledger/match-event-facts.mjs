@@ -1292,6 +1292,22 @@ export async function loadVerifiedHalfTimeScore(matchId,result,{execute}={}){
  const finalHome=whole(result?.home_score),finalAway=whole(result?.away_score);
  if(!Number.isSafeInteger(id)||id<=0||finalHome===null||finalAway===null||
     typeof execute!=='function')return null;
+ const stored=(await execute(`select home_team,away_team,half_home_score,half_away_score,
+    source,confirmed_at,first_seen_at,evidence
+   from app_match_half_result
+   where match_id=$1 and source in ('ZIZOBET','ZIZOBET_DASHBOARD')
+    and confirmed_at is not null`,[id])).rows[0];
+ if(stored){
+  const home=whole(stored.half_home_score),away=whole(stored.half_away_score);
+  let evidence=stored.evidence;
+  if(typeof evidence==='string'){try{evidence=JSON.parse(evidence);}catch{evidence={};}}
+  const source=String(stored.source??'').toUpperCase();
+  const dashboardProof=source==='ZIZOBET_DASHBOARD'&&evidence?.source==='zizobet-dashboard';
+  if(home!==null&&away!==null&&home<=finalHome&&away<=finalAway&&
+     (source==='ZIZOBET'||dashboardProof))
+   return {home,away,source,confirmedAt:stored.confirmed_at,
+    firstSeenAt:stored.first_seen_at,evidence:evidence??{}};
+ }
  const {rows}=await execute(`select c.provider,c.count_home,c.count_away,c.complete,c.confirmed_at,
     f.provider_event_id,f.team,f.minute,f.phase
    from app_match_event_coverage c
