@@ -514,40 +514,91 @@ export function gradeHalfTotalFacts(contract,facts,{complete=false,cardColorsVer
  */
 
 function gradeOfficialCornerPeriodContract(contract,result){
- const kind=contract?.kind;
- const eligible=contract?.event==='corner'&&(
-  ['half-total','half-exact-count','half-parity','corner-comparison'].includes(kind)||
-  kind==='score-handicap'&&[1,2].includes(contract.half));
+ const kind=contract?.kind,event=contract?.event;
+ const eligible=(
+  event==='corner'&&(
+   ['half-total','half-exact-count','half-parity','corner-comparison'].includes(kind)||
+   kind==='score-handicap'&&[1,2].includes(contract.half)
+  )
+ )||(
+  ['card','foul'].includes(event)&&
+   ['half-total','half-exact-count','half-parity'].includes(kind)
+ )||(
+  ['card','foul'].includes(event)&&kind==='score-handicap'&&[1,2].includes(contract.half)
+ );
  if(!eligible)return undefined;
  if(String(result?.source??'').toUpperCase()!=='ZIZOBET')return undefined;
  const stats=typeof result.statistics==='string'?(()=>{
   try{return JSON.parse(result.statistics);}catch{return null;}
  })():result.statistics;
- const periods=stats?.cornerPeriods;
- // Missing period aggregates are not a contradiction: continue to the
- // independently confirmed Zizobet event chronology below. Only a present,
- // malformed or non-reconciling primary period snapshot is a hard hold.
- if(!periods)return undefined;
- if(periods.source!=='ZIZOBET')return null;
+ if(!stats)return undefined;
  const read=value=>{
   if(value?.home==null||value?.away==null)return null;
   const home=Number(value.home),away=Number(value.away);
   return Number.isSafeInteger(home)&&home>=0&&Number.isSafeInteger(away)&&away>=0
    ?{home,away}:null;
  };
- const first=read(periods.firstHalf),second=read(periods.secondHalf),full=read(periods.fullTime);
+ const readPeriod=(periodName)=>{
+  const period=stats.periods?.[periodName];
+  if(!period||period._evidence?.confirmed!==true||
+     !['ZIZOBET','ZIZOBET_DASHBOARD','ZIZOBET_FT_MINUS_VERIFIED_HT'].includes(
+       String(period._evidence.source??'').toUpperCase()))return null;
+  if(periodName==='secondHalf'&&period._evidence.source!=='ZIZOBET_FT_MINUS_VERIFIED_HT')return null;
+  const field=event==='corner'?'corners':event==='foul'?'fouls':
+   event==='card'?(contract.cardColor==='yellow'?'yellow':
+    contract.cardColor==='red'?'red':'cards'):null;
+  if(!field)return null;
+  let value=read(period[field]);
+  if(!value&&event==='card'&&!contract.cardColor){
+   const yellow=read(period.yellow),red=read(period.red);
+   if(yellow&&red)value={home:yellow.home+red.home,away:yellow.away+red.away};
+  }
+  return value;
+ };
+ const firstLegacy=event==='corner'?read(stats.cornerPeriods?.firstHalf):null;
+ const secondLegacy=event==='corner'?read(stats.cornerPeriods?.secondHalf):null;
+ const fullLegacy=event==='corner'?read(stats.cornerPeriods?.fullTime):null;
+ let first=firstLegacy,second=secondLegacy,full=fullLegacy;
+ if(!first||!second||!full){
+  const firstProof=stats.periods?.firstHalf?._evidence;
+  const secondProof=stats.periods?.secondHalf?._evidence;
+  // No period aggregate is not a contradiction. Fall back to verified event
+  // chronology. A present, incomplete Dashboard proof is never treated as zero.
+  if(!firstProof||!secondProof)return undefined;
+  first=readPeriod('firstHalf');
+  second=readPeriod('secondHalf');
+  if(event==='corner')full=read(result.corners_home!=null||result.corners_away!=null
+    ?{home:result.corners_home,away:result.corners_away}:stats.corners);
+  else if(event==='foul')full=read(stats.fouls);
+  else if(contract.cardColor==='yellow')full=read(stats.yellow);
+  else if(contract.cardColor==='red')full=read(stats.red);
+  else {
+   full=read(result.cards_home!=null||result.cards_away!=null
+    ?{home:result.cards_home,away:result.cards_away}:stats.cards);
+   if(!full){
+    const yellow=read(stats.yellow),red=read(stats.red);
+    if(yellow&&red)full={home:yellow.home+red.home,away:yellow.away+red.away};
+   }
+  }
+ }
  if(!first||!second||!full||
-    first.home+second.home!==full.home||first.away+second.away!==full.away||
+    first.home+second.home!==full.home||first.away+second.away!==full.away)return null;
+ if(event==='corner'&&(
     result.corners_home!=null&&Number(result.corners_home)!==full.home||
-    result.corners_away!=null&&Number(result.corners_away)!==full.away)return null;
+    result.corners_away!=null&&Number(result.corners_away)!==full.away))return null;
+ if(event==='card'&&contract.cardColor==null&&(
+    result.cards_home!=null&&Number(result.cards_home)!==full.home||
+    result.cards_away!=null&&Number(result.cards_away)!==full.away))return null;
  const half=contract.half===1?first:contract.half===2?second:null;
  if(kind==='score-handicap'){
   if(!half)return null;
-  return gradeHandicapContract({...contract,half:0},
-   {corners_home:half.home,corners_away:half.away});
+  const fields=event==='corner'?{corners_home:half.home,corners_away:half.away}:
+   event==='card'?{cards_home:half.home,cards_away:half.away}:
+   {fouls_home:half.home,fouls_away:half.away};
+  return gradeHandicapContract({...contract,half:0},fields);
  }
  if(kind==='corner-comparison'){
-  const winner=(pair)=>pair.home>pair.away?'home':pair.away>pair.home?'away':'none';
+  const winner=pair=>pair.home>pair.away?'home':pair.away>pair.home?'away':'none';
   if(contract.mode==='full-result'){
    if(!['home','away','none'].includes(contract.side))return null;
    const side=winner(full);
@@ -561,7 +612,6 @@ function gradeOfficialCornerPeriodContract(contract,result){
   if(contract.mode==='half-full-result'){
    if(!['home','away','none'].includes(contract.halfSide)||
       !['home','away','none'].includes(contract.fullSide))return null;
-   const winner=pair=>pair.home>pair.away?'home':pair.away>pair.home?'away':'none';
    return winner(first)===contract.halfSide&&winner(full)===contract.fullSide?'WON':'LOST';
   }
   if(contract.mode==='most-half'){
