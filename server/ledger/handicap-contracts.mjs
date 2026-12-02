@@ -31,7 +31,7 @@ export function parseHandicapContract(line,{teams={},drawOffered=false}={}){
     explicit&&second&&explicit!==2)return null;
  const half=first?1:second?2:explicit;
  // Half-corner handicaps are graded later from complete period-labelled facts.
- const is3way=/\b(?:european|3\s*way|three\s*way|1x2)\b/.test(name)||
+ const is3way=/\b(?:european|3\s*way|three\s*way|1\s*x\s*2)\b/.test(name)||
   drawOffered===true||line.handicapDrawOffered===true;
  const label=String(line.outcome_name??line.outcomeName??'').trim();
  const key=String(line.outcome_key??line.outcomeKey??'').trim();
