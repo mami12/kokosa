@@ -1,5 +1,6 @@
 const safePair = value => {
-  if (!value) return null;
+  if (!value || value.home == null || value.home === '' ||
+      value.away == null || value.away === '') return null;
   const home = Number(value.home);
   const away = Number(value.away);
   return Number.isSafeInteger(home) && home >= 0 &&
