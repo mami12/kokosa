@@ -51,7 +51,10 @@ export function marketEvidenceRequirement(line={}) {
  const contract=parseContract(line);
  const kind=String(contract?.kind??'');
  const name=String(line?.market_name??line?.marketName??'').trim().toLowerCase();
- const period=normalizePeriod(contract?.half??contract?.period??line?.period??name);
+ const explicitPeriod=normalizePeriod(contract?.half??contract?.period??line?.period);
+ const period=explicitPeriod??(/\b(?:penalt(?:y|ies)\s*(?:shoot\s*out|time|kicks?)|shootout)\b/.test(name)?'penalties':
+  /\bafter\s+(?:the\s+)?extra\s+time\b|\bincluding\s+extra\s+time\b/.test(name)?'full_time':
+  /\b(?:extra\s+time|overtime|aet)\b/.test(name)?'extra_time':null);
  const event=normalizeEvent(contract?.event)??(
   /\b(?:corner|corners)\b/.test(name)?'corner':
   /\b(?:card|cards|booking|bookings)\b/.test(name)?'card':
