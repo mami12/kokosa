@@ -13,10 +13,10 @@ const primaryCorners=[
  event('z-59','corner','away',59),
 ];
 const livescoreCorners=[
- event('fm-9','corner','away',9,'livescore'),
- event('fm-35','corner','away',35,'livescore'),
- event('fm-55','corner','away',55,'livescore'),
- event('fm-59','corner','away',59,'livescore'),
+ event('ls-9','corner','away',9,'livescore'),
+ event('ls-35','corner','away',35,'livescore'),
+ event('ls-55','corner','away',55,'livescore'),
+ event('ls-59','corner','away',59,'livescore'),
 ];
 assert.deepEqual(verifiedSupplementalIncidents(primaryCorners,livescoreCorners,{
  corner:{home:0,away:2}
@@ -26,33 +26,33 @@ assert.deepEqual(verifiedSupplementalIncidents(primaryCorners,livescoreCorners,{
 // the exact per-team count agrees with Zizobet score/stat counters.
 const primaryCards=[event('z-card','yellow_card','away',52)];
 const livescoreMissing=[
- {...event('fm-goal','goal','home',28,'livescore'),player:'Home scorer'},
- event('fm-corner','corner','away',9,'livescore'),
- event('fm-card','yellow_card','home',38,'livescore'),
+ {...event('ls-goal','goal','home',28,'livescore'),player:'Home scorer'},
+ event('ls-corner','corner','away',9,'livescore'),
+ event('ls-card','yellow_card','home',38,'livescore'),
 ];
 const admitted=verifiedSupplementalIncidents(primaryCards,livescoreMissing,{
  goal:{home:1,away:0},
  corner:{home:0,away:1},
  card:{home:1,away:1},
 });
-assert.deepEqual(admitted.map(item=>item.id),['fm-goal','fm-corner','fm-card']);
+assert.deepEqual(admitted.map(item=>item.id),['ls-goal','ls-corner','ls-card']);
 
 // A duplicated source row cannot show a second copy of the same official goal.
 assert.deepEqual(verifiedSupplementalIncidents(
  [event('z-goal','goal','home',28)],
- [event('fm-goal-copy','goal','home',28,'livescore')],
+ [event('ls-goal-copy','goal','home',28,'livescore')],
  {goal:{home:1,away:0}}
 ),[]);
 
 // No independent count means the partial LiveScore stream is not displayed.
 assert.deepEqual(verifiedSupplementalIncidents([],[
- event('fm-corner','corner','away',35,'livescore')
+ event('ls-corner','corner','away',35,'livescore')
 ],{}),[]);
 
 // Stoppage time is part of the identity slot, so a separate 45+2 incident is
 // not accidentally collapsed into an event at 45'.
 const addedPrimary={...event('z-added','corner','home',45),'minuteLabel':'45+1'};
-const addedSupplement={...event('fm-added','corner','home',45,'livescore'),minuteLabel:'45+2'};
+const addedSupplement={...event('ls-added','corner','home',45,'livescore'),minuteLabel:'45+2'};
 assert.deepEqual(verifiedSupplementalIncidents([addedPrimary],[addedSupplement],{
  corner:{home:2,away:0}
 }),[addedSupplement]);
@@ -60,7 +60,7 @@ assert.deepEqual(verifiedSupplementalIncidents([addedPrimary],[addedSupplement],
 // New backend payloads carry the absolute 47th/92nd minute. Their original
 // provider offset is metadata only and must not create a second identity slot.
 const absolutePrimary={...event('z-47','corner','home',47),minuteLabel:'47',addedMinute:2};
-const absoluteSupplement={...event('fm-47','corner','home',47,'livescore'),minuteLabel:'47',addedMinute:2};
+const absoluteSupplement={...event('ls-47','corner','home',47,'livescore'),minuteLabel:'47',addedMinute:2};
 assert.deepEqual(verifiedSupplementalIncidents([absolutePrimary],[absoluteSupplement],{
  corner:{home:1,away:0}
 }),[],'Absolute stoppage minutes reconcile regardless of the retained addedMinute metadata');
