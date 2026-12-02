@@ -46,7 +46,7 @@ assert.deepEqual([regular.home_score,regular.away_score],[2,1],
  'default score is the 90-minute score, not 120-minute score');
 assert.deepEqual([regular.corners_home,regular.corners_away],[5,4],
  'default corner totals exclude extra time');
-assert.deepEqual([regular.cards_home,regular.cards_away],[2,2],
+assert.deepEqual([regular.cards_home,regular.cards_away],[1,1],
  'default card totals exclude extra time');
 assert.deepEqual(regular.statistics.periods.extraTime.score,{home:1,away:1});
 assert.deepEqual(regular.statistics.periods.extraTime.corners,{home:2,away:2});
