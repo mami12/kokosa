@@ -154,8 +154,8 @@ export function dashboardFinishedResultParameters(match,snapshot){
   .toLowerCase().replace(/[^a-z0-9]/g,'');
  if(/extratime|penalt|shootout/.test(phase))return null;
  const score=dashboardPair(payload.score)??(
-  Number.isSafeInteger(Number(snapshot.score_home))&&Number(snapshot.score_home)>=0&&
-  Number.isSafeInteger(Number(snapshot.score_away))&&Number(snapshot.score_away)>=0
+  snapshot.score_home!=null&&snapshot.score_home!==''&&Number.isSafeInteger(Number(snapshot.score_home))&&Number(snapshot.score_home)>=0&&
+  snapshot.score_away!=null&&snapshot.score_away!==''&&Number.isSafeInteger(Number(snapshot.score_away))&&Number(snapshot.score_away)>=0
    ?{home:Number(snapshot.score_home),away:Number(snapshot.score_away)}:null);
  const home=String(match?.home??match?.home_team??payload.homeTeam??'').trim();
  const away=String(match?.away??match?.away_team??payload.awayTeam??'').trim();
