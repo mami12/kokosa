@@ -65,12 +65,18 @@ export function parsePeriodGoalTotal(line,teams={}){
  const embedded=(numTitle&&!hasOverUnder)?real(numTitle[1]):null;
  if(numTitle)name=name.slice(0,-numTitle[0].length).trim();
  let half=0;
- const extraTimePrefix=name.match(/^(?:after\s+)?(?:extra\s+time|overtime|aet|et)\b/);
- const extraTimeSuffix=name.match(/\b(?:in|during|after)?\s*(?:extra\s+time|overtime|aet|et)$/);
+ const afterExtraTimePrefix=name.match(/^(?:after\s+(?:the\s+)?extra\s+time|including\s+(?:the\s+)?extra\s+time)\b/);
+ const afterExtraTimeSuffix=name.match(/\b(?:after|including)\s+(?:the\s+)?extra\s+time$/);
+ const explicitAfterExtraTime=Boolean(afterExtraTimePrefix||afterExtraTimeSuffix);
+ const extraTimePrefix=explicitAfterExtraTime?null:name.match(/^(?:extra\s+time|overtime|aet|et)\b/);
+ const extraTimeSuffix=explicitAfterExtraTime?null:name.match(/\b(?:in|during)\s*(?:extra\s+time|overtime|aet|et)$/);
  const explicitExtraTime=Boolean(extraTimePrefix||extraTimeSuffix);
- if(extraTimePrefix)name=name.slice(extraTimePrefix[0].length).trim();
+ if(afterExtraTimePrefix)name=name.slice(afterExtraTimePrefix[0].length).trim();
+ else if(afterExtraTimeSuffix)name=name.slice(0,-afterExtraTimeSuffix[0].length).trim();
+ else if(extraTimePrefix)name=name.slice(extraTimePrefix[0].length).trim();
  else if(extraTimeSuffix)name=name.slice(0,-extraTimeSuffix[0].length).trim();
- if(explicitExtraTime)half=3;
+ if(explicitAfterExtraTime)half=5;
+ else if(explicitExtraTime)half=3;
  const pre=name.match(/^(?:1st|first|2nd|second)\s+half\b/);
  const post=name.match(/\b(?:1st|first|2nd|second)\s+half$/);
  const halftime=name.match(/^(?:half time|halftime)\b/);
@@ -146,9 +152,18 @@ export function parsePeriodGoalTotal(line,teams={}){
 }
 export function gradePeriodGoalTotal(c,result){
  if(c?.kind!=='period-goal-total'||!result||
-    ![0,1,2,3].includes(c.half)||c.side!=null&&!['home','away'].includes(c.side))return null;
+    ![0,1,2,3,5].includes(c.half)||c.side!=null&&!['home','away'].includes(c.side))return null;
  let home=null,away=null;
- if(c.half===3){
+ if(c.half===5){
+  const after=result.statistics?.periods?.afterExtraTime;
+  const proof=after?._evidence;
+  const pair=after?.score??after?.goals;
+  if(proof?.confirmed!==true||
+     String(proof.source??'').toUpperCase()!=='ZIZOBET_DASHBOARD_CUMULATIVE_AFTER_EXTRA_TIME'||
+     !pair)return null;
+  home=score(pair.home);away=score(pair.away);
+  if(home===null||away===null)return null;
+ }else if(c.half===3){
   const periods=result.statistics?.periods;
   const extra=periods?.extraTime;
   const proof=extra?._evidence;
