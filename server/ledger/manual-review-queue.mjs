@@ -184,6 +184,10 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
   const eventRows=(await runQuery(`with confirmed as (
     select c.match_id,c.provider as coverage_provider,c.kind as coverage_kind,c.through_minute,c.complete,
       c.confirmed_at,c.count_home,c.count_away,c.card_colors_verified,
+      c.dashboard_count_home,c.dashboard_count_away,
+      c.dashboard_yellow_home,c.dashboard_yellow_away,
+      c.dashboard_red_home,c.dashboard_red_away,
+      c.dashboard_count_complete,c.dashboard_count_confirmed_at,
       f.provider_event_id,f.kind as event_kind,f.team,f.minute,f.seconds,
       case when f.supplemental_verified then f.supplemental_player_name
         when f.aiscore_verified then f.aiscore_player_name
@@ -201,7 +205,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
       and (c.provider<>'fotmob' or c.kind in ('corner','card'))
   )
   select * from confirmed where event_index<=250
-  order by match_id,coverage_provider,minute,seconds nulls last,provider_event_id`,[matchIds,['zizobet','fotmob']])).rows;
+  order by match_id,coverage_provider,minute,seconds nulls last,provider_event_id`,[matchIds,['zizobet','zizobet-dashboard','fotmob']])).rows;
   for(const row of eventRows){
    const id=String(row.match_id),kind=String(row.coverage_kind??''),provider=String(row.coverage_provider??'zizobet');
    if(!coverageByMatch.has(id))coverageByMatch.set(id,new Map());
@@ -211,7 +215,15 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
      provider,kind,throughMinute:Number(row.through_minute),complete:row.complete===true,
      confirmed:row.confirmed_at!=null,confirmedAt:row.confirmed_at,
      countHome:Number(row.count_home),countAway:Number(row.count_away),
-     cardColorsVerified:row.card_colors_verified===true
+     cardColorsVerified:row.card_colors_verified===true,
+     dashboardCountHome:row.dashboard_count_home==null?null:Number(row.dashboard_count_home),
+     dashboardCountAway:row.dashboard_count_away==null?null:Number(row.dashboard_count_away),
+     dashboardYellowHome:row.dashboard_yellow_home==null?null:Number(row.dashboard_yellow_home),
+     dashboardYellowAway:row.dashboard_yellow_away==null?null:Number(row.dashboard_yellow_away),
+     dashboardRedHome:row.dashboard_red_home==null?null:Number(row.dashboard_red_home),
+     dashboardRedAway:row.dashboard_red_away==null?null:Number(row.dashboard_red_away),
+     dashboardCountComplete:row.dashboard_count_complete===true,
+     dashboardCountConfirmedAt:row.dashboard_count_confirmed_at??null
     });
    }
    if(row.event_kind&&row.provider_event_id!=null){
