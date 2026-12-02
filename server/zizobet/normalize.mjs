@@ -254,7 +254,17 @@ export function infoOf(row,game,meta,{penaltyPhase=false,awaitingPenaltyPhase=fa
   Number(currentCorners.home)===Number(ftCorners.home)&&
   Number(currentCorners.away)===Number(ftCorners.away)&&
   (timelineSectionPresent?pairMatchesTimeline(ftCorners,timelineCorners):true);
- for(const [name,field]of[['YellowCards','yellow'],['RedCards','red'],['Fouls','fouls'],['Offsides','offsides'],['Offside','offsides'],['Shots','shots'],['ShotsOnTarget','shotsOnTarget']])for(const [i,side]of[[1,'home'],[2,'away']]){const v=game[name+'Team'+i];if(v!=null&&Number.isInteger(Number(v))&&Number(v)>=0)stats[side][field]=Number(v);}
+ const dashboardPairs={
+  yellow:providerResultPair(game,'YellowCards')??providerResultPair(game,'YellowCard')??providerResultPair(game,'Yellow'),
+  red:providerResultPair(game,'RedCards')??providerResultPair(game,'RedCard')??providerResultPair(game,'Red'),
+  fouls:providerResultPair(game,'Fouls'),offsides:providerResultPair(game,'Offsides')??providerResultPair(game,'Offside'),
+  shots:providerResultPair(game,'Shots'),shotsOnTarget:providerResultPair(game,'ShotsOnTarget')
+ };
+ for(const [name,field]of[['YellowCards','yellow'],['RedCards','red'],['Fouls','fouls'],['Offsides','offsides'],['Offside','offsides'],['Shots','shots'],['ShotsOnTarget','shotsOnTarget']])for(const [i,side]of[[1,'home'],[2,'away']]){
+  const pair=dashboardPairs[field];const direct=game[name+'Team'+i];
+  const v=pair?.[side]??(direct!=null&&Number.isInteger(Number(direct))&&Number(direct)>=0?Number(direct):null);
+  if(v!=null)stats[side][field]=v;
+ }
  for(const [side,key]of[['home','Team1'],['away','Team2']]){
   if(currentCorners?.[side]!=null)stats[side].corners=currentCorners[side];
   if(htCorners)stats[side].cornersHT=htCorners[side];
