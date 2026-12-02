@@ -353,7 +353,12 @@ export async function captureDashboardHalfTimeResults({runQuery=query,now=()=>ne
    observations:observationsByMatch.get(id)??[],
    snapshots:snapshotsByMatch.get(id)??[],observedAt:now()
   });
-  if(!candidate)continue;
+  if(!candidate){
+   // A newly observed correction or loss of required phase proof invalidates
+   // an old Dashboard-derived HT candidate. Native Zizobet HT rows are untouched.
+   await runQuery("update app_match_half_result set confirmed_at=null where match_id=$1 and source='ZIZOBET_DASHBOARD' and confirmed_at is not null",[id]);
+   continue;
+  }
   try{
    const persisted=await persistHalfTimeCandidate(candidate,{execute:runQuery});
    if(persisted.stored)recorded++;
