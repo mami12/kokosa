@@ -450,8 +450,8 @@ const oldFact=db.facts.find(row=>row.dashboard_observation_id===oldGoal.id);
 await snapshot(8815,65,1,{home:0,away:0},{corner:{home:0,away:0}});
 assert.equal(oldGoal.status,'conflict');
 assert.equal(oldFact.active,false);
-await snapshot(8815,75,7,{home:1,away:0},{corner:{home:0,away:0}});
-await snapshot(8815,76,8,{home:1,away:0},{corner:{home:0,away:0}});
+await snapshot(8815,75,75,{home:1,away:0},{corner:{home:0,away:0}});
+await snapshot(8815,76,76,{home:1,away:0},{corner:{home:0,away:0}});
 const newGoal=db.observations.filter(row=>row.match_id===8815&&row.kind==='goal'&&row.id!==oldGoal.id)
  .sort((a,b)=>b.id-a.id)[0];
 assert.ok(newGoal);
