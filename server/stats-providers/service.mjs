@@ -800,7 +800,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      }
     }catch(error){console.warn('[historical event recovery]',id,String(error?.message??error));}
    }
-    // Goal actors stay with the primary timeline/AiScore path; no FotMob fallback.
+    // Goal actors stay with the primary timeline/AiScore path.
    if(needsAnyActors()){
     try{
      const {footballInformation}=await import('./football-information.mjs');
