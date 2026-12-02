@@ -240,7 +240,72 @@ try{
  assert.equal(correctedState.ready_at,null);
 
 
-  console.log('PASS global 5-minute settlement hold, persisted FT rechecks, independent penalty-shootout evidence and baseline-correction reset');
+ 
+ // First-half Race to X can complete before HT. Its five-minute evidence
+ // signature is restricted to H1 facts; ordinary 2H counters must not reset it.
+ const ticket4='10000000-0000-4000-8000-000000000004';
+ const line4='20000000-0000-4000-8000-000000000009';
+ const match4=88004;
+ await db.query('insert into app_ticket(id,status,placed_at) values($1,$2,$3)',
+  [ticket4,'PENDING',date(start-600_000)]);
+ await db.query(`insert into app_ticket_line
+  (id,ticket_id,match_id,status,market_key,market_name,line,outcome_key,outcome_name,accepted_contract,live_contract)
+  values($1,$2,$3,'PENDING','market:1H Race to 2 Corners','1st half - Race to 2 Corners',
+   '2','home','Home',$4::jsonb,$5::jsonb)`,
+  [line4,ticket4,match4,JSON.stringify({providerPeriod:1}),
+   JSON.stringify({version:1,kind:'half-race',event:'corner',half:1,target:2,
+    side:'home',baseline:{home:0,away:0}})]);
+ await db.query('insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)',
+  [match4,date(start)]);
+ await db.query(`insert into app_match_event_fact
+  (match_id,provider,provider_event_id,kind,team,minute,seconds,phase,observed_at,active)
+  values($1,'zizobet','h1-corner-2','corner','home',40,2400,'H1',$2,true)`,
+  [match4,date(start)]);
+ await db.query(`insert into app_live_event_frame(match_id,observed_at,payload)
+  values($1,$2,$3::jsonb)`,[match4,date(start),JSON.stringify({
+   source:'zizobet-dashboard',phase:'first',clock:40,
+   teams:{corner:{home:2,away:0}},counts:{corner:2},correctionRevision:0
+  })]);
+ const raceItem={lineId:line4,ticketId:ticket4,status:'WON'};
+ const raceStart=await verifyAutomaticSettlementBatch(client,[raceItem],{now:start});
+ assert.equal(raceStart.length,0,'first-half Race to X starts the common verification before HT');
+ for(let check=1;check<AUTO_SETTLEMENT_REQUIRED_CHECKS;check++){
+  const at=start+check*AUTO_SETTLEMENT_RECHECK_MS;
+  await db.query('update app_live_event_cursor set last_seen_at=$2 where match_id=$1',
+   [match4,date(at)]);
+  await db.query(`insert into app_live_event_frame(match_id,observed_at,payload)
+   values($1,$2,$3::jsonb)`,[match4,date(at),JSON.stringify({
+    source:'zizobet-dashboard',phase:'second',clock:46+check,
+    teams:{corner:{home:2+check,away:0}},counts:{corner:2+check},correctionRevision:0
+   })]);
+  if(check>0)await db.query(`insert into app_match_event_fact
+   (match_id,provider,provider_event_id,kind,team,minute,seconds,phase,observed_at,active)
+   values($1,'zizobet',$2,'corner','home',$3,$3*60,'H2',$4,true)`,
+   [match4,'h2-corner-'+check,46+check,date(at)]);
+  const matured=await verifyAutomaticSettlementBatch(client,[raceItem],{now:at});
+  assert.equal(matured.length,check===AUTO_SETTLEMENT_REQUIRED_CHECKS-1?1:0,
+   'second-half corners cannot restart a completed first-half Race to X hold');
+ }
+ const raceState=(await db.query('select verification_count,ready_at from app_auto_settlement_verification where line_id=$1',[line4])).rows[0];
+ assert.equal(raceState.verification_count,AUTO_SETTLEMENT_REQUIRED_CHECKS);
+ assert.ok(raceState.ready_at!==null);
+ const raceVarAt=start+AUTO_SETTLEMENT_REQUIRED_CHECKS*AUTO_SETTLEMENT_RECHECK_MS;
+ await db.query(`update app_match_event_fact set active=false,observed_at=$2
+  where match_id=$1 and provider_event_id='h1-corner-2'`,[match4,date(raceVarAt)]);
+ await db.query('update app_live_event_cursor set last_seen_at=$2 where match_id=$1',
+  [match4,date(raceVarAt)]);
+ await db.query(`insert into app_live_event_frame(match_id,observed_at,payload)
+  values($1,$2,$3::jsonb)`,[match4,date(raceVarAt),JSON.stringify({
+   source:'zizobet-dashboard',phase:'second',clock:60,
+   teams:{corner:{home:5,away:0}},counts:{corner:5},correctionRevision:1
+  })]);
+ const raceCorrected=await verifyAutomaticSettlementBatch(client,[raceItem],{now:raceVarAt});
+ assert.equal(raceCorrected.length,0,'a correction removing the first-half race event restarts verification');
+ const raceReset=(await db.query('select verification_count,ready_at from app_auto_settlement_verification where line_id=$1',[line4])).rows[0];
+ assert.equal(raceReset.verification_count,1);
+ assert.equal(raceReset.ready_at,null);
+
+ console.log('PASS global 5-minute settlement hold, persisted FT rechecks, independent penalty-shootout evidence and baseline-correction reset');
 }finally{
  await db.close();
 }
