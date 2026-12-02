@@ -19,7 +19,8 @@ export function parseCardComparison(line={},teams={}){
  if(Number(line.period??0)!==0)return null;
  if(/^(?:most cards?|which team (?:gets|receives) most cards?)$/.test(title)){
   const side=sideOf(selection,teams);
-  return side?{version:1,kind:'card-comparison',event:'card',mode:'most-team',side}:null;
+  return side?{version:1,kind:'card-comparison',event:'card',mode:'most-team',side,
+   noneOffered:line.cardDrawOffered===true||line.drawOffered===true||side==='none'}:null;
  }
  if(/^(?:highest scoring hal(?:f|ve|ves) in cards?|half with (?:the )?most cards?|most cards in (?:the )?half)$/.test(title)){
   const raw=norm(selection);
@@ -70,6 +71,8 @@ export function gradeCardComparisonFacts(contract,facts,{complete=false}={}){
  if(contract.mode==='most-team'){
   if(!['home','away','none'].includes(contract.side))return null;
   const winner=home>away?'home':away>home?'away':'none';
+  if(winner==='none')return contract.noneOffered===true?
+   (contract.side==='none'?'WON':'LOST'):'VOID';
   return winner===contract.side?'WON':'LOST';
  }
  if(contract.mode==='most-half'){
