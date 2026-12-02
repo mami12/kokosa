@@ -58,9 +58,9 @@ export function gradePenaltyShootoutTotalGoals(line, result) {
   if (home === null || away === null || home === away) return null;
 
   const selection = String(line.outcome_name ?? line.outcome_key ?? '')
-    .trim().toLowerCase().replace(/,/g, '.').replace(/\\s+/g, ' ');
-  const over = selection.match(/^(?:over|more than)(?:\\s*(\\d+(?:\\.\\d+)?))?$/);
-  const under = selection.match(/^(?:under|less than)(?:\\s*(\\d+(?:\\.\\d+)?))?$/);
+    .trim().toLowerCase().replace(/,/g, '.').replace(/\s+/g, ' ');
+  const over = selection.match(/^(?:over|more than)(?:\s*(\d+(?:\.\d+)?))?$/);
+  const under = selection.match(/^(?:under|less than)(?:\s*(\d+(?:\.\d+)?))?$/);
   const stated = over?.[1] != null || under?.[1] != null
     ? Number(over?.[1] ?? under?.[1]) : null;
   const rawLine = line.line ?? line.specifier;
