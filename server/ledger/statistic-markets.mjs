@@ -59,6 +59,12 @@ function pair(result,stat,period=0){
 }
 export function hasStatisticEvidence(line,result){
  const contract=statisticMarketContract(line);if(!contract?.supported||!result)return false;
+ if(contract.period===3){
+  let stats=result.statistics;
+  if(typeof stats==='string'){try{stats=JSON.parse(stats);}catch{return false;}}
+  const proof=stats?.periods?.extraTime?._evidence;
+  if(proof?.confirmed!==true||String(proof.source??'').toUpperCase()!=='ZIZOBET_DASHBOARD_PERIOD_DELTA')return false;
+ }
  const values=pair(result,contract.stat,contract.period);
  return contract.scope==='home'?values.home!==null:contract.scope==='away'?values.away!==null:values.home!==null&&values.away!==null;
 }
