@@ -104,5 +104,18 @@ export function qualificationResultWithShootoutWinner(result, penaltyResult) {
     if (!Number.isSafeInteger(baseHome) || !Number.isSafeInteger(baseAway) ||
         baseHome !== Number(result.home_score) || baseAway !== Number(result.away_score)) return result;
   }
-  return { ...result, penalty_winner: home > away ? 'home' : 'away' };
+  return {
+    ...result,
+    penalty_winner: home > away ? 'home' : 'away',
+    penaltyShootout: {
+      homeTeam: penaltyResult.home_team ?? penaltyResult.homeTeam ?? result.home_team ?? null,
+      awayTeam: penaltyResult.away_team ?? penaltyResult.awayTeam ?? result.away_team ?? null,
+      homeScore: home,
+      awayScore: away,
+      source: penaltyResult.source,
+      recordedAt: penaltyResult.recorded_at ?? penaltyResult.recordedAt ?? null,
+      baseHomeScore: penaltyResult.base_home_score ?? penaltyResult.baseHomeScore ?? null,
+      baseAwayScore: penaltyResult.base_away_score ?? penaltyResult.baseAwayScore ?? null
+    }
+  };
 }
