@@ -282,6 +282,12 @@ assert.ok(adminQueueUi.includes("statusText(String(ticket.status ?? 'PENDING'))"
  'each grouped ticket displays its actual status');
 assert.ok(adminQueueUi.includes('dashboardObservations'),
  'the all-ticket match group exposes the Dashboard observation ledger');
+assert.ok(adminQueueUi.includes('sharedMatchEvidenceByMatch.get(item.matchId)'),
+ 'an individual ticket falls back to shared match observations when its queue payload is empty');
+assert.ok(adminQueueUi.includes('canonicalDashboardObservations') && adminQueueUi.includes('canonicalDashboardObservations.length > 0'),
+ 'an empty canonical array cannot hide the non-empty shared Dashboard observation list');
+assert.ok(adminQueueUi.includes('eventPhaseLabel') && adminQueueUi.includes('Pjesa e dytë e kohës shtesë'),
+ 'Admin translates explicit extra-time and shootout phases instead of exposing provider tokens');
 assert.ok(adminQueueUi.includes('Vëzhgimet e Dashboard-it Zizobet'),
  'the opened match shows Dashboard observations next to its provider Timeline');
 assert.ok(adminQueueUi.includes('Dashboard: {observedClock}'),
@@ -302,6 +308,8 @@ assert.ok(adminRoutesSource.includes('const offset = Math.max(0,Math.trunc(Numbe
 
 assert.ok(adminQueueUi.includes('Konfirmimi i ngjarjeve për këtë ndeshje'),
  'all-status ticket groups keep the match event verification audit visible');
+assert.ok(adminQueueUi.includes('penaltyShootoutResult: matchLine.penaltyShootoutResult ?? null'),
+ 'the grouped match view displays the separate shootout result when one is confirmed');
 assert.ok(adminQueueUi.includes("fotmob: 'FOTMOB · verifikim alternativ'") &&
  adminQueueUi.includes("'zizobet-dashboard': 'ZIZOBET DASHBOARD · numëruesi kryesor'"),
  'the audit distinguishes Zizobet Timeline, Zizobet Dashboard counters and FotMob');
