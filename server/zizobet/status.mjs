@@ -32,6 +32,10 @@ export function classifyZizobetPhase({phaseLabel='',feedStatus='',clockMinute=nu
  const label=`${String(phaseLabel??'')} ${String(feedStatus??'')}`.trim().toLowerCase();
  if(previousPhase==='penalties'||/\b(?:await(?:ing)?\s+penalt(?:y|ies)|penalt(?:y|ies)(?:\s+shootout)?|shootout|after\s+penalt(?:y|ies))\b/i.test(label))
   return 'penalties';
+ const firstExtra=/(?:\b(?:1st|first)\s+half\b.*\bextra\s*time\b|\bextra\s*time\b.*\b(?:1st|first)\s+half\b)/i;
+ const secondExtra=/(?:\b(?:2nd|second)\s+half\b.*\bextra\s*time\b|\bextra\s*time\b.*\b(?:2nd|second)\s+half\b)/i;
+ if(firstExtra.test(label))return 'extra_time_1';
+ if(secondExtra.test(label))return 'extra_time_2';
  if(/\b(?:aet|after\s+extra\s+time|extra\s*time|after\s+et)\b/i.test(label))
   return 'extra_time';
  const minute=Number(clockMinute);
