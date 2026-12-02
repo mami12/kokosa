@@ -229,7 +229,10 @@ const periodResult=await getResult(900,{
  execute:async sql=>{
   if(sql.startsWith('select * from app_match_result'))return {rows:[{...zizoFinalStats,corners_home:13,corners_away:0}]};
   if(sql.includes('from app_stat_review'))return {rows:[]};
-  if(sql.includes('from app_match_half_result'))return {rows:[{statistics:halfStats}]};
+  if(sql.includes('from app_match_half_result'))return {rows:[{
+    source:'ZIZOBET',half_home_score:1,half_away_score:0,
+    first_seen_at:at,confirmed_at:at,statistics:halfStats
+   }]};
   throw new Error('Unexpected getResult query '+sql);
  },
  readEvidence:async()=>null

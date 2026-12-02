@@ -260,16 +260,56 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
   // HT aggregate counters are archived separately from the final scoreboard.
   // Derive second-half counts only when both independently recorded periods
   // are available and the final cumulative counter is not below the HT count.
-  let firstHalf={};
+  let firstHalf={},halfEvidence=null;
   try{
-    const half=(await execute("select statistics from app_match_half_result where match_id=$1 and source='ZIZOBET' and confirmed_at is not null",[Number(matchId)])).rows[0];
-    const value=half?.statistics;
+    halfEvidence=(await execute(
+      "select half_home_score,half_away_score,statistics,source,first_seen_at,confirmed_at,evidence "+
+      "from app_match_half_result where match_id=$1 and source in ('ZIZOBET','ZIZOBET_DASHBOARD') "+
+      "and confirmed_at is not null order by case when source='ZIZOBET' then 0 else 1 end limit 1",
+      [Number(matchId)]
+    )).rows[0]??null;
+    const value=halfEvidence?.statistics;
     firstHalf=typeof value==='string'?JSON.parse(value||'{}'):(value??{});
   }catch{}
-  const secondHalf=deriveVerifiedSecondHalfStatistics(result,resolved,firstHalf);
+  const whole=value=>value!=null&&Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):null;
+  const htHome=whole(halfEvidence?.half_home_score),htAway=whole(halfEvidence?.half_away_score);
+  const ftHome=whole(result.home_score),ftAway=whole(result.away_score);
+  const validHalfScore=halfEvidence?.confirmed_at!=null&&htHome!==null&&htAway!==null&&
+    ftHome!==null&&ftAway!==null&&htHome<=ftHome&&htAway<=ftAway;
+  if(validHalfScore){
+    firstHalf={...firstHalf,goals:{home:htHome,away:htAway},
+      _evidence:{
+        source:String(halfEvidence.source??'').toUpperCase(),
+        confirmed:true,confirmedAt:halfEvidence.confirmed_at,
+        firstSeenAt:halfEvidence.first_seen_at??null,
+        proof:typeof halfEvidence.evidence==='string'
+          ?(()=>{try{return JSON.parse(halfEvidence.evidence);}catch{return {};}})()
+          :(halfEvidence.evidence??{})
+      }};
+    resolved.half_home_score=htHome;
+    resolved.half_away_score=htAway;
+  }
+  const secondHalf=validHalfScore
+    ?deriveVerifiedSecondHalfStatistics(result,resolved,firstHalf):{};
+  const secondGoals=validHalfScore
+    ?{home:ftHome-htHome,away:ftAway-htAway}:null;
   const periods={...(resolved.statistics?.periods??{})};
-  if(Object.keys(firstHalf).length)periods.firstHalf=firstHalf;
-  if(Object.keys(secondHalf).length)periods.secondHalf=secondHalf;
+  if(validHalfScore){
+    periods.firstHalf=firstHalf;
+    if(secondGoals||Object.keys(secondHalf).length){
+      periods.secondHalf={
+        ...secondHalf,
+        ...(secondGoals?{goals:secondGoals}:{}),
+        _evidence:{
+          source:'ZIZOBET_FT_MINUS_VERIFIED_HT',
+          confirmed:true,confirmedAt:halfEvidence.confirmed_at,
+          firstSeenAt:halfEvidence.first_seen_at??null,
+          derivation:'same_match_ft_minus_confirmed_ht',
+          halfSource:String(halfEvidence.source??'').toUpperCase()
+        }
+      };
+    }
+  }
   if(Object.keys(periods).length)resolved.statistics={...resolved.statistics,periods};
   return resolved;
 }

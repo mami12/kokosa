@@ -2,6 +2,7 @@ import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {listLogicalTickets} from '../server/ledger/bets.mjs';
+import {attachTicketMatchEvidence} from '../server/ledger/ticket-match-evidence.mjs';
 
 const calls=[];
 const runQuery=async(sql,params=[])=>{
@@ -33,8 +34,26 @@ assert.match(admin,/from app_match_event_fact f[\s\S]*?f\.active=true/,
  'The all-ticket endpoint loads verified active event facts for each ticketed match');
 assert.match(admin,/from app_zizobet_match_incident z[\s\S]*?z\.active=true/,
  'The all-ticket endpoint also exposes archived Zizobet events that are not yet verified');
-assert.match(admin,/line\.eventTimeline=eventsByMatch\.get\(id\)\?\?\[\]/,
- 'The all-ticket response attaches the match chronology without duplicating it per ticket line');
+assert.match(admin,/attachTicketMatchEvidence\(tickets,/,
+ 'The all-ticket response attaches fixture evidence through the shared match-evidence helper');
+const evidenceTickets=[
+ {id:'one',lines:[{matchId:'77'},{matchId:'77'}]},
+ {id:'two',lines:[{matchId:'77'}]},
+];
+const sharedTimeline=[{id:'goal-1',kind:'goal',minute:12}];
+const sharedDashboard=[{id:1,observationType:'event',kind:'goal',status:'confirmed-by-final-result'}];
+attachTicketMatchEvidence(evidenceTickets,{
+ coverageByMatch:new Map([['77',[{kind:'goal',provider:'zizobet-dashboard',dashboardCountComplete:true}]]]),
+ timelineByMatch:new Map([['77',sharedTimeline]]),
+ dashboardByMatch:new Map([['77',sharedDashboard]])
+});
+for(const ticket of evidenceTickets){
+ assert.deepEqual(ticket.matchEvidenceById['77'].eventTimeline,sharedTimeline);
+ assert.deepEqual(ticket.matchEvidenceById['77'].dashboardObservations,sharedDashboard);
+}
+assert.equal(evidenceTickets[0].lines[0].eventTimeline.length,1);
+assert.equal(evidenceTickets[0].lines[1].eventTimeline,undefined);
+assert.equal(evidenceTickets[1].lines[0].eventTimeline.length,1);
 assert.match(ui,/MatchTimeline item=\{\{/,
  'The grouped ticket-by-match section renders the full match chronology');
 

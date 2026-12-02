@@ -117,7 +117,7 @@ function dashboardFrame(payload){
   source:'zizobet-dashboard',
   clock:minute==null?null:minute+(second==null?0:second/60),
   observedClock:{minute,second},
-  phase:payload.phase==='first'||payload.phase==='second'?payload.phase:null,
+  phase:['first','second','extra_time','extra_time_1','extra_time_2','penalties'].includes(payload.phase)?payload.phase:null,
   correctionRevision:asInt(payload.correctionRevision)??0,
   counts:{
    goal:score?score.home+score.away:null,
@@ -165,7 +165,9 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
    const normalizedPhase=String(row.phase??phase??'').toLowerCase();
    const factPhase=normalizedPhase==='first'?'H1':
     normalizedPhase==='second'?'H2':
-    normalizedPhase==='extra_time'?'ET':row.phase??null;
+    normalizedPhase==='extra_time'?'ET':
+    normalizedPhase==='extra_time_1'?'ET1':
+    normalizedPhase==='extra_time_2'?'ET2':row.phase??null;
    await client.query(`insert into app_match_event_fact
     (match_id,provider,provider_event_id,kind,team,minute,seconds,sequence,
      player_name,card_color,own_goal,phase,active,dashboard_observation_id,
@@ -305,7 +307,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
  const pair=(value)=>validPair(value)?{home:Number(value.home),away:Number(value.away)}:null;
  const score=pair(payload.score),corners=pair(payload.counters?.corner),
   yellow=pair(payload.counters?.yellow),red=pair(payload.counters?.red),fouls=pair(payload.counters?.foul);
- const phase=['first','second','extra_time','penalties'].includes(payload.phase)?payload.phase:null;
+ const phase=['first','second','extra_time','extra_time_1','extra_time_2','penalties'].includes(payload.phase)?payload.phase:null;
  const client=await database.connect();
  let stored=0,frames=0,snapshots=0;
  try{
@@ -345,9 +347,17 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    const observationKey=hash([matchId,kind,team,color??'',observationType,before,after,observed.toISOString()].join('|'));
    const canonicalId=observationType==='event'
     ?canonicalZizobetEventId(matchId,kind,team,color,ordinal):null;
+   // For a single Dashboard counter increment, its supplied match clock is
+   // the event time, not the wall-clock time when Kokosa polled the feed.
+   // Aggregate corrections retain only the observed clock: they may represent
+   // several incidents and must never receive one fabricated individual time.
+   const eventMinute=observationType==='event'?clockMinute:null;
+   const eventSeconds=eventMinute==null||clockSecond==null?null:Number(eventMinute)*60+Number(clockSecond);
    const detail={
     source:'zizobet-dashboard',observationType,delta:after-before,
     observedClock:{minute:clockMinute,second:clockSecond},phase,
+    ...(eventMinute==null?{}:{eventTime:{minute:eventMinute,second:clockSecond,
+     elapsedSeconds:eventSeconds,source:'zizobet-dashboard'}}),
     dashboardStatus:payload.finished===true?'FT':'LIVE',
     dashboardBefore:{kind,team,color,count:before},
     dashboardAfter:{kind,team,color,count:after},
@@ -356,11 +366,12 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    const result=await client.query('insert into app_zizobet_dashboard_observation '+
     '(match_id,observation_key,observation_type,kind,team,card_color,observed_at,'+
     'observed_clock_minute,observed_clock_second,before_count,after_count,counter_ordinal,'+
-    'phase,display_minute,minute_source,status,canonical_event_id,primary_source,payload) '+
-    "values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'zizobet_dashboard',$15,$16,$17,$18::jsonb) "+
+    'phase,display_minute,event_minute,event_seconds,minute_source,status,canonical_event_id,primary_source,payload) '+
+    "values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'zizobet_dashboard',$17,$18,$19,$20::jsonb) "+
     'on conflict(observation_key) do nothing returning id',
     [matchId,observationKey,observationType,kind,team,color,observed,clockMinute,
-     clockSecond,before,after,ordinal,phase,clockMinute,status,canonicalId,'zizobet-dashboard',JSON.stringify(detail)]);
+     clockSecond,before,after,ordinal,phase,clockMinute,eventMinute,eventSeconds,status,
+     canonicalId,'zizobet-dashboard',JSON.stringify(detail)]);
    stored+=result.rowCount??0;
   };
   const addAggregate=async(kind,team,color,before,after,reason)=>{
@@ -632,8 +643,23 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
    const result=await client.query(`update app_zizobet_dashboard_observation
     set status='timeline-confirmed',confirmation_source='ZIZOBET_TIMELINE',
      primary_source='zizobet-timeline',
-     event_minute=$6,event_seconds=$7,display_minute=$6,minute_source='zizobet_timeline',
-     phase=coalesce($10,phase),provider_event_id=$8,player_name=$9,updated_at=$11
+     -- Preserve the event clock delivered by the primary Dashboard. Timeline
+     -- confirms the same incident and contributes actor/provider metadata.
+     event_minute=coalesce(event_minute,display_minute,observed_clock_minute,$6),
+     event_seconds=coalesce(event_seconds,
+      case when observed_clock_second is not null
+       then coalesce(display_minute,observed_clock_minute,$6)*60+observed_clock_second
+       else $7 end),
+     display_minute=coalesce(display_minute,$6),
+     minute_source=case
+      when coalesce(event_minute,display_minute,observed_clock_minute) is not null
+       then coalesce(minute_source,'zizobet_dashboard')
+      else 'zizobet_timeline' end,
+     phase=coalesce(phase,$10),provider_event_id=$8,player_name=$9,
+     payload=coalesce(payload,'{}'::jsonb)||jsonb_build_object('timelineConfirmation',
+      jsonb_build_object('providerEventId',$8,'minute',$6,'seconds',$7,
+       'playerName',$9,'phase',$10,'confirmedAt',$11)),
+     updated_at=$11
     where id=(select id from app_zizobet_dashboard_observation
      where match_id=$1 and observation_type='event' and kind=$2 and team=$3
       and coalesce(card_color,'')=coalesce($4,'') and counter_ordinal=$5
@@ -646,11 +672,19 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
    for(const row of result.rows){
     confirmed++;
     await client.query(
-     `update app_match_event_fact set minute=$2,seconds=coalesce($3,seconds),
-       phase=coalesce($4,phase),player_name=coalesce($5,player_name),
-       minute_source='zizobet_timeline',canonical_event_id=coalesce(canonical_event_id,$7),
+     `update app_match_event_fact f set
+       minute=coalesce(o.event_minute,o.display_minute,o.observed_clock_minute,$2),
+       seconds=coalesce(o.event_seconds,
+        case when o.observed_clock_second is not null
+         then coalesce(o.display_minute,o.observed_clock_minute,$2)*60+o.observed_clock_second
+         else $3 end,f.seconds),
+       phase=coalesce(f.phase,$4),
+       player_name=coalesce($5,f.player_name),
+       minute_source=coalesce(o.minute_source,f.minute_source,'zizobet_timeline'),
+       canonical_event_id=coalesce(f.canonical_event_id,$7),
        active=true,observed_at=$6
-      where dashboard_observation_id=$1`,
+      from app_zizobet_dashboard_observation o
+      where f.dashboard_observation_id=o.id and o.id=$1`,
      [row.id,event.minute,event.seconds,event.phase,event.player,now(),
       canonicalZizobetEventId(id,event.kind,event.team,event.color,event.ordinal)]);
    }
@@ -927,6 +961,7 @@ const dashboardScorePair=value=>{
  }
  return validPair(value)?{home:Number(value.home),away:Number(value.away)}:null;
 };
+const isAwaitingPenaltyStatus=value=>/await(?:ing)?\s+penalt(?:y|ies)/i.test(String(value??''));
 const parsePayload=value=>{
  if(typeof value==='string'){try{return JSON.parse(value);}catch{return null;}}
  return value&&typeof value==='object'?value:null;
@@ -940,6 +975,7 @@ export function dashboardPenaltyResultCandidate(snapshot,finalResult=null){
     String(snapshot.phase??'').toLowerCase()!=='penalties')return null;
  const payload=parsePayload(snapshot.payload);
  if(!payload||payload.finished!==true||String(payload.phase??'').toLowerCase()!=='penalties')return null;
+ if(isAwaitingPenaltyStatus(payload.feedStatus??payload.dashboardStatus))return null;
  const shootout=dashboardScorePair(payload.penaltyScore);
  const baseline=dashboardScorePair(payload.penaltyBaseScore);
  if(!shootout||!baseline||shootout.home===shootout.away||
@@ -989,6 +1025,7 @@ export function dashboardPenaltyResultFromConfirmedObservations(snapshot,placeme
  if(baselines.some(value=>!value))return null;
  const baseline=baselines[0];
  if(baselines.some(value=>value.home!==baseline.home||value.away!==baseline.away))return null;
+ if(isAwaitingPenaltyStatus(payload.feedStatus??payload.dashboardStatus))return null;
  const finalScore=dashboardScorePair(payload.score);
  if(!finalScore||finalScore.home<baseline.home||finalScore.away<baseline.away)return null;
  const shootout={home:finalScore.home-baseline.home,away:finalScore.away-baseline.away};

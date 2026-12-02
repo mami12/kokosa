@@ -99,6 +99,9 @@ const runQuery=async(sql,params)=>{
    supplemental_method_verified:false,supplemental_method_conflict:false
   }]};
  }
+ if(sql.includes('from app_match_half_result')){
+  return {rows:[]};
+ }
  if(sql.includes('from app_match_penalty_result')){
   return {rows:[{match_id:123,home_team:'Home',away_team:'Away',home_score:4,away_score:3,
    base_home_score:4,base_away_score:4,source:'ZIZOBET',recorded_at:new Date(now).toISOString()}]};
@@ -125,7 +128,15 @@ if(sql.includes('from app_zizobet_match_incident z')){
     confirmed_at:new Date(now).toISOString(),count_home:2,count_away:1,
     card_colors_verified:false,provider_event_id:'goal-24',event_kind:'goal',
     team:'home',minute:24,seconds:1450,player_name:'Test Scorer',card_color:null,
-    own_goal:false,phase:'2'},
+    own_goal:false,phase:'2',canonical_event_id:'zizobet:123:goal:home:none:1'},
+   {match_id:123,coverage_provider:'zizobet-dashboard',coverage_kind:'goal',
+    through_minute:90,complete:false,confirmed_at:null,count_home:0,count_away:0,
+    card_colors_verified:false,dashboard_count_home:2,dashboard_count_away:1,
+    dashboard_yellow_home:null,dashboard_yellow_away:null,
+    dashboard_red_home:null,dashboard_red_away:null,dashboard_count_complete:true,
+    dashboard_count_confirmed_at:new Date(now).toISOString(),provider_event_id:null,
+    event_kind:null,team:null,minute:null,seconds:null,player_name:null,card_color:null,
+    own_goal:null,phase:null},
    {match_id:123,coverage_kind:'corner',through_minute:90,complete:true,
     confirmed_at:null,count_home:4,count_away:2,
     card_colors_verified:false,provider_event_id:'corner-31',event_kind:'corner',
@@ -183,6 +194,8 @@ assert.equal(queue.items[0].eventTimeline.length,7,
 assert.equal(queue.items[0].eventTimeline[0].minute,12);
 assert.equal(queue.items[0].eventTimeline[1].minute,24);
 assert.equal(queue.items[0].eventTimeline[1].playerName,'Test Scorer');
+assert.equal(queue.items[0].eventTimeline[1].canonicalEventId,'zizobet:123:goal:home:none:1',
+ 'Provider chronology carries the canonical identity used to deduplicate it against Dashboard');
 assert.equal(queue.items[0].eventTimeline[2].kind,'corner');
 assert.equal(queue.items[0].eventTimeline[2].provider,'zizobet');
 assert.ok(queue.items[0].eventTimeline[2].alsoReportedBy?.includes('fotmob'),
@@ -204,7 +217,12 @@ assert.equal(queue.items[0].eventTimeline[6].minuteLabel,'90+4');
 assert.equal(queue.items[0].eventTimeline[6].verified,false,
  'The 90+4 native incident is visible but remains explicitly unconfirmed');
 assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='card').cardColorsVerified,true);
-assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='goal').countHome,2);
+assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='goal'&&item.provider==='zizobet').countHome,2);
+const dashboardGoalCoverage=queue.items[0].eventCoverage.find(item=>
+ item.kind==='goal'&&item.provider==='zizobet-dashboard');
+assert.equal(dashboardGoalCoverage.dashboardCountComplete,true,
+ 'Manual review exposes the independent Dashboard final-count proof');
+assert.deepEqual([dashboardGoalCoverage.dashboardCountHome,dashboardGoalCoverage.dashboardCountAway],[2,1]);
 assert.equal(queue.items[0].eventTimelineSource,'MULTI_PROVIDER');
 assert.ok(queue.items[0].eventTimeline.some(event=>event.provider==='fotmob'&&event.kind==='goal'&&event.verified===false),
  'FotMob goals are visible as advisory rows, not financial facts');
@@ -264,10 +282,20 @@ assert.ok(adminQueueUi.includes("statusText(String(ticket.status ?? 'PENDING'))"
  'each grouped ticket displays its actual status');
 assert.ok(adminQueueUi.includes('dashboardObservations'),
  'the all-ticket match group exposes the Dashboard observation ledger');
+assert.ok(adminQueueUi.includes('sharedMatchEvidenceByMatch.get(item.matchId)'),
+ 'an individual ticket falls back to shared match observations when its queue payload is empty');
+assert.ok(adminQueueUi.includes('canonicalDashboardObservations') && adminQueueUi.includes('canonicalDashboardObservations.length > 0'),
+ 'an empty canonical array cannot hide the non-empty shared Dashboard observation list');
+assert.ok(adminQueueUi.includes('eventPhaseLabel') && adminQueueUi.includes('Pjesa e dytë e kohës shtesë'),
+ 'Admin translates explicit extra-time and shootout phases instead of exposing provider tokens');
 assert.ok(adminQueueUi.includes('Vëzhgimet e Dashboard-it Zizobet'),
  'the opened match shows Dashboard observations next to its provider Timeline');
 assert.ok(adminQueueUi.includes('Dashboard: {observedClock}'),
  'the admin audit distinguishes the Dashboard observation clock from the actual event minute');
+assert.ok(adminQueueUi.includes('confirmed-by-stable-dashboard') && adminQueueUi.includes('Konfirmuar nga snapshot i qëndrueshëm i Dashboard-it'),
+ 'stable Dashboard confirmations receive a human-readable confirmed status');
+assert.ok(adminQueueUi.includes('shootoutOrdinal') && adminQueueUi.includes("'Penallti #' + shootoutOrdinal"),
+ 'legacy cumulative goal ordinals are converted to penalty kick numbers using the regular-time baseline');
 assert.ok(adminQueueUi.includes('confirmed-by-final-result')&&adminQueueUi.includes('timeline-confirmed')&&adminQueueUi.includes('reversed'),
  'Dashboard evidence statuses and corrections remain visible for manual inspection');
 assert.ok(adminQueueUi.includes("CASHED_OUT: 'Cash Out'"), 'cash-out status has a distinct admin label');
@@ -284,14 +312,21 @@ assert.ok(adminRoutesSource.includes('const offset = Math.max(0,Math.trunc(Numbe
 
 assert.ok(adminQueueUi.includes('Konfirmimi i ngjarjeve për këtë ndeshje'),
  'all-status ticket groups keep the match event verification audit visible');
-assert.ok(adminQueueUi.includes("provider === 'fotmob' ? 'FotMob'"),
- 'the audit names FotMob separately from Zizobet');
-assert.ok(adminQueueUi.includes("'Konfirmuar nga ' + providerNames.join(' + ')"),
- 'the audit can show Zizobet + FotMob confirmation together');
+assert.ok(adminQueueUi.includes('penaltyShootoutResult: matchLine.penaltyShootoutResult ?? null'),
+ 'the grouped match view displays the separate shootout result when one is confirmed');
+assert.ok(adminQueueUi.includes("fotmob: 'FOTMOB · verifikim alternativ'") &&
+ adminQueueUi.includes("'zizobet-dashboard': 'ZIZOBET DASHBOARD · numëruesi kryesor'"),
+ 'the audit distinguishes Zizobet Timeline, Zizobet Dashboard counters and FotMob');
+assert.ok(adminQueueUi.includes('Numëruesi final i konfirmuar') &&
+ adminQueueUi.includes('Kronologjia e plotë'),
+ 'the audit displays counter confirmation separately from complete incident chronology');
 assert.ok(adminQueueUi.includes("{ kind: 'corner', label: 'Kornera' }") &&
  adminQueueUi.includes("{ kind: 'card', label: 'Kartona' }"),
  'the grouped audit verifies corners and cards as separate categories');
-assert.ok(adminRoutesSource.includes('line.eventCoverage=byMatch.get(String(line.matchId))??[]'),
- 'the all-ticket endpoint attaches event coverage to settled as well as pending tickets');
+assert.ok(adminRoutesSource.includes('attachTicketMatchEvidence(tickets,'),
+ 'the all-ticket endpoint attaches shared match evidence to settled as well as pending tickets');
+const matchEvidenceSource=readFileSync(new URL('../server/ledger/ticket-match-evidence.mjs',import.meta.url),'utf8');
+assert.ok(matchEvidenceSource.includes('matchEvidenceById'),
+ 'each ticket receives a canonical match evidence map independent of the first ticket in the result list');
 
 console.log('PASS manual review queue and selection-specific audited decisions; no real wallet writes');

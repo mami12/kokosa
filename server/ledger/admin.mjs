@@ -26,6 +26,7 @@ import {isExcludedOfferMarket, isRetiredPlayerOfferMarket, isHandicapOfferMarket
 import {isCurrentSettlementCheckQuote} from './settlement-check.mjs';
 import {dedupeFotMobTimelineAgainstPrimary} from './manual-review-queue.mjs';
 import {isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin} from './penalty-shootout.mjs';
+import {attachTicketMatchEvidence} from './ticket-match-evidence.mjs';
 
 export const adminRouter = express.Router();
 
@@ -546,11 +547,19 @@ const listTickets = (scoped) =>
     if(matchIds.length){
       try{
         const coverage=(await query(
-          "select match_id,provider,kind,through_minute,complete,confirmed_at,count_home,count_away,card_colors_verified "+
+          "select match_id,provider,kind,through_minute,complete,confirmed_at,count_home,count_away,card_colors_verified,"+
+          "dashboard_count_home,dashboard_count_away,dashboard_yellow_home,dashboard_yellow_away,"+
+          "dashboard_red_home,dashboard_red_away,dashboard_count_complete,dashboard_count_confirmed_at "+
           "from app_match_event_coverage where match_id=any($1::bigint[]) "+
-          "and provider in ('zizobet','fotmob') and kind in ('goal','corner','card','foul') "+
+          "and provider in ('zizobet','zizobet-dashboard','fotmob') and kind in ('goal','corner','card','foul') "+
           "order by match_id,kind,provider",[matchIds])).rows;
         const byMatch=new Map(),eventsByMatch=new Map();
+        const resultRows=(await query("select * from app_match_result where match_id=any($1::bigint[])",[matchIds])).rows;
+        const resultByMatch=new Map(resultRows.map(row=>[String(row.match_id),row]));
+        const penaltyRows=(await query("select match_id,home_team,away_team,home_score,away_score,base_home_score,base_away_score,source,recorded_at from app_match_penalty_result where match_id=any($1::bigint[])",[matchIds])).rows;
+        const penaltyByMatch=new Map(penaltyRows.map(row=>[String(row.match_id),row]));
+        const halfRows=(await query("select match_id,home_team,away_team,half_home_score,half_away_score,source,first_seen_at,confirmed_at,statistics,evidence from app_match_half_result where match_id=any($1::bigint[])",[matchIds])).rows;
+        const halfTimeByMatch=new Map(halfRows.map(row=>[String(row.match_id),row]));
         for(const row of coverage){
           const id=String(row.match_id);
           if(!byMatch.has(id))byMatch.set(id,[]);
@@ -559,7 +568,15 @@ const listTickets = (scoped) =>
             throughMinute:Number(row.through_minute),complete:row.complete===true,
             confirmed:row.confirmed_at!=null,confirmedAt:row.confirmed_at??null,
             countHome:Number(row.count_home),countAway:Number(row.count_away),
-            cardColorsVerified:row.card_colors_verified===true
+            cardColorsVerified:row.card_colors_verified===true,
+            dashboardCountHome:row.dashboard_count_home==null?null:Number(row.dashboard_count_home),
+            dashboardCountAway:row.dashboard_count_away==null?null:Number(row.dashboard_count_away),
+            dashboardYellowHome:row.dashboard_yellow_home==null?null:Number(row.dashboard_yellow_home),
+            dashboardYellowAway:row.dashboard_yellow_away==null?null:Number(row.dashboard_yellow_away),
+            dashboardRedHome:row.dashboard_red_home==null?null:Number(row.dashboard_red_home),
+            dashboardRedAway:row.dashboard_red_away==null?null:Number(row.dashboard_red_away),
+            dashboardCountComplete:row.dashboard_count_complete===true,
+            dashboardCountConfirmedAt:row.dashboard_count_confirmed_at??null
           });
         }
         // Attach one shared match chronology per match to keep the ticket response compact.
@@ -569,7 +586,7 @@ const listTickets = (scoped) =>
             case when f.supplemental_verified then f.supplemental_player_name
               when f.aiscore_verified then f.aiscore_player_name
               when f.fotmob_verified then f.fotmob_player_name else f.player_name end as player_name,
-            f.card_color,f.own_goal,f.phase,c.confirmed_at
+            f.card_color,f.own_goal,f.phase,f.canonical_event_id,c.confirmed_at
           from app_match_event_fact f
           left join app_match_event_coverage c
             on c.match_id=f.match_id and c.provider=f.provider and c.kind=f.kind
@@ -585,7 +602,8 @@ const listTickets = (scoped) =>
             team:String(row.team),minute:Number(row.minute),
             seconds:row.seconds==null?null:Number(row.seconds),
             playerName:row.player_name??null,cardColor:row.card_color??null,
-            ownGoal:row.own_goal??null,phase:row.phase??null,verified:row.confirmed_at!=null
+            ownGoal:row.own_goal??null,phase:row.phase??null,
+            canonicalEventId:row.canonical_event_id??null,verified:row.confirmed_at!=null
           });
         }
         const archived=(await query(`select z.match_id,z.provider_event_id,z.kind,z.team,z.minute,z.detail
@@ -604,7 +622,7 @@ const listTickets = (scoped) =>
             minute:Number(row.minute),seconds:detail.seconds==null?null:Number(detail.seconds),
             minuteLabel:detail.minuteLabel??null,playerName:detail.playerName??detail.player??null,
             cardColor:detail.cardColor??null,ownGoal:detail.ownGoal??null,phase:detail.phase??null,
-            verified:false
+            canonicalEventId:detail.canonicalEventId??detail.canonical_event_id??null,verified:false
           });
         }
         const supplemental=(await query(`select match_id,provider_event_id,kind,team,minute,added_minute,
@@ -674,16 +692,18 @@ const listTickets = (scoped) =>
             finalConfirmation:row.final_confirmation??null,finalConfirmedAt:row.final_confirmed_at??null
           });
         }
-        const timelineAttached=new Set();
-        for(const ticket of tickets)for(const line of ticket.lines??[]){
-          const id=String(line.matchId);
-          line.eventCoverage=byMatch.get(String(line.matchId))??[];
-          if(!timelineAttached.has(id)){
-            line.eventTimeline=eventsByMatch.get(id)??[];
-            line.dashboardObservations=dashboardByMatch.get(id)??[];
-            timelineAttached.add(id);
-          }
-        }
+        // Every ticket is a separate API object, but evidence belongs to the
+        // fixture. Attach the same match-keyed evidence map to every ticket so
+        // the ticket that was recorded from Dashboard and the ticket that was
+        // recorded from Timeline read one shared source of truth.
+        attachTicketMatchEvidence(tickets,{
+          coverageByMatch:byMatch,
+          timelineByMatch:eventsByMatch,
+          dashboardByMatch,
+          resultByMatch,
+          penaltyByMatch,
+          halfTimeByMatch
+        });
       }catch(error){
         console.warn('[admin tickets] event coverage lookup failed:',error?.message??error);
         for(const ticket of tickets)for(const line of ticket.lines??[])line.eventCoverage=[];

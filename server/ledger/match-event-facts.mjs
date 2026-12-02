@@ -8,6 +8,7 @@ import {gradeHalfExactFacts} from './half-exact-markets.mjs';
 import {gradeHalfCombination} from './half-combinations.mjs';
 import {gradePeriodGoalTotal} from './period-goal-totals.mjs';
 import {canonicalZizobetEventId} from './canonical-event-id.mjs';
+import {marketEvidenceRequirement} from './market-evidence-requirements.mjs';
 /**
  * Persistent PRIMARY-feed football incidents. Provider IDs and player names are
  * preserved verbatim. Only an incident list reconciled with the same provider's
@@ -512,41 +513,92 @@ export function gradeHalfTotalFacts(contract,facts,{complete=false,cardColorsVer
  * Do not infer a loss from an absent row or an incomplete timeline.
  */
 
-function gradeOfficialCornerPeriodContract(contract,result){
- const kind=contract?.kind;
- const eligible=contract?.event==='corner'&&(
-  ['half-total','half-exact-count','half-parity','corner-comparison'].includes(kind)||
-  kind==='score-handicap'&&[1,2].includes(contract.half));
+export function gradeOfficialCornerPeriodContract(contract,result){
+ const kind=contract?.kind,event=contract?.event;
+ const eligible=(
+  event==='corner'&&(
+   ['half-total','half-exact-count','half-parity','corner-comparison'].includes(kind)||
+   kind==='score-handicap'&&[1,2].includes(contract.half)
+  )
+ )||(
+  ['card','foul'].includes(event)&&
+   ['half-total','half-exact-count','half-parity'].includes(kind)
+ )||(
+  ['card','foul'].includes(event)&&kind==='score-handicap'&&[1,2].includes(contract.half)
+ );
  if(!eligible)return undefined;
  if(String(result?.source??'').toUpperCase()!=='ZIZOBET')return undefined;
  const stats=typeof result.statistics==='string'?(()=>{
   try{return JSON.parse(result.statistics);}catch{return null;}
  })():result.statistics;
- const periods=stats?.cornerPeriods;
- // Missing period aggregates are not a contradiction: continue to the
- // independently confirmed Zizobet event chronology below. Only a present,
- // malformed or non-reconciling primary period snapshot is a hard hold.
- if(!periods)return undefined;
- if(periods.source!=='ZIZOBET')return null;
+ if(!stats)return undefined;
  const read=value=>{
   if(value?.home==null||value?.away==null)return null;
   const home=Number(value.home),away=Number(value.away);
   return Number.isSafeInteger(home)&&home>=0&&Number.isSafeInteger(away)&&away>=0
    ?{home,away}:null;
  };
- const first=read(periods.firstHalf),second=read(periods.secondHalf),full=read(periods.fullTime);
+ const readPeriod=(periodName)=>{
+  const period=stats.periods?.[periodName];
+  if(!period||period._evidence?.confirmed!==true||
+     !['ZIZOBET','ZIZOBET_DASHBOARD','ZIZOBET_FT_MINUS_VERIFIED_HT'].includes(
+       String(period._evidence.source??'').toUpperCase()))return null;
+  if(periodName==='secondHalf'&&period._evidence.source!=='ZIZOBET_FT_MINUS_VERIFIED_HT')return null;
+  const field=event==='corner'?'corners':event==='foul'?'fouls':
+   event==='card'?(contract.cardColor==='yellow'?'yellow':
+    contract.cardColor==='red'?'red':'cards'):null;
+  if(!field)return null;
+  let value=read(period[field]);
+  if(!value&&event==='card'&&!contract.cardColor){
+   const yellow=read(period.yellow),red=read(period.red);
+   if(yellow&&red)value={home:yellow.home+red.home,away:yellow.away+red.away};
+  }
+  return value;
+ };
+ const firstLegacy=event==='corner'?read(stats.cornerPeriods?.firstHalf):null;
+ const secondLegacy=event==='corner'?read(stats.cornerPeriods?.secondHalf):null;
+ const fullLegacy=event==='corner'?read(stats.cornerPeriods?.fullTime):null;
+ let first=firstLegacy,second=secondLegacy,full=fullLegacy;
+ if(!first||!second||!full){
+  const firstProof=stats.periods?.firstHalf?._evidence;
+  const secondProof=stats.periods?.secondHalf?._evidence;
+  // No period aggregate is not a contradiction. Fall back to verified event
+  // chronology. A present, incomplete Dashboard proof is never treated as zero.
+  if(!firstProof||!secondProof)return undefined;
+  first=readPeriod('firstHalf');
+  second=readPeriod('secondHalf');
+  if(event==='corner')full=read(result.corners_home!=null||result.corners_away!=null
+    ?{home:result.corners_home,away:result.corners_away}:stats.corners);
+  else if(event==='foul')full=read(stats.fouls);
+  else if(contract.cardColor==='yellow')full=read(stats.yellow);
+  else if(contract.cardColor==='red')full=read(stats.red);
+  else {
+   full=read(result.cards_home!=null||result.cards_away!=null
+    ?{home:result.cards_home,away:result.cards_away}:stats.cards);
+   if(!full){
+    const yellow=read(stats.yellow),red=read(stats.red);
+    if(yellow&&red)full={home:yellow.home+red.home,away:yellow.away+red.away};
+   }
+  }
+ }
  if(!first||!second||!full||
-    first.home+second.home!==full.home||first.away+second.away!==full.away||
+    first.home+second.home!==full.home||first.away+second.away!==full.away)return null;
+ if(event==='corner'&&(
     result.corners_home!=null&&Number(result.corners_home)!==full.home||
-    result.corners_away!=null&&Number(result.corners_away)!==full.away)return null;
+    result.corners_away!=null&&Number(result.corners_away)!==full.away))return null;
+ if(event==='card'&&contract.cardColor==null&&(
+    result.cards_home!=null&&Number(result.cards_home)!==full.home||
+    result.cards_away!=null&&Number(result.cards_away)!==full.away))return null;
  const half=contract.half===1?first:contract.half===2?second:null;
  if(kind==='score-handicap'){
   if(!half)return null;
-  return gradeHandicapContract({...contract,half:0},
-   {corners_home:half.home,corners_away:half.away});
+  const fields=event==='corner'?{corners_home:half.home,corners_away:half.away}:
+   event==='card'?{cards_home:half.home,cards_away:half.away}:
+   {fouls_home:half.home,fouls_away:half.away};
+  return gradeHandicapContract({...contract,half:0},fields);
  }
  if(kind==='corner-comparison'){
-  const winner=(pair)=>pair.home>pair.away?'home':pair.away>pair.home?'away':'none';
+  const winner=pair=>pair.home>pair.away?'home':pair.away>pair.home?'away':'none';
   if(contract.mode==='full-result'){
    if(!['home','away','none'].includes(contract.side))return null;
    const side=winner(full);
@@ -560,7 +612,6 @@ function gradeOfficialCornerPeriodContract(contract,result){
   if(contract.mode==='half-full-result'){
    if(!['home','away','none'].includes(contract.halfSide)||
       !['home','away','none'].includes(contract.fullSide))return null;
-   const winner=pair=>pair.home>pair.away?'home':pair.away>pair.home?'away':'none';
    return winner(first)===contract.halfSide&&winner(full)===contract.fullSide?'WON':'LOST';
   }
   if(contract.mode==='most-half'){
@@ -609,16 +660,30 @@ function gradeOfficialCornerPeriodContract(contract,result){
  return null;
 }
 const DASHBOARD_FINAL_COUNT_KINDS=new Set(['over','under','exact','atLeast','range','team-total-goals']);
-async function gradeDashboardFinalCount(line,result,{execute}={}){
+async function gradeDashboardFinalCount(line,result,{execute,canonicalState=null}={}){
  const c=line?.live_contract;
- if(!c||!DASHBOARD_FINAL_COUNT_KINDS.has(c.kind)||!['goal','corner','card','foul'].includes(c.event)||
-    !result||String(result.source??'').toUpperCase()!=='ZIZOBET'||typeof execute!=='function')return null;
- const {rows}=await execute(`select dashboard_count_home,dashboard_count_away,
+ const requirement=marketEvidenceRequirement(line);
+ if(requirement.type!=='final-counter'||requirement.scope!=='full_time'||
+    !c||!DASHBOARD_FINAL_COUNT_KINDS.has(c.kind)||!['goal','corner','card','foul'].includes(c.event)||
+    !result||String(result.source??'').toUpperCase()!=='ZIZOBET'||(!canonicalState&&typeof execute!=='function'))return null;
+ let proof=null;
+ if(canonicalState){
+  const saved=canonicalState.evidence?.eventCoverage?.[`zizobet-dashboard:${c.event}`];
+  if(saved)proof={
+   dashboard_count_home:saved.dashboardCountHome,dashboard_count_away:saved.dashboardCountAway,
+   dashboard_yellow_home:saved.dashboardYellowHome,dashboard_yellow_away:saved.dashboardYellowAway,
+   dashboard_red_home:saved.dashboardRedHome,dashboard_red_away:saved.dashboardRedAway,
+   dashboard_count_complete:saved.dashboardCountComplete,
+   dashboard_count_confirmed_at:saved.dashboardCountConfirmedAt
+  };
+ }else{
+  const {rows}=await execute(`select dashboard_count_home,dashboard_count_away,
    dashboard_yellow_home,dashboard_yellow_away,dashboard_red_home,dashboard_red_away,
    dashboard_count_complete,dashboard_count_confirmed_at
   from app_match_event_coverage
   where match_id=$1 and provider='zizobet-dashboard' and kind=$2`,[line.match_id,c.event]);
- const proof=rows?.[0];
+  proof=rows?.[0]??null;
+ }
  if(!proof||proof.dashboard_count_complete!==true||proof.dashboard_count_confirmed_at==null)return null;
  let stats=result.statistics;
  if(typeof stats==='string'){try{stats=JSON.parse(stats);}catch{return null;}}
@@ -1292,6 +1357,22 @@ export async function loadVerifiedHalfTimeScore(matchId,result,{execute}={}){
  const finalHome=whole(result?.home_score),finalAway=whole(result?.away_score);
  if(!Number.isSafeInteger(id)||id<=0||finalHome===null||finalAway===null||
     typeof execute!=='function')return null;
+ const stored=(await execute(`select home_team,away_team,half_home_score,half_away_score,
+    source,confirmed_at,first_seen_at,evidence
+   from app_match_half_result
+   where match_id=$1 and source in ('ZIZOBET','ZIZOBET_DASHBOARD')
+    and confirmed_at is not null`,[id])).rows[0];
+ if(stored){
+  const home=whole(stored.half_home_score),away=whole(stored.half_away_score);
+  let evidence=stored.evidence;
+  if(typeof evidence==='string'){try{evidence=JSON.parse(evidence);}catch{evidence={};}}
+  const source=String(stored.source??'').toUpperCase();
+  const dashboardProof=source==='ZIZOBET_DASHBOARD'&&evidence?.source==='zizobet-dashboard';
+  if(home!==null&&away!==null&&home<=finalHome&&away<=finalAway&&
+     (source==='ZIZOBET'||dashboardProof))
+   return {home,away,source,confirmedAt:stored.confirmed_at,
+    firstSeenAt:stored.first_seen_at,evidence:evidence??{}};
+ }
  const {rows}=await execute(`select c.provider,c.count_home,c.count_away,c.complete,c.confirmed_at,
     f.provider_event_id,f.team,f.minute,f.phase
    from app_match_event_coverage c
@@ -1373,7 +1454,7 @@ function freezeRelativeNextGoal(line){
  * decision wins; a complete historical FT may fill a genuinely missing
  * primary timeline. Conflicting historical verdicts are never paid.
  */
-export async function gradeStoredEventContract(line,result,{execute}={}){
+export async function gradeStoredEventContract(line,result,{execute,canonicalState=null}={}){
  line=freezeRelativeNextGoal(line);
  const market=String(line?.market_name??'').trim();
  if(/^full[\s.-]*time[\s:.-]*(?:1up|2up|3up)$/i.test(market)){
@@ -1426,7 +1507,7 @@ const {rows:primaryTimelineState}=await execute(
 const primaryTimeline=primaryTimelineState[0];
 if(c&&['goal','corner','card','foul'].includes(c.event)&&
    !String(c.kind??'').startsWith('player-')&&typeof execute==='function'){
- const dashboardCount=await gradeDashboardFinalCount(line,result,{execute});
+ const dashboardCount=await gradeDashboardFinalCount(line,result,{execute,canonicalState});
  if(['WON','LOST','VOID'].includes(dashboardCount)){
   result._settlementEventSources??={};
   result._settlementEventSources[c.event]=['zizobet-dashboard-final-counters'];

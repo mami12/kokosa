@@ -2,7 +2,7 @@ import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {HALFTIME_RESULT_SQL,extractConfirmedHalfTimeCandidate,
- persistHalfTimeCandidate} from '../server/ledger/halftime-results.mjs';
+ persistHalfTimeCandidate,deriveDashboardHalfTimeCandidate} from '../server/ledger/halftime-results.mjs';
 import {infoOf} from '../server/zizobet/normalize.mjs';
 import {normalizeTeamStatistics} from '../server/match-statistics.mjs';
 import {firstHalfScoreOnly,gradeAtVerifiedHalfTime,scorePeriodOf} from '../server/ledger/settler.mjs';
@@ -122,8 +122,13 @@ assert.match(sql,/confirmed_at=case/);
 assert.match(sql,/interval '5 seconds'/);
 assert.match(sql,/first_seen_at=case/);
 assert.match(sql,/else null end/);
+assert.match(sql,/not \(app_match_half_result\.source='ZIZOBET' and excluded\.source='ZIZOBET_DASHBOARD'\)/,
+ 'A derived Dashboard HT result cannot overwrite a stronger native Zizobet HT result');
 assert.equal(args[0],123);
-assert.equal(JSON.parse(args[7]).shots.home,10,'persisted HT statistics use the new durable JSON argument');
+assert.equal(args[7],'ZIZOBET');
+assert.equal(args[8],withStats.observedAt,'Native HT cutoff remains the HT observation time');
+assert.equal(JSON.parse(args[9]).shots.home,10,'persisted HT statistics use the new durable JSON argument');
+assert.ok(HALFTIME_RESULT_SQL.includes('evidence jsonb'), 'HT proof provenance is persisted separately from the score');
 
 // Exercise the actual PostgreSQL upsert: first observation pending, unchanged
 // observation after five seconds confirmed, corrected signature pending again.
@@ -139,6 +144,18 @@ try{
  const later={...withStats,observedAt:new Date(Date.parse(withStats.observedAt)+6000).toISOString()};
  const confirmed=await persist(later);
  assert.equal(confirmed.confirmed,true,'Two independent matching HT samples at least five seconds apart confirm');
+ const weakerDashboardCandidate={...later,source:'ZIZOBET_DASHBOARD',
+  firstSeenAt:new Date(Date.parse(later.observedAt)-10000).toISOString(),
+  evidence:{source:'zizobet-dashboard'}};
+ const weakerDashboard=await persist({...weakerDashboardCandidate,
+  observedAt:new Date(Date.parse(later.observedAt)+6000).toISOString()});
+ assert.equal(weakerDashboard.stored,false,
+  'Dashboard-derived HT evidence cannot overwrite an existing confirmed native HT record');
+ const nativeStillStored=(await halftimeDb.query(
+  'select source,confirmed_at from app_match_half_result where match_id=$1',[123]
+ )).rows[0];
+ assert.equal(nativeStillStored.source,'ZIZOBET');
+ assert.ok(nativeStillStored.confirmed_at);
  const correction={...later,signature:'corrected-ht-signature',
   observedAt:new Date(Date.parse(later.observedAt)+6000).toISOString()};
  const reset=await persist(correction);
@@ -228,4 +245,139 @@ const noHT=async sql=>sql.includes('from app_match_half_result')?{rows:[]}:
 assert.equal(await gradeStoredEventContract({id:'a',match_id:123,live_contract:cornerContract},
  null,{execute:noHT}),null,'No HT confirmation => no 1H corner payout');
 
-console.log('PASS HT-only grades 1st half at the recorded HT transition, rejects FT/2H and freezes real periods');
+
+const dashboardObservations=[
+ {id:101,observation_type:'aggregate_dashboard_correction',kind:'goal',team:'home',
+  before_count:0,after_count:2,counter_ordinal:2,phase:'first',
+  status:'confirmed-by-final-result'},
+ {id:102,observation_type:'event',kind:'goal',team:'away',
+  before_count:0,after_count:1,counter_ordinal:1,phase:'second',
+  status:'confirmed-by-final-result'}
+];
+const dashboardSnapshots=[
+ {id:201,observed_at:'2026-12-01T21:44:58Z',observed_clock_minute:45,
+  phase:'first',finished:false,score_home:2,score_away:0,
+  corners_home:3,corners_away:2,yellow_home:1,yellow_away:0,
+  red_home:0,red_away:0,fouls_home:4,fouls_away:5},
+ {id:202,observed_at:'2026-12-01T21:45:05Z',observed_clock_minute:45,
+  phase:'second',finished:false,score_home:2,score_away:0,
+  corners_home:3,corners_away:2,yellow_home:1,yellow_away:0,
+  red_home:0,red_away:0,fouls_home:4,fouls_away:5},
+ {id:203,observed_at:'2026-12-01T22:35:00Z',observed_clock_minute:90,
+  phase:'second',finished:true,score_home:2,score_away:1,
+  corners_home:7,corners_away:4,yellow_home:2,yellow_away:1,
+  red_home:0,red_away:0,fouls_home:10,fouls_away:9}
+];
+const dashboardHalf=deriveDashboardHalfTimeCandidate({
+ matchId:8000079216911,homeTeam:'Cordobes FC II',awayTeam:'Ajolotes Lerma FC',
+ finalHome:2,finalAway:1,observations:dashboardObservations,
+ snapshots:dashboardSnapshots,
+ finalStatistics:{corners:{home:7,away:4},yellow:{home:2,away:1},red:{home:0,away:0},fouls:{home:10,away:9}},
+ finalCorners:{home:7,away:4},finalCards:{home:2,away:1},
+ observedAt:'2026-12-01T22:40:00Z'
+});
+assert.deepEqual([dashboardHalf?.home,dashboardHalf?.away],[2,0],
+ 'A confirmed 0→2 first-half Dashboard aggregate plus a confirmed second-half goal reconstructs HT 2–0');
+assert.equal(dashboardHalf.source,'ZIZOBET_DASHBOARD');
+assert.equal(dashboardHalf.firstSeenAt,'2026-12-01T21:44:58.000Z',
+ 'The first-half cutoff is conservatively anchored before the phase transition, not at final confirmation');
+assert.equal(dashboardHalf.evidence.firstHalfSnapshotId,201);
+assert.equal(dashboardHalf.evidence.secondHalfBoundarySnapshotId,202);
+assert.equal(dashboardHalf.evidence.goalObservationIds.length,2);
+assert.deepEqual(dashboardHalf.statistics,{
+ corners:{home:3,away:2},yellow:{home:1,away:0},red:{home:0,away:0},
+ cards:{home:1,away:0},fouls:{home:4,away:5}
+},'Dashboard HT snapshot supplies only counters reconciled with Zizobet final statistics');
+const derivedSecondHalf=deriveVerifiedSecondHalfStatistics(
+ {source:'ZIZOBET'},
+ {statistics:{
+  corners:{home:7,away:4},yellow:{home:2,away:1},red:{home:0,away:0},
+  cards:{home:2,away:1},fouls:{home:10,away:9}
+ },_settlementSources:{
+  corners:['ZIZOBET'],yellow:['ZIZOBET'],red:['ZIZOBET'],cards:['ZIZOBET'],fouls:['ZIZOBET']
+ }},
+ dashboardHalf.statistics
+);
+assert.deepEqual(derivedSecondHalf,{
+ corners:{home:4,away:2},yellow:{home:1,away:1},red:{home:0,away:0},
+ cards:{home:1,away:1},fouls:{home:6,away:4}
+},'Second-half counters are FT minus independently verified Dashboard HT counters');
+assert.equal(deriveDashboardHalfTimeCandidate({
+ matchId:8000079216911,homeTeam:'Cordobes FC II',awayTeam:'Ajolotes Lerma FC',
+ finalHome:2,finalAway:1,observations:dashboardObservations,
+ snapshots:dashboardSnapshots.filter(row=>row.id!==202),
+ observedAt:'2026-12-01T22:40:00Z'
+}),null,'Without a verified second-half boundary the cutoff stays unknown');
+assert.equal(deriveDashboardHalfTimeCandidate({
+ matchId:8000079216911,homeTeam:'Cordobes FC II',awayTeam:'Ajolotes Lerma FC',
+ finalHome:2,finalAway:1,
+ observations:[{...dashboardObservations[0],status:'manual-review'},dashboardObservations[1]],
+ snapshots:dashboardSnapshots,observedAt:'2026-12-01T22:40:00Z'
+}),null,'Unresolved aggregate corrections must not become a half-time score');
+assert.equal(deriveDashboardHalfTimeCandidate({
+ matchId:8000079216911,homeTeam:'Cordobes FC II',awayTeam:'Ajolotes Lerma FC',
+ finalHome:2,finalAway:1,
+ observations:[{...dashboardObservations[0],phase:null},dashboardObservations[1]],
+ snapshots:dashboardSnapshots,observedAt:'2026-12-01T22:40:00Z'
+}),null,'Unknown phase is never inferred from minute alone');
+assert.equal(deriveDashboardHalfTimeCandidate({
+ matchId:8000079216911,homeTeam:'Cordobes FC II',awayTeam:'Ajolotes Lerma FC',
+ finalHome:2,finalAway:1,
+ observations:[dashboardObservations[0],{...dashboardObservations[1],phase:'extra_time'}],
+ snapshots:dashboardSnapshots,observedAt:'2026-12-01T22:40:00Z'
+}),null,'Extra-time goals cannot be folded into regular-time HT reconstruction');
+
+assert.equal(deriveDashboardHalfTimeCandidate({
+ matchId:8000079216911,homeTeam:'Cordobes FC II',awayTeam:'Ajolotes Lerma FC',
+ finalHome:2,finalAway:1,
+ observations:[...dashboardObservations.slice(0,1).map(row=>({...row,payload:{reason:'dashboard_score_baseline_missing'}})),dashboardObservations[1]],
+ snapshots:dashboardSnapshots,observedAt:'2026-12-01T22:40:00Z'
+}),null,'A missing Dashboard baseline cannot assign old goals to a phase');
+
+
+
+const dashboardHalftimeLine=pick('1st half - Odd/Even','Odd',{
+ placed_at:'2026-12-01T21:15:00Z'
+});
+const dashboardHalftimeRecord={
+ ...dashboardHalf,home_team:'Cordobes FC II',away_team:'Ajolotes Lerma FC',
+ half_home_score:dashboardHalf.home,half_away_score:dashboardHalf.away,
+ confirmed_at:'2026-12-01T22:40:06Z',first_seen_at:dashboardHalf.firstSeenAt
+};
+assert.equal(gradeAtVerifiedHalfTime(dashboardHalftimeLine,dashboardHalftimeRecord),'LOST',
+ 'Cordobes 2–0 HT is even, so the first-half Odd selection loses from Dashboard-derived evidence');
+const contractDashboardHalftimeLine={...dashboardHalftimeLine,period:1,
+ live_contract:{kind:'half-parity',event:'goal',half:'1st Half',choice:'odd'}};
+assert.equal(firstHalfScoreOnly(contractDashboardHalftimeLine),true,
+ 'A first-half goal parity contract needs HT score, not event chronology');
+assert.equal(gradeAtVerifiedHalfTime(contractDashboardHalftimeLine,dashboardHalftimeRecord),'LOST',
+ 'A frozen half-parity goal contract grades directly from the confirmed Dashboard HT score');
+assert.equal(gradeAtVerifiedHalfTime({...dashboardHalftimeLine,
+ placed_at:'2026-12-01T21:45:00Z'},dashboardHalftimeRecord),null,
+ 'A ticket at/after the conservative Dashboard HT cutoff cannot use the reconstructed result');
+const dashboardDb=new PGlite();
+try{
+ await dashboardDb.exec(HALFTIME_RESULT_SQL);
+ const persistDashboard=candidate=>persistHalfTimeCandidate(candidate,{
+  execute:(query,params)=>dashboardDb.query(query,params)
+ });
+ const initial=await persistDashboard(dashboardHalf);
+ assert.equal(initial.stored,true);
+ assert.equal(initial.confirmed,false);
+ const repeat=await persistDashboard({...dashboardHalf,
+  observedAt:new Date(Date.parse(dashboardHalf.observedAt)+6000).toISOString()});
+ assert.equal(repeat.confirmed,true,
+  'The same Dashboard proof must be seen again before it becomes financial HT evidence');
+ const storedDashboard=(await dashboardDb.query(
+  'select source,half_home_score,half_away_score,first_seen_at,confirmed_at,evidence from app_match_half_result where match_id=$1',
+  [dashboardHalf.matchId])).rows[0];
+ assert.equal(storedDashboard.source,'ZIZOBET_DASHBOARD');
+ assert.deepEqual([storedDashboard.half_home_score,storedDashboard.half_away_score],[2,0]);
+ assert.equal(new Date(storedDashboard.first_seen_at).toISOString(),dashboardHalf.firstSeenAt,
+  'Repeated confirmation must not move the original conservative HT cutoff');
+ assert.equal(storedDashboard.evidence.source,'zizobet-dashboard');
+}finally{
+ await dashboardDb.close();
+}
+
+console.log('PASS HT-only native and Dashboard evidence, Cordobes odd/even, cutoff and stable persistence');

@@ -44,6 +44,14 @@ type EventCoverage = {
   countHome: number;
   countAway: number;
   cardColorsVerified?: boolean;
+  dashboardCountHome?: number | null;
+  dashboardCountAway?: number | null;
+  dashboardYellowHome?: number | null;
+  dashboardYellowAway?: number | null;
+  dashboardRedHome?: number | null;
+  dashboardRedAway?: number | null;
+  dashboardCountComplete?: boolean;
+  dashboardCountConfirmedAt?: string | null;
 };
 type DashboardObservation = {
   id: number;
@@ -128,6 +136,7 @@ type ReviewItem = {
   eventCoverage?: EventCoverage[];
   dashboardObservations?: DashboardObservation[];
   eventTimelineSource?: string;
+  canonicalMatchState?: Record<string, any> | null;
 };
 type Decision = { status: string; reason: string; source: string };
 
@@ -141,6 +150,18 @@ const labels: Record<string, string> = {
   UNRESOLVED_FINAL_SELECTION: 'Ndeshja ka përfunduar, por përzgjedhja ende nuk është zgjidhur automatikisht',
   MISSING_FINAL_RESULT: 'Mungon rezultati përfundimtar i konfirmuar nga burimi sportiv',
   AWAITING_RESULT: 'Në pritje të rezultatit ose provës së mjaftueshme nga burimi sportiv',
+  FINAL_COUNTER_EVIDENCE_UNVERIFIED: 'Mungon konfirmimi i numëruesit final nga Dashboard dhe rezultati Zizobet',
+  PERIOD_RESULT_OR_STATISTICS_UNVERIFIED: 'Mungojnë provat për rezultatin ose statistikat e periudhës përkatëse',
+  PENALTY_SHOOTOUT_RESULT_UNVERIFIED: 'Mungon rezultati i veçantë i gjuajtjeve të penalltive',
+  GOAL_ATTRIBUTION_UNVERIFIED: 'Mungon verifikimi i atributit të golit',
+  EVENT_TIME_OR_PHASE_UNVERIFIED: 'Mungon minuta ose faza e verifikuar e ngjarjes',
+  EVENT_ORDER_OR_COVERAGE_UNVERIFIED: 'Mungon rendi i plotë dhe i konfirmuar i ngjarjeve',
+  EVENT_SECOND_OR_COVERAGE_UNVERIFIED: 'Mungon prova e ngjarjes së dytë ose mbulimi i intervalit',
+  FIRST_HALF_EVENT_PHASE_OR_COVERAGE_UNVERIFIED: 'Mungon faza ose kronologjia e verifikuar e pjesës së parë',
+  CARD_COLOR_OR_TIMELINE_UNVERIFIED: 'Mungon konfirmimi i ngjyrës së kartonit ose kronologjisë',
+  PLAYER_IDENTITY_OR_PARTICIPATION_UNVERIFIED: 'Mungon verifikimi i lojtarit ose pjesëmarrjes së tij',
+  NO_LIVE_CONTRACT: 'Marketit i mungon kontrata e strukturuar e shlyerjes',
+  NO_SETTLEMENT_RULE: 'Marketit i mungon rregulli i shlyerjes',
 };
 
 const fresh: Decision = { status: 'PENDING', reason: '', source: '' };
@@ -165,7 +186,18 @@ function pairText(pair?: Pair | null) {
   const home = asNumber(pair?.home), away = asNumber(pair?.away);
   return home === null || away === null ? null : `${home} – ${away}`;
 }
+function eventPhaseLabel(phase?: string | null) {
+  const labels: Record<string, string> = {
+    first: 'Pjesa e parë', first_half: 'Pjesa e parë',
+    second: 'Pjesa e dytë', second_half: 'Pjesa e dytë',
+    extra_time: 'Koha shtesë', extra_time_1: 'Pjesa e parë e kohës shtesë',
+    extra_time_2: 'Pjesa e dytë e kohës shtesë', penalties: 'Gjuajtjet e penalltive',
+  };
+  return phase ? labels[String(phase).toLowerCase()] ?? phase : null;
+}
 function eventTitle(event: TimelineEvent, ordinal?: number) {
+  if (event.kind === 'goal' && String(event.phase ?? '').toLowerCase() === 'penalties')
+    return ordinal ? `Gjuajtja e penalltive #${ordinal}` : 'Gjuajtje penalltish';
   if (event.kind === 'goal') return ordinal ? `Goli #${ordinal}` : event.ownGoal ? 'Autogol' : 'Gol';
   if (event.kind === 'corner') return ordinal ? `Korneri #${ordinal}` : 'Korner';
   if (event.kind === 'card') {
@@ -333,13 +365,22 @@ function PlacementEvidence({ item }: { item: ReviewItem }) {
   );
 }
 
-function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTeamName' | 'awayTeamName' | 'eventTimeline' | 'eventCoverage' | 'dashboardObservations' | 'penaltyShootoutResult' | 'placementSnapshot' | 'liveContract'> }) {
-  const events = item.eventTimeline ?? [];
+function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTeamName' | 'awayTeamName' | 'eventTimeline' | 'eventCoverage' | 'dashboardObservations' | 'penaltyShootoutResult' | 'placementSnapshot' | 'liveContract' | 'canonicalMatchState'> }) {
+  const canonicalEvidence = item.canonicalMatchState?.evidence;
+  const events = item.canonicalMatchState?.events ?? canonicalEvidence?.timeline ?? item.eventTimeline ?? [];
   const snapshot = item.placementSnapshot ?? (item.liveContract?.acceptedLiveSnapshot as PlacementSnapshot | undefined) ?? null;
-  const coverage = item.eventCoverage ?? [];
-  const dashboardObservations = item.dashboardObservations ?? [];
+  const coverage = canonicalEvidence?.eventCoverage
+    ? Object.values(canonicalEvidence.eventCoverage) as EventCoverage[]
+    : item.eventCoverage ?? [];
+  const canonicalDashboardObservations = canonicalEvidence?.dashboardObservations;
+  const dashboardObservations = Array.isArray(canonicalDashboardObservations) && canonicalDashboardObservations.length > 0
+    ? canonicalDashboardObservations : item.dashboardObservations ?? [];
   const coverageLabels: Record<string, string> = { goal: 'Gola', corner: 'Kornera', card: 'Kartona', foul: 'Faulle' };
-  const providerLabels: Record<string, string> = { zizobet: 'ZIZOBET · burimi kryesor', fotmob: 'FOTMOB · verifikim alternativ' };
+  const providerLabels: Record<string, string> = {
+    zizobet: 'ZIZOBET · burimi kryesor',
+    'zizobet-dashboard': 'ZIZOBET DASHBOARD · numëruesi kryesor',
+    fotmob: 'FOTMOB · verifikim alternativ'
+  };
   const providers = [...new Set([
     ...coverage.map(entry => String(entry.provider ?? 'zizobet').toLowerCase()),
     ...events.map(event => String(event.provider ?? 'zizobet').toLowerCase()),
@@ -390,10 +431,23 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                 {sourceCoverage.map(entry => (
                   <span key={provider + ':' + entry.kind} className="inline-flex items-center gap-1.5 rounded-md border border-tertiary bg-primary/70 px-2 py-1 text-[10px] text-text-secondary">
                     <span className="font-semibold text-white">{coverageLabels[entry.kind] ?? entry.kind}</span>
-                    <span>{entry.countHome}–{entry.countAway}</span>
-                    <span>deri në {entry.throughMinute}′</span>
-                    <span className={entry.complete ? 'text-emerald-300' : 'text-amber-300'}>{entry.complete ? 'E plotë' : 'Pjesore'}</span>
-                    <span className={entry.confirmed ? 'text-emerald-300' : 'text-amber-300'}>{entry.confirmed ? 'Konfirmuar' : 'Pakonfirmuar'}</span>
+                    <span>{provider === 'zizobet-dashboard' &&
+                      entry.dashboardCountHome != null && entry.dashboardCountAway != null
+                        ? entry.dashboardCountHome + '–' + entry.dashboardCountAway
+                        : entry.countHome + '–' + entry.countAway}</span>
+                    {entry.throughMinute != null && <span>deri në {entry.throughMinute}′</span>}
+                    {provider === 'zizobet-dashboard' ? (
+                      <span className={entry.dashboardCountComplete && entry.dashboardCountConfirmedAt
+                        ? 'text-emerald-300' : 'text-amber-300'}>
+                        {entry.dashboardCountComplete && entry.dashboardCountConfirmedAt
+                          ? 'Numëruesi final i konfirmuar' : 'Numëruesi final i pakonfirmuar'}
+                      </span>
+                    ) : (
+                      <>
+                        <span className={entry.complete ? 'text-emerald-300' : 'text-amber-300'}>{entry.complete ? 'Kronologjia e plotë' : 'Kronologjia pjesore'}</span>
+                        <span className={entry.confirmed ? 'text-emerald-300' : 'text-amber-300'}>{entry.confirmed ? 'Konfirmuar' : 'Pakonfirmuar'}</span>
+                      </>
+                    )}
                     {entry.cardColorsVerified !== undefined && (
                       <span className={entry.cardColorsVerified ? 'text-emerald-300' : 'text-amber-300'}>
                         {entry.cardColorsVerified ? 'Ngjyra të verifikuara' : 'Ngjyra të paverifikuara'}
@@ -426,7 +480,7 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                           )}
                           {event.playerName && <span className="font-medium text-white">{event.playerName}</span>}
                           {event.cardColor && <span>{event.cardColor === 'red' ? 'I kuq' : 'I verdhë'}</span>}
-                          {event.phase && <span>· {event.phase}</span>}
+                          {event.phase && <span>· {eventPhaseLabel(event.phase)}</span>}
                           {relation && (
                             <span className={relation === 'Pas bastit' ? 'font-semibold text-emerald-300' : 'text-sky-300'}>
                               · {relation}
@@ -485,13 +539,14 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
               const labels: Record<string, string> = {
                 provisional: 'E përkohshme · në pritje të Timeline',
                 'timeline-confirmed': 'Konfirmuar nga Timeline',
+                'confirmed-by-stable-dashboard': 'Konfirmuar nga snapshot i qëndrueshëm i Dashboard-it',
                 'confirmed-by-final-result': 'Konfirmuar nga RESULT_FT + statistikat finale',
                 reversed: 'U korrigjua / u hoq nga Dashboard',
                 conflict: 'Mospërputhje · kërkon kontroll manual',
                 'manual-review': 'Kontroll manual',
               };
               const status = String(observation.status ?? 'provisional');
-              const statusClass = status === 'timeline-confirmed' || status === 'confirmed-by-final-result'
+              const statusClass = status === 'timeline-confirmed' || status === 'confirmed-by-final-result' || status === 'confirmed-by-stable-dashboard'
                 ? 'text-emerald-300'
                 : status === 'conflict' || status === 'reversed' || status === 'manual-review'
                   ? 'text-rose-300' : 'text-amber-300';
@@ -502,8 +557,13 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                       : observation.cardColor === 'yellow' ? 'Kartoni i verdhë' : 'Karton')
                     : observation.kind;
               const aggregateCorrection = observation.observationType === 'aggregate_dashboard_correction';
+              const shootoutBase = observation.team === 'home'
+                ? item.penaltyShootoutResult?.baseHomeScore : item.penaltyShootoutResult?.baseAwayScore;
+              const shootoutOrdinal = observation.phase === 'penalties' && shootoutBase != null
+                ? observation.counterOrdinal - shootoutBase : null;
               const eventLabel = observation.kind === 'goal' && observation.phase === 'penalties'
-                ? 'Penallti #' + observation.counterOrdinal
+                ? (shootoutOrdinal != null && shootoutOrdinal > 0
+                  ? 'Penallti #' + shootoutOrdinal : 'Gjuajtje penalltish')
                 : aggregateCorrection
                   ? 'Korrigjim agregat · ' + kindLabel
                   : kindLabel + ' #' + observation.counterOrdinal;
@@ -529,14 +589,14 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
                     <span className={statusClass}>{labels[status] ?? status}</span>
                     <span className="text-text-secondary">Vërejtur: {formatDateTime(observation.observedAt)}</span>
-                    {eventTime && <span className="text-emerald-200">Minuta nga Timeline: {eventTime}</span>}
+                    {eventTime && <span className="text-emerald-200">Koha e ngjarjes: {eventTime}</span>}
                     {aggregateCorrection && (
                       <span className="text-amber-200">
                         Numëruesi: {observation.beforeCount ?? '—'} → {observation.afterCount ?? '—'}.
                         Ngjarjet individuale nuk u hamendësuan.
                       </span>
                     )}
-                    {observation.phase && <span className="text-text-secondary">Faza: {observation.phase}</span>}
+                    {observation.phase && <span className="text-text-secondary">Faza: {eventPhaseLabel(observation.phase)}</span>}
                     {observation.retractionReason && (
                       <span className="text-rose-200">Korrigjimi: {observation.retractionReason}</span>
                     )}
@@ -706,6 +766,29 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
       .sort((a, b) => a.matchName.localeCompare(b.matchName));
   }, [allTickets, search]);
 
+  const sharedMatchEvidenceByMatch = useMemo(() => {
+    const result = new Map<string, { dashboardObservations: DashboardObservation[]; penaltyShootoutResult: PenaltyShootoutResult | null }>();
+    for (const ticket of allTickets) {
+      for (const line of ticket.lines ?? []) {
+        const matchId = String(line.matchId ?? '');
+        if (!matchId) continue;
+        const direct = Array.isArray(line.dashboardObservations) ? line.dashboardObservations : [];
+        const canonical = line.canonicalMatchState?.evidence?.dashboardObservations;
+        const observations = direct.length > 0 ? direct : Array.isArray(canonical) ? canonical : [];
+        const previous = result.get(matchId);
+        if (!previous || (!previous.dashboardObservations.length && observations.length)) {
+          result.set(matchId, {
+            dashboardObservations: observations,
+            penaltyShootoutResult: line.penaltyShootoutResult ?? previous?.penaltyShootoutResult ?? null,
+          });
+        } else if (!previous.penaltyShootoutResult && line.penaltyShootoutResult) {
+          result.set(matchId, { ...previous, penaltyShootoutResult: line.penaltyShootoutResult });
+        }
+      }
+    }
+    return result;
+  }, [allTickets]);
+
   const change = (id: string, key: keyof Decision, value: string) => setDecisions(prev => ({
     ...prev,
     [id]: { ...(prev[id] ?? fresh), [key]: value }
@@ -830,24 +913,33 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                 { kind: 'card', label: 'Kartona' },
               ].map(({ kind, label }) => {
                 const rows = uniqueCoverage.filter((entry: any) => entry.kind === kind);
-                const confirmed = rows.filter((entry: any) =>
+                const dashboardCount = rows.find((entry: any) =>
+                  entry.provider === 'zizobet-dashboard' &&
+                  entry.dashboardCountComplete === true &&
+                  Boolean(entry.dashboardCountConfirmedAt));
+                const chronology = rows.find((entry: any) =>
                   entry.complete === true && entry.confirmed === true);
-                const providers = [...new Set(confirmed.map((entry: any) =>
-                  String(entry.provider).toLowerCase()))];
-                const providerNames = providers.map(provider =>
-                  provider === 'zizobet' ? 'Zizobet'
-                    : provider === 'fotmob' ? 'FotMob' : provider);
-                const preferred = confirmed.find((entry: any) => entry.provider === 'zizobet')
-                  ?? confirmed[0] ?? rows[0];
-                const counts = preferred && preferred.countHome != null && preferred.countAway != null
-                  ? String(preferred.countHome) + '–' + String(preferred.countAway) : null;
+                const countHome = dashboardCount?.dashboardCountHome
+                  ?? chronology?.countHome ?? null;
+                const countAway = dashboardCount?.dashboardCountAway
+                  ?? chronology?.countAway ?? null;
+                const counts = countHome != null && countAway != null
+                  ? String(countHome) + '–' + String(countAway) : null;
+                const countStatus = dashboardCount
+                  ? 'Numëruesi final: konfirmuar nga Dashboard + rezultati Zizobet'
+                  : chronology
+                    ? 'Numëruesi: konfirmuar nga kronologjia'
+                    : rows.length > 0 ? 'Numëruesi: ende i pakonfirmuar' : 'Numëruesi: pa të dhëna';
+                const chronologyStatus = chronology
+                  ? 'Kronologjia: e plotë dhe e konfirmuar'
+                  : rows.length > 0 ? 'Kronologjia: e paplotë' : 'Kronologjia: pa të dhëna';
+                const preferred = dashboardCount ?? chronology ?? rows[0];
                 return {
                   kind, label, counts,
                   throughMinute: preferred?.throughMinute ?? null,
-                  confirmed: providerNames.length > 0,
-                  status: providerNames.length > 0
-                    ? 'Konfirmuar nga ' + providerNames.join(' + ')
-                    : rows.length > 0 ? 'Pakonfirmuar' : 'Pa të dhëna',
+                  countConfirmed: Boolean(dashboardCount || chronology),
+                  countStatus,
+                  chronologyStatus,
                 };
               });
               return (
@@ -875,10 +967,15 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                           {matchEvidence.map(entry => (
                             <div key={entry.kind} className="rounded-md border border-tertiary bg-primary/60 p-2">
                               <div className="text-[10px] text-text-secondary">{entry.label}</div>
-                              <div className={entry.confirmed
+                              <div className={entry.countConfirmed
                                 ? 'mt-1 text-[11px] font-semibold text-emerald-300'
                                 : 'mt-1 text-[11px] font-semibold text-amber-300'}>
-                                {entry.status}
+                                {entry.countStatus}
+                              </div>
+                              <div className={entry.chronologyStatus.includes('e plotë')
+                                ? 'mt-1 text-[10px] font-semibold text-emerald-300'
+                                : 'mt-1 text-[10px] text-amber-200'}>
+                                {entry.chronologyStatus}
                               </div>
                               {entry.counts && (
                                 <div className="mt-1 text-[10px] text-text-secondary">
@@ -901,6 +998,8 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                             eventTimeline: matchLine.eventTimeline ?? [],
                             eventCoverage: matchLine.eventCoverage ?? [],
                             dashboardObservations: matchLine.dashboardObservations ?? [],
+                            penaltyShootoutResult: matchLine.penaltyShootoutResult ?? null,
+                            canonicalMatchState: matchLine.canonicalMatchState ?? null,
                           }} />
                         ) : null;
                       })()}
@@ -1056,7 +1155,14 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                 {evidenceExpanded && (
                   <div className="space-y-3">
                     <PlacementEvidence item={item} />
-                    <MatchTimeline item={item} />
+                    <MatchTimeline item={{
+                       ...item,
+                       dashboardObservations: item.dashboardObservations?.length
+                         ? item.dashboardObservations
+                         : sharedMatchEvidenceByMatch.get(item.matchId)?.dashboardObservations ?? [],
+                       penaltyShootoutResult: item.penaltyShootoutResult ??
+                         sharedMatchEvidenceByMatch.get(item.matchId)?.penaltyShootoutResult ?? null,
+                     }} />
                   </div>
                 )}
 

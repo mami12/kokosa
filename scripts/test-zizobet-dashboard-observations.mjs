@@ -1,8 +1,10 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
+import {classifyZizobetPhase,isAwaitingZizobetPenalty,isFinalZizobetMatch,shouldProcessFinalHistoryDetail} from '../server/zizobet/status.mjs';
 import {enrichDashboardActors} from '../server/stats-providers/primary-actor-enrichment.mjs';
 import {backupIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
 import {infoOf} from '../server/zizobet/normalize.mjs';
+import {gradePenaltyShootoutWinningMargin} from '../server/ledger/penalty-shootout.mjs';
 import {
  archiveZizobetDashboardObservation,
  confirmZizobetDashboardObservationsFromTimeline,
@@ -58,14 +60,15 @@ function fakeDatabase(){
    }
    if(sql.startsWith('insert into app_zizobet_dashboard_observation')){
     const [matchId,key,observationType,kind,team,color,observedAt,clockMinute,clockSecond,
-     beforeCount,afterCount,ordinal,phase,displayMinute,status,canonicalEventId,primarySource,payload]=args;
+     beforeCount,afterCount,ordinal,phase,displayMinute,eventMinute,eventSeconds,
+     status,canonicalEventId,primarySource,payload]=args;
     if(observations.some(row=>row.observation_key===key))return {rowCount:0,rows:[]};
     const row={id:observations.length+1,match_id:Number(matchId),observation_key:key,
      observation_type:observationType,kind,team,card_color:color,observed_at:observedAt,
      observed_clock_minute:clockMinute,observed_clock_second:clockSecond,
      before_count:beforeCount,after_count:afterCount,counter_ordinal:ordinal,phase,
-     display_minute:displayMinute,minute_source:'zizobet_dashboard',
-     event_minute:null,event_seconds:null,provider_event_id:null,player_name:null,
+     display_minute:displayMinute,event_minute:eventMinute,event_seconds:eventSeconds,
+     minute_source:'zizobet_dashboard',provider_event_id:null,player_name:null,
      retracted_at:null,retraction_reason:null,status,confirmation_source:null,
      canonical_event_id:canonicalEventId,primary_source:primarySource,
      final_confirmation:null,final_confirmed_at:null,payload:JSON.parse(payload)};
@@ -114,11 +117,15 @@ function fakeDatabase(){
     if(row){row.active=false;row.observed_at=observedAt;}
     return {rowCount:row?1:0,rows:[]};
    }
-   if(sql.startsWith('update app_match_event_fact set minute=$2')){
+   if(sql.startsWith('update app_match_event_fact f set')){
     const [observationId,minute,seconds,phase,player,observedAt,canonicalEventId]=args;
     const row=facts.find(item=>item.dashboard_observation_id===Number(observationId));
-    if(row)Object.assign(row,{minute,seconds:seconds??row.seconds,phase:phase??row.phase,
-     player_name:player??row.player_name,minute_source:'zizobet_timeline',
+    const observation=observations.find(item=>item.id===Number(observationId));
+    if(row)Object.assign(row,{
+     minute:observation?.event_minute??observation?.display_minute??minute,
+     seconds:observation?.event_seconds??seconds??row.seconds,
+     phase:row.phase??phase,player_name:player??row.player_name,
+     minute_source:observation?.minute_source??row.minute_source??'zizobet_timeline',
      canonical_event_id:canonicalEventId??row.canonical_event_id,
      active:true,observed_at:observedAt});
     return {rowCount:row?1:0,rows:[]};
@@ -206,8 +213,15 @@ function fakeDatabase(){
        Date.parse(b.observed_at)-Date.parse(a.observed_at))[0];
      if(row){
       row.status='timeline-confirmed';
-      row.confirmation_source='ZIZOBET_TIMELINE';row.primary_source='zizobet-timeline';row.event_minute=minute;
-      row.event_seconds=seconds;row.display_minute=minute;row.minute_source='zizobet_timeline';
+      row.confirmation_source='ZIZOBET_TIMELINE';row.primary_source='zizobet-timeline';
+      row.event_minute=row.event_minute??row.display_minute??row.observed_clock_minute??minute;
+       row.event_seconds=row.event_seconds??(row.observed_clock_second==null
+        ?seconds:Number(row.display_minute??row.observed_clock_minute??minute)*60+Number(row.observed_clock_second));
+       row.display_minute=row.display_minute??minute;
+       row.minute_source=row.minute_source??'zizobet_dashboard';
+       row.payload={...(row.payload??{}),timelineConfirmation:{
+        providerEventId:eventId,minute,seconds,playerName:player,phase,confirmedAt:updatedAt
+       }};
       row.phase=phase??row.phase;row.provider_event_id=eventId;row.player_name=player;row.updated_at=updatedAt;
      }
      return {rowCount:row?1:0,rows:row?[{status:row.status}]:[]};
@@ -337,7 +351,7 @@ let first=await snapshot(8801,0,0,{home:0,away:0},{
 });
 assert.equal(first.snapshots,1);
 assert.equal(first.frames,0);
-const second=await snapshot(8801,720,12,{home:1,away:0},{
+const second=await snapshot(8801,725,12,{home:1,away:0},{
  corner:{home:1,away:0},yellow:{home:1,away:0},red:{home:0,away:0}
 });
 assert.equal(second.snapshots,1);
@@ -348,7 +362,9 @@ assert.equal(goal.status,'provisional');
 assert.equal(goal.canonical_event_id,'zizobet:8801:goal:home:none:1');
 assert.equal(goal.primary_source,'zizobet-dashboard');
 assert.equal(goal.display_minute,12);
-assert.equal(goal.event_minute,null,'Dashboard observation clock must not be mislabeled as official event minute');
+assert.equal(goal.event_minute,12,'Dashboard-supplied event minute is stored in the canonical event-time field');
+assert.equal(goal.event_seconds,12*60+5,'Dashboard match-clock seconds are stored as elapsed event seconds');
+assert.equal(goal.minute_source,'zizobet_dashboard');
 
 // 2. Two corners observed during the same match minute remain distinct,
 // because their counter ordinal and their observation records differ.
@@ -360,8 +376,8 @@ assert.equal(corners.length,2);
 assert.deepEqual(corners.map(row=>row.counter_ordinal),[1,2]);
 assert.equal(corners[0].observed_clock_minute,corners[1].observed_clock_minute);
 
-// 3. Timeline arrives later: it replaces the Dashboard display minute, keeps
-// the original Dashboard observation clock for audit, and doesn't add a second event.
+// 3. Timeline enriches the same Dashboard event with provider event details;
+// the original Dashboard match clock remains preserved in the observation audit.
 const timeline=await confirmZizobetDashboardObservationsFromTimeline(8801,[{
  id:'provider-goal-12',type:'goal',team:'home',minute:12,seconds:18,player:'Player From Timeline',phase:'first'
 }],{database:db,now:()=>new Date(at(750))});
@@ -370,9 +386,13 @@ assert.equal(goal.status,'timeline-confirmed');
 assert.equal(goal.canonical_event_id,'zizobet:8801:goal:home:none:1');
 assert.equal(goal.primary_source,'zizobet-timeline');
 assert.equal(goal.event_minute,12);
-assert.equal(goal.event_seconds,18);
+assert.equal(goal.event_seconds,12*60+5,
+ 'Timeline confirmation preserves the occurrence seconds supplied by Dashboard');
 assert.equal(goal.display_minute,12);
-assert.equal(goal.minute_source,'zizobet_timeline');
+assert.equal(goal.minute_source,'zizobet_dashboard',
+ 'Dashboard remains the primary source of the occurrence clock');
+assert.equal(goal.payload.timelineConfirmation.seconds,18,
+ 'The Timeline clock remains available as separate enrichment evidence');
 assert.equal(goal.provider_event_id,'provider-goal-12');
 assert.equal(goal.player_name,'Player From Timeline');
 assert.equal(db.observations.filter(row=>row.match_id===8801&&row.kind==='goal').length,1);
@@ -432,8 +452,8 @@ const oldFact=db.facts.find(row=>row.dashboard_observation_id===oldGoal.id);
 await snapshot(8815,65,1,{home:0,away:0},{corner:{home:0,away:0}});
 assert.equal(oldGoal.status,'conflict');
 assert.equal(oldFact.active,false);
-await snapshot(8815,75,7,{home:1,away:0},{corner:{home:0,away:0}});
-await snapshot(8815,76,8,{home:1,away:0},{corner:{home:0,away:0}});
+await snapshot(8815,75,75,{home:1,away:0},{corner:{home:0,away:0}});
+await snapshot(8815,76,76,{home:1,away:0},{corner:{home:0,away:0}});
 const newGoal=db.observations.filter(row=>row.match_id===8815&&row.kind==='goal'&&row.id!==oldGoal.id)
  .sort((a,b)=>b.id-a.id)[0];
 assert.ok(newGoal);
@@ -455,6 +475,8 @@ const jumpRows=db.observations.filter(row=>row.match_id===8803&&row.kind==='goal
 assert.equal(jumpRows.filter(row=>row.observation_type==='event').length,0);
 assert.equal(jumpRows.filter(row=>row.observation_type==='aggregate_dashboard_correction').length,2);
 assert.ok(jumpRows.every(row=>row.status==='manual-review'));
+assert.ok(jumpRows.every(row=>row.event_minute==null&&row.event_seconds==null),
+ 'An aggregate correction has no single individual event time');
 
 // 7. Final Zizobet result reconciles a late Dashboard goal without inventing
 // a Timeline minute, scorer, or provider event ID.
@@ -472,7 +494,11 @@ assert.equal(finalGoal.final_confirmation,'RESULT_FT+ZIZOBET_FINAL_STATS');
 assert.equal(finalGoal.final_confirmed_at,'2026-12-01T09:00:00.000Z');
 assert.equal(finalGoal.canonical_event_id,'zizobet:8804:goal:home:none:1');
 assert.equal(finalGoal.display_minute,95);
-assert.equal(finalGoal.event_minute,null);
+assert.equal(finalGoal.event_minute,95,
+ 'The Dashboard event clock is stored as event minute, not just a display label');
+assert.equal(finalGoal.event_seconds,95*60,
+ 'Dashboard event seconds preserve the match-clock timestamp');
+assert.equal(finalGoal.minute_source,'zizobet_dashboard');
 assert.equal(finalGoal.provider_event_id,null);
 
 // 8. Aggregate count corrections can be reconciled against authoritative FT totals,
@@ -505,8 +531,16 @@ assert.deepEqual(recoveredCorners.map(row=>row.event_minute),[4,9]);
 assert.ok(recoveredCorners.every(row=>row.minute_source==='zizobet_timeline'));
 const recoveredAwayCorner=db.observations.find(row=>row.match_id===8809&&row.kind==='corner'&&
  row.team==='away'&&row.observation_type==='event');
-assert.equal(recoveredAwayCorner.event_minute,10);
-assert.equal(recoveredAwayCorner.minute_source,'zizobet_timeline');
+assert.equal(recoveredAwayCorner.event_minute,2,
+ 'a single Dashboard-observed increment keeps its supplied match-clock minute');
+assert.equal(recoveredAwayCorner.event_seconds,120,
+ 'the Dashboard occurrence seconds remain the canonical event time');
+assert.equal(recoveredAwayCorner.minute_source,'zizobet_dashboard',
+ 'Timeline enrichment must not replace the primary Dashboard event clock');
+assert.equal(recoveredAwayCorner.payload.timelineConfirmation.minute,10,
+ 'the later Timeline minute is retained separately as enrichment evidence');
+assert.equal(recoveredAwayCorner.payload.timelineConfirmation.seconds,2,
+ 'the later Timeline seconds are retained separately as enrichment evidence');
 assert.equal(new Date(db.coverage.find(row=>row.match_id===8809&&row.kind==='corner')?.confirmed_at).toISOString(),at(130));
 
 // 10. A final-result conflict is limited to the affected Dashboard observation.
@@ -533,6 +567,13 @@ await reconcileZizobetDashboardFinalObservations({database:db});
 const verifiedCornerCounts=db.coverage.find(row=>row.match_id===8812&&row.kind==='corner');
 assert.equal(verifiedCornerCounts?.dashboard_count_complete,true);
 assert.deepEqual([verifiedCornerCounts.dashboard_count_home,verifiedCornerCounts.dashboard_count_away],[2,1]);
+const verifiedGoalCounts=db.coverage.find(row=>row.match_id===8812&&row.kind==='goal');
+assert.equal(verifiedGoalCounts?.dashboard_count_complete,true,
+ 'A finished Dashboard goal counter reconciled to Zizobet FT proves full-time goal count markets');
+assert.equal(verifiedGoalCounts?.complete,false,
+ 'Counter proof must not imply that individual goal chronology is complete');
+assert.equal(db.facts.filter(row=>row.match_id===8812&&row.kind==='goal'&&row.active).length,0,
+ 'Aggregate goal proof never fabricates individual goal facts');
 const verifiedCardCounts=db.coverage.find(row=>row.match_id===8812&&row.kind==='card');
 assert.equal(verifiedCardCounts?.dashboard_count_complete,true);
 assert.deepEqual([
@@ -737,23 +778,63 @@ const awaitingPenaltyInfo=infoOf({match_id:8899,service:'LIVE'},
  {statuses:new Map([['1_40','Awaiting Penalty']])},{penaltyPhase:true});
 assert.equal(awaitingPenaltyInfo.feedStatus,'Awaiting Penalty',
  'an unfinished penalty phase must not be relabelled as a completed match');
+const carriedAwaitingInfo=infoOf({match_id:8899,service:'LIVE'},
+ {EventStatus:40,Score:'4:4'},
+ {statuses:new Map()},{penaltyPhase:true,awaitingPenaltyPhase:true});
+assert.equal(carriedAwaitingInfo.feedStatus,'Awaiting Penalty',
+ 'the last known Awaiting Penalty state survives a temporarily missing status label');
+const explicitShootoutInfo=infoOf({match_id:8899,service:'LIVE'},
+ {EventStatus:40,Score:'8:7'},
+ {statuses:new Map([['1_40','Penalty Shootout']])},
+ {penaltyPhase:true,awaitingPenaltyPhase:false});
+assert.equal(explicitShootoutInfo.feedStatus,'After Penalties',
+ 'an explicit completed shootout status overrides a previously awaiting state');
 assert.equal(awaitingPenaltyInfo.homeScore,4);
 assert.equal(awaitingPenaltyInfo.awayScore,4);
+assert.equal(awaitingPenaltyInfo.penaltyShootoutScore,undefined);
+assert.equal(isAwaitingZizobetPenalty(awaitingPenaltyInfo.feedStatus),true);
+assert.equal(classifyZizobetPhase({phaseLabel:'Extra Time',clockMinute:117}),'extra_time',
+ 'Dashboard explicit Extra Time status is retained even at 117 minutes');
+assert.equal(classifyZizobetPhase({phaseLabel:'1st Half of Extra Time',clockMinute:103}),'extra_time_1',
+ 'the explicit first extra-time half remains a separate phase');
+assert.equal(classifyZizobetPhase({phaseLabel:'2nd Half of Extra Time',clockMinute:117}),'extra_time_2',
+ 'the explicit second extra-time half remains a separate phase');
+assert.equal(classifyZizobetPhase({phaseLabel:'Awaiting Penalty',clockMinute:117}),'penalties',
+ 'Awaiting Penalty phase takes precedence over the frozen 117-minute match clock');
+assert.equal(classifyZizobetPhase({phaseLabel:'Penalty Shootout',clockMinute:117}),'penalties',
+ 'Penalty Shootout is a separate phase from extra time');
+assert.equal(classifyZizobetPhase({clockMinute:117}),'second',
+ 'Minute alone does not guess extra time or penalties when provider phase is absent');
+assert.equal(classifyZizobetPhase({phaseLabel:'2nd Half of Extra Time',clockMinute:117,previousPhase:'second'}),'extra_time_2');
+assert.equal(isFinalZizobetMatch({EventStatus:40},awaitingPenaltyInfo.feedStatus),false,
+ 'Awaiting Penalty is an active transition, not a completed match');
+assert.equal(shouldProcessFinalHistoryDetail('ended',{EventStatus:40},awaitingPenaltyInfo.feedStatus),true,
+ 'Dashboard and Timeline refreshes continue while awaiting penalties');
 const completedPenaltyInfo=infoOf({match_id:8899,service:'LIVE'},
  {EventStatus:40,Score:'8:7'},
  {statuses:new Map([['1_40','Penalty Shootout']])},{penaltyPhase:true});
 assert.equal(completedPenaltyInfo.feedStatus,'After Penalties',
  'a completed shootout must publish a final status accepted by result archival');
 assert.deepEqual(completedPenaltyInfo.penaltyShootoutScore,{home:8,away:7});
+assert.equal(isFinalZizobetMatch({EventStatus:40},completedPenaltyInfo.feedStatus),true,
+ 'After Penalties is the terminal result state');
 assert.equal(completedPenaltyInfo.homeScore,undefined,
  'shootout score must never overwrite the regular 90/120-minute result');
 const penaltyBase={source:'ZIZOBET',home_team:'CE Europa',away_team:'Rayo Vallecano',home_score:4,away_score:4};
 const penaltySnapshot={
  match_id:8899,observed_at:at(840),finished:true,phase:'penalties',
- payload:{finished:true,phase:'penalties',homeTeam:'CE Europa',awayTeam:'Rayo Vallecano',score:{home:4,away:4},
+ payload:{finished:true,phase:'penalties',feedStatus:'After Penalties',homeTeam:'CE Europa',awayTeam:'Rayo Vallecano',score:{home:4,away:4},
   penaltyBaseScore:{home:4,away:4},penaltyScore:{home:4,away:3}}
 };
 const penaltyCandidate=dashboardPenaltyResultCandidate(penaltySnapshot,penaltyBase);
+const awayByThreeLine={
+ market_name:'Soccer Penalty shootout - Winning Margin',
+ outcome_name:'Awayteam by 3+'
+};
+assert.equal(gradePenaltyShootoutWinningMargin(awayByThreeLine,{
+ home_team:'CE Europa',away_team:'Rayo Vallecano',home_score:4,away_score:3
+}),'LOST',
+ 'CE Europa 4–3 Rayo on penalties means Awayteam by 3+ loses; it must use the shootout score, not the 4–4 match score');
 assert.deepEqual(penaltyCandidate,{
  homeTeam:'CE Europa',awayTeam:'Rayo Vallecano',homeScore:4,awayScore:3,
  baseHomeScore:4,baseAwayScore:4,source:'ZIZOBET',recovery:'explicit-penalty-phase',recordedAt:at(840)
@@ -771,6 +852,9 @@ assert.equal(dashboardPenaltyResultCandidate({...penaltySnapshot,finished:false}
 assert.equal(dashboardPenaltyResultCandidate({...penaltySnapshot,
  payload:{...penaltySnapshot.payload,penaltyScore:{home:4,away:4}}},penaltyBase),null,
  'a tied shootout result is not decisive');
+assert.equal(dashboardPenaltyResultCandidate({...penaltySnapshot,
+ payload:{...penaltySnapshot.payload,feedStatus:'Awaiting Penalty',penaltyScore:{home:1,away:0}}},penaltyBase),null,
+ 'a non-tied interim shootout tally is not final while Zizobet still says Awaiting Penalty');
 assert.equal(dashboardPenaltyResultCandidate(penaltySnapshot,null)?.homeTeam,'CE Europa',
  'Dashboard can archive the regular result from its explicit pre-shootout baseline when FT result capture was missed');
 const persistedCalls=[];
@@ -944,5 +1028,14 @@ assert.ok(reclassCalls.some(call=>call.sql.startsWith('update app_match_event_fa
 assert.ok(!reclassCalls.some(call=>call.sql.startsWith('insert into app_match_event_fact')),
  'shootout kicks are never reinserted as ordinary goal facts');
 console.log('PASS separate Dashboard penalty score: finished phase, exact regular-score baseline and decisive shootout result required');
+
+const extraTimeArchive=await archiveZizobetDashboardObservation({
+ matchId:8820,source:'zizobet-dashboard',observedAt:at(3000),
+ observedClock:{minute:108,second:17},phase:'extra_time_1',finished:false,
+ score:{home:2,away:2},counters:{corner:{home:4,away:3}}
+},{database:db});
+assert.equal(extraTimeArchive.snapshots,1);
+assert.equal(db.snapshots.find(row=>row.match_id===8820)?.phase,'extra_time_1',
+ 'Dashboard snapshots retain the explicitly reported first extra-time phase');
 
 console.log('PASS Zizobet Dashboard kickoff snapshots, safe deltas, Timeline reconciliation, VAR audit and FT confirmation');

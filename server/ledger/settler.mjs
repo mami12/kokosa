@@ -15,8 +15,9 @@ import {createHash} from 'node:crypto';
 import {isPlayerOfferMarket} from '../market-policy.mjs';
 import {gradeEventLine,needsEvents,gradeClosedCornerWindow,loadEventEvidence} from './event-evidence.mjs';
 import { getMatchById } from '../matches.mjs';
-import { getResult, getPenaltyShootoutResult, captureFinishedMatches, unsettledMatchIds } from './results.mjs';
-import {captureHalfTimeResults} from './halftime-results.mjs';
+import { captureFinishedMatches, unsettledMatchIds } from './results.mjs';
+import {getCanonicalMatchState} from './canonical-match-state.mjs';
+import {captureHalfTimeResults,captureDashboardHalfTimeResults} from './halftime-results.mjs';
 import { chargeManagerCommission, refundManagerCommission } from './manager-finance.mjs';
 import { isResultBttsMarket, parseResultBttsOutcome, gradeResultBtts } from './result-btts.mjs';
 import {isOrTotalMarket,parseOrTotalSelection,gradeOrTotalSelection} from './or-total-combinations.mjs';
@@ -55,6 +56,7 @@ import {isBookingBetMarket,gradeBookingBet} from './bookingbet.mjs';
 import {verifyAutomaticSettlementBatch,AUTO_SETTLEMENT_HOLD_MS,AUTO_SETTLEMENT_RECHECK_MS,AUTO_SETTLEMENT_MAX_GAP_MS} from './auto-settlement-verification.mjs';
 import {reconcileZizobetDashboardFinalObservations,reconcileZizobetDashboardPenaltyResults} from './zizobet-dashboard-observations.mjs';
 import {isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin} from './penalty-shootout.mjs';
+import {marketEvidenceRequirement,pendingEvidenceReason as resolvePendingEvidenceReason} from './market-evidence-requirements.mjs';
 
 const legacyHandicapResult=(line,result)=>{
  const saved=line?.live_contract?.kind==='score-handicap'?line.live_contract:null;
@@ -1768,7 +1770,9 @@ export function firstHalfScoreOnly(line){
  const halfTeamCorner=parseTeamCountMarket({...line,market_name:halfMarketName,period:0});
  const aggregateHalfStatistic=(isStatisticMarket(line)&&statContract?.supported)||
   fullTimeAggregateCornerContract(line)?.period===1||halfTeamCorner?.event==='corner';
- if(needsEvents(line)&&!aggregateHalfStatistic)return false;
+ const firstHalfGoalParity=line.live_contract?.kind==='half-parity'&&
+  line.live_contract?.event==='goal'&&period===1;
+ if(needsEvents(line)&&!aggregateHalfStatistic&&!firstHalfGoalParity)return false;
  if(/\b(?:both halves|either half|each half|second half|2nd half|full time|rest of match|extra time)\b/i.test(name)||
     /\b(?:ht\s*\/\s*ft|halftime\s*\/\s*fulltime|half.?time\s*\/\s*full.?time)\b/i.test(name))
   return false;
@@ -1779,6 +1783,8 @@ export function firstHalfScoreOnly(line){
  if(saved){
   if(saved.kind==='period-goal-total')
    return saved.half===1&&saved.event==='goal';
+  if(saved.kind==='half-parity')
+   return saved.event==='goal'&&period===1;
   if(saved.kind==='half-combo')return saved.half===1;
   if(saved.kind==='score-handicap')
    return saved.half===1&&saved.event==='goal'&&saved.rest!==true;
@@ -1837,21 +1843,26 @@ export async function settleVerifiedHalftimes({
  runQuery=query,update=updatePendingLine,recalc=recalcTicket
 }={}){
  const rows=await nextHalfTimeLines(runQuery,[
-  'select l.*,t.placed_at,h.home_team,h.away_team,h.half_home_score,h.half_away_score,h.statistics,h.confirmed_at,h.first_seen_at',
+  'select l.*,t.placed_at,h.home_team,h.away_team,h.half_home_score,h.half_away_score,h.statistics,h.confirmed_at,h.first_seen_at,h.source as halftime_source,h.evidence as halftime_evidence',
   'from app_ticket_line l',
   'join app_ticket t on t.id=l.ticket_id',
   'join app_match_half_result h on h.match_id=l.match_id',
-  "where l.status='PENDING' and t.status='PENDING' and h.source='ZIZOBET' and h.confirmed_at is not null and t.placed_at < h.first_seen_at",
-  "and exists(select 1 from app_match_snapshot s where s.match_id=h.match_id and s.snapshot->'raw'->>'provider'='ZIZOBET' and s.snapshot->'periods_score'->0->>'t1'=h.half_home_score::text and s.snapshot->'periods_score'->0->>'t2'=h.half_away_score::text)",
+  "where l.status='PENDING' and t.status='PENDING' and h.source in ('ZIZOBET','ZIZOBET_DASHBOARD') and h.confirmed_at is not null and t.placed_at < h.first_seen_at",
+  "and ((h.source='ZIZOBET' and exists(select 1 from app_match_snapshot s where s.match_id=h.match_id and s.snapshot->'raw'->>'provider'='ZIZOBET' and s.snapshot->'periods_score'->0->>'t1'=h.half_home_score::text and s.snapshot->'periods_score'->0->>'t2'=h.half_away_score::text)) or (h.source='ZIZOBET_DASHBOARD' and h.evidence->>'source'='zizobet-dashboard'))",
   'and not exists(select 1 from app_settlement_override o where o.line_id=l.id)'
  ].join(' '),5000);
  const proposals=[];let held=0;
  for(const line of rows){
   const status=gradeAtVerifiedHalfTime(line,line);
   if(!status){held++;continue;}
+  const auditResult={...line,source:'ZIZOBET',
+   _halfTimeEvidenceSource:String(line.halftime_source??'ZIZOBET'),
+   _halfTimeEvidenceFirstSeenAt:line.first_seen_at??null,
+   _halfTimeEvidenceConfirmedAt:line.confirmed_at??null,
+   _halfTimeEvidence:line.halftime_evidence??null};
   proposals.push({lineId:line.id,ticketId:line.ticket_id,status,
-   settledOdds:settledOddsFor(line,line,status),line,result:line,
-   audit:settlementAuditForLine(line,line,status)});
+   settledOdds:settledOddsFor(line,line,status),line,result:auditResult,
+   audit:settlementAuditForLine(line,auditResult,status)});
  }
  const changed=await applyLineUpdates(proposals,{update});
  const tickets=new Set(changed.map(row=>row.ticket_id));
@@ -1882,7 +1893,8 @@ function settlementAuditForLine(line,result,status){
  const eventKind=String(line?.live_contract?.event??'');
  const eventSources=eventKind?(result?._settlementEventSources?.[eventKind]??[]):[];
  const penaltySource=String(result?.penaltyShootout?.source??'').toUpperCase();
- const sources=new Set([primarySource==='FEED'?'ZIZOBET':primarySource,...eventSources,penaltySource]);
+ const halfTimeSource=String(result?._halfTimeEvidenceSource??'').toUpperCase();
+ const sources=new Set([primarySource==='FEED'?'ZIZOBET':primarySource,...eventSources,penaltySource,halfTimeSource]);
  for(const field of fields){
   const stat=result?.statistics?.[field]??(field==='corners'?{home:result?.corners_home,away:result?.corners_away}:field==='cards'?{home:result?.cards_home,away:result?.cards_away}:null);
   const providerFacts=result?._settlementSources?.[field]??[];
@@ -1903,6 +1915,12 @@ function settlementAuditForLine(line,result,status){
   statistics,statisticsReview:{status:review.status??null,checkedAt:review.checkedAt??null,
    conflicts:Object.fromEntries(fields.filter(field=>review.conflicts?.[field]).map(field=>[field,review.conflicts[field]]))},
   ...(result?.penaltyShootout?{penaltyShootout:result.penaltyShootout}:{}),
+  ...(halfTimeSource?{halfTimeEvidence:{
+   source:halfTimeSource,
+   firstSeenAt:result?._halfTimeEvidenceFirstSeenAt??null,
+   confirmedAt:result?._halfTimeEvidenceConfirmedAt??null,
+   proof:result?._halfTimeEvidence??null
+  }}:{}),
   events:eventKind?{
    kind:eventKind,source:eventSources.length===1?eventSources[0]:eventSources.length?eventSources.join('+'):null,
    providers:eventSources,
@@ -1988,23 +2006,19 @@ async function mapLimit(items,limit,fn){
  * The codes deliberately describe unproven prerequisites, not a guessed cause.
  */
 export function pendingEventReason(line,result){
- const contract=line?.live_contract;
+ const contract=line?.live_contract??line?.accepted_contract;
  if(!result)return 'FINAL_RESULT_OR_LIVE_FACTS_UNVERIFIED';
+ if(marketEvidenceRequirement(line).type==='penalty-result')
+  return resolvePendingEvidenceReason(line,result);
  if(!contract){
   const name=String(line?.market_name??'').toLowerCase();
   if(/\b(?:next|first|last|race|interval|minute|corner|card|goal|offside|bookings|sending off|scorer|player|race to|between)\b/.test(name))
    return 'NO_LIVE_CONTRACT';
   return 'NO_SETTLEMENT_RULE';
  }
- if(contract.kind==='player-goal')return 'PLAYER_IDENTITY_OR_PARTICIPATION_UNVERIFIED';
- if(contract.kind==='half-first-event')return 'FIRST_HALF_EVENT_PHASE_OR_COVERAGE_UNVERIFIED';
- if(['sequence','race','nth-time','team-nth-time','lead-up','interval-handicap','window-first-event','window-parity'].includes(contract.kind))
-   return 'EVENT_ORDER_OR_COVERAGE_UNVERIFIED';
  if(contract.kind==='interval-result'||contract.startExclusive===true)
-   return 'EVENT_SECOND_OR_COVERAGE_UNVERIFIED';
- if(contract.event==='card'&&contract.cardColor)
-   return 'CARD_COLOR_OR_TIMELINE_UNVERIFIED';
- return 'EVENT_TIMELINE_OR_TOTAL_UNVERIFIED';
+  return 'EVENT_SECOND_OR_COVERAGE_UNVERIFIED';
+ return resolvePendingEvidenceReason(line,result);
 }
 async function recordPendingReasons(items,runQuery=query){
  const grouped=new Map();
@@ -2082,43 +2096,47 @@ export async function hydrateHeldZizobetScoreGrid(lines,runQuery=query){
 }
 
 export async function settleMatch(matchId) {
-  let result = await getResult(matchId);
+  const lines=(await query(`select l.*,t.placed_at from app_ticket_line l
+    join app_ticket t on t.id=l.ticket_id
+    where l.match_id=$1 and l.status='PENDING' and t.status='PENDING'
+     and not exists(select 1 from app_settlement_override o where o.line_id=l.id)`,
+    [Number(matchId)])).rows;
+  if(!lines.length)return {matchId:String(matchId),settled:0};
+  const needsPenaltyResult=lines.some(isPenaltyShootoutWinningMarginMarket);
+  const canonicalState=await getCanonicalMatchState(matchId,{
+    includeEvidence:true,includePenalty:needsPenaltyResult
+  });
+  let result=canonicalState?.result??null;
   if (!result) return { matchId: String(matchId), settled: 0, reason: 'no result stored yet' };
 
-  if (result.home_score != null && result.away_score != null) {
-    if (!result.first_team_to_score || !result.last_team_to_score) {
-      try {
-        const facts = (await query(`
-          select team, coalesce(seconds, minute*60) as sec
-          from app_match_event_fact
-          where match_id = $1 and kind = 'goal' and active
-          order by sec asc
-        `, [Number(matchId)])).rows;
-        if (facts.length) {
-          result.first_team_to_score = facts[0].team;
-          result.last_team_to_score = facts[facts.length - 1].team;
-        } else {
-          const zizo = (await query(`
-            select team, minute
-            from app_zizobet_match_incident
-            where match_id = $1 and kind = 'goal' and active
-            order by minute asc
-          `, [Number(matchId)])).rows;
-          if (zizo.length) {
-            result.first_team_to_score = zizo[0].team;
-            result.last_team_to_score = zizo[zizo.length - 1].team;
-          }
-        }
-      } catch (_) {}
+  if (result.home_score != null && result.away_score != null &&
+      (!result.first_team_to_score || !result.last_team_to_score)) {
+    // First/last-goal fields are derived only from one complete, confirmed
+    // chronology that reconciles exactly to the final per-team goal totals.
+    // A partial Dashboard delta list or an aggregate 0->2 correction cannot
+    // establish the first/last individual goal.
+    const coverage=canonicalState?.evidence?.eventCoverage??{};
+    const completeGoalProviders=Object.values(coverage)
+      .filter(row=>row.kind==='goal'&&row.complete===true&&row.confirmed===true)
+      .map(row=>String(row.provider??'').toLowerCase())
+      .sort((a,b)=>(['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(a)<0?99:['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(a))-
+        (['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(b)<0?99:['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(b)));
+    for(const provider of completeGoalProviders){
+      const goals=(canonicalState?.events??[]).filter(event=>
+        String(event.provider??'').toLowerCase()===provider&&event.kind==='goal'&&
+        ['home','away'].includes(event.team)&&event.confirmed===true&&
+        event.minute!=null&&event.seconds!=null);
+      const home=goals.filter(event=>event.team==='home').length;
+      const away=goals.filter(event=>event.team==='away').length;
+      if(goals.length!==Number(result.home_score)+Number(result.away_score)||
+         home!==Number(result.home_score)||away!==Number(result.away_score))continue;
+      if(!result.first_team_to_score)result.first_team_to_score=goals[0].team;
+      if(!result.last_team_to_score)result.last_team_to_score=goals[goals.length-1].team;
+      break;
     }
   }
 
-  const lines = (
-    await query(`select l.* from app_ticket_line l where match_id = $1 and l.status = 'PENDING' and not exists(select 1 from app_settlement_override o where o.line_id=l.id)`, [Number(matchId)])
-  ).rows;
-  if (!lines.length) return { matchId: String(matchId), settled: 0 };
-  const penaltyShootout=lines.some(isPenaltyShootoutWinningMarginMarket)
-    ?await getPenaltyShootoutResult(matchId):null;
+  const penaltyShootout=needsPenaltyResult?canonicalState?.penaltyResult??null:null;
   await hydrateHeldZizobetScoreGrid(lines);
   if((result.half_home_score==null||result.half_away_score==null)&&
      lines.some(line=>{
@@ -2132,7 +2150,10 @@ export async function settleMatch(matchId) {
          (result.half_home_score==null||Number(result.half_home_score)===half.home)&&
          (result.half_away_score==null||Number(result.half_away_score)===half.away)){
         result={...result,half_home_score:half.home,half_away_score:half.away,
-          _halfTimeEvidenceSource:half.source};
+          _halfTimeEvidenceSource:half.source,
+          _halfTimeEvidenceFirstSeenAt:half.firstSeenAt??null,
+          _halfTimeEvidenceConfirmedAt:half.confirmedAt??null,
+          _halfTimeEvidence:half.evidence??null};
       }
     }catch(error){
       console.warn('[settle] verified halftime reconstruction failed for',matchId,error?.message);
@@ -2203,6 +2224,21 @@ export async function settleMatch(matchId) {
     const settlementLine=recoveredEventContract?
       {...line,live_contract:recoveredEventContract,
        accepted_contract:{...accepted,settlementHold:null}}:line;
+    const dashboardHalfHandled=result?._halfTimeEvidenceSource==='ZIZOBET_DASHBOARD'&&
+      firstHalfScoreOnly(settlementLine);
+    if(dashboardHalfHandled){
+      status=gradeAtVerifiedHalfTime(settlementLine,{
+        home_team:result.home_team,away_team:result.away_team,
+        half_home_score:result.half_home_score,half_away_score:result.half_away_score,
+        confirmed_at:result._halfTimeEvidenceConfirmedAt,
+        first_seen_at:result._halfTimeEvidenceFirstSeenAt,
+        statistics:result.statistics??{}
+      });
+      if(!['WON','LOST','VOID'].includes(status)){
+        unresolved.push({line,result});
+        continue;
+      }
+    }
     // A frozen event contract is graded against PostgreSQL provider facts,
     // never parsed from a translated/displayed name at settlement time.
     // Simple full-time corner Over/Under quotes use the final aggregate
@@ -2213,9 +2249,15 @@ export async function settleMatch(matchId) {
     // has an aggregate-stat parser. Dashboard counters reconciled against the
     // final Zizobet totals are valid proof for aggregate goal/corner/card/foul
     // contracts; skipping this path left those accepted tickets PENDING.
-    if(settlementLine.live_contract&&
+    if(!dashboardHalfHandled&&settlementLine.live_contract?.kind==='half-parity'&&
+       settlementLine.live_contract.event==='goal'){
+      // Goal odd/even consumes the verified period score, not incident order.
+      status=gradeParityMarket(settlementLine,result);
+    }
+    if(!dashboardHalfHandled&&settlementLine.live_contract&&
+       !(settlementLine.live_contract.kind==='half-parity'&&settlementLine.live_contract.event==='goal')&&
        SUPPORTED_FACT_KINDS.has(settlementLine.live_contract.kind)){
-      status=await gradeStoredEventContract(settlementLine,result,{execute:query});
+      status=await gradeStoredEventContract(settlementLine,result,{execute:query,canonicalState});
     }
     if(!['WON','LOST','VOID'].includes(status)&&hasRequiredSettlementEvidence(settlementLine,result)){
       status=gradeLine(settlementLine,result);
@@ -2417,8 +2459,6 @@ export async function settleAll() {
   try{halfTime=await captureHalfTimeResults();}
   catch(error){console.warn('[settle] half-time capture failed:',error?.message);}
   let atHalfTime={examined:0,graded:0,held:0,closed:[]};
-  try{atHalfTime=await settleVerifiedHalftimes();}
-  catch(error){console.error('[settle] verified half-time settlement failed:',error?.message);}
   let captured = 0;
   // A malformed/unavailable catalogue must not block already stored results or
   // recovery of payments whose line grading succeeded in an earlier pass.
@@ -2435,6 +2475,11 @@ export async function settleAll() {
   let dashboardFinal={examined:0,confirmed:0,conflicts:0};
   try{dashboardFinal=await reconcileZizobetDashboardFinalObservations();}
   catch(error){console.warn('[settle] Dashboard final reconciliation failed:',error?.message);}
+  let dashboardHalfTime={examined:0,recorded:0,confirmed:0};
+  try{dashboardHalfTime=await captureDashboardHalfTimeResults();}
+  catch(error){console.warn('[settle] Dashboard halftime reconstruction failed:',error?.message);}
+  try{atHalfTime=await settleVerifiedHalftimes();}
+  catch(error){console.error('[settle] verified half-time settlement failed:',error?.message);}
   const ids = await unsettledMatchIds();
 
   // Matches are independent work units. Bound concurrency to protect the local DB,
@@ -2481,6 +2526,7 @@ export async function settleAll() {
     livePreview:preview,
     dashboardFinal,
     dashboardPenalty,
+    dashboardHalfTime,
   };
 }
 
