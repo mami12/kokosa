@@ -4,12 +4,13 @@ const EVENT_SEQUENCE_KINDS=new Set([
  'half-last-event','half-race','half-next-event','last-event','window-first-event'
 ]);
 const PERIOD_RESULT_KINDS=new Set(['period-goal-total','half-combo']);
+const PERIOD_COUNTER_KINDS=new Set(['half-total','half-exact-count','half-parity','corner-comparison']);
 const EVENT_WINDOW_KINDS=new Set([
  'interval-result','interval-leader','window-total','window-parity','interval-handicap'
 ]);
 const normalizePeriod=value=>{
  const token=String(value??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
- if(['1','1h','h1','first','firsthalf','period1'].includes(token))return 'first_half';
+ if(['1','1h','h1','first','firsthalf','period1','ht','halftime'].includes(token))return 'first_half';
  if(['2','2h','h2','second','secondhalf','period2'].includes(token))return 'second_half';
  if(['ft','full','fulltime','90','regular','regulartime','normaltime'].includes(token))return 'full_time';
  return null;
@@ -43,9 +44,15 @@ export function marketEvidenceRequirement(line={}) {
  }
  const period=normalizePeriod(contract?.half??contract?.period??line?.period);
  const event=String(contract?.event??'').toLowerCase()||null;
+ if(PERIOD_COUNTER_KINDS.has(contract?.kind)&&event&&['corner','card','foul','goal'].includes(event)){
+  return {type:'period-counter',scope:period??'match_period',event,
+   cardColor:contract?.cardColor??null,
+   acceptedSources:['ZIZOBET_PERIOD_RESULT','ZIZOBET_DASHBOARD_PHASE_COUNTERS','VERIFIED_PHASE_TIMELINE']};
+ }
  if(PERIOD_RESULT_KINDS.has(contract?.kind)||
     contract?.kind==='score-handicap'&&period&&period!=='full_time'){
-  return {type:'period-result',scope:period??'match_period',event:event??'goal',
+  const type=['corner','card','foul'].includes(event)?'period-counter':'period-result';
+  return {type,scope:period??'match_period',event:event??'goal',
    acceptedSources:['ZIZOBET_HT_RESULT','ZIZOBET_DASHBOARD_PHASE_COUNTERS','ZIZOBET_FT_PLUS_HT']};
  }
  if(FINAL_COUNTER_KINDS.has(contract?.kind)&&['goal','corner','card','foul'].includes(event)){
