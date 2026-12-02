@@ -3,9 +3,27 @@ import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {listActive,listHistory} from '../server/ledger/bets.mjs';
 import {playerBetStatuses} from '../server/ledger/bet-history.mjs';
+import {MATCH_RESULT_FINISHED_AT_MIGRATION_SQL} from '../server/ledger/schema.mjs';
 
 assert.deepEqual(playerBetStatuses('ALL').statuses,['WON','LOST','CANCELLED','REVERTED','VOID'],
  'transaction bet history must exclude PENDING tickets');
+// Existing databases can predate the finished_at column. The automatic
+// settlement verifier selects it directly, so schema initialization must add it.
+{
+ const legacy=new PGlite();
+ try{
+  await legacy.exec(`create table app_match_result(match_id bigint primary key,home_score integer,away_score integer);
+   insert into app_match_result(match_id,home_score,away_score) values(77,2,1);`);
+  await legacy.exec(MATCH_RESULT_FINISHED_AT_MIGRATION_SQL);
+  const migrated=await legacy.query('select finished_at from app_match_result where match_id=77');
+  assert.ok(migrated.rows[0]?.finished_at,'legacy final result receives finished_at');
+  await legacy.query(`insert into app_match_result(match_id,home_score,away_score)
+   values(78,0,0)`);
+  const fresh=await legacy.query('select finished_at from app_match_result where match_id=78');
+  assert.ok(fresh.rows[0]?.finished_at,'new final results receive finished_at by default');
+ }finally{await legacy.close();}
+}
+
 assert.throws(()=>playerBetStatuses('PENDING'),/Filtër i pavlefshëm/,
  'pending tickets belong to the dedicated Active Bets view, not transaction history');
 
