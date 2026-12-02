@@ -621,22 +621,18 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
       row.kind==='card'&&(/yellow|red/i.test(String(row.market_name??''))||['yellow','red'].includes(String(row.card_color).toLowerCase())));
      return !coverageRows.some(row=>{
       if(row.kind!==kind||row.complete!==true||row.confirmed_at==null)return false;
-      // Older releases may have stored FotMob goal coverage. It is not
-      // eligible for goal recovery or settlement under the current policy.
-      if(totals.home!=null&&Number(row.count_home)!==totals.home)return false;
+       if(totals.home!=null&&Number(row.count_home)!==totals.home)return false;
       if(totals.away!=null&&Number(row.count_away)!==totals.away)return false;
       if(colorRequired&&row.card_colors_verified!==true)return false;
       return row.provider==='zizobet'||['apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet'].includes(String(row.provider));
      });
     });
    }
-   // Missing event timelines trigger FotMob and historical-provider recovery,
-   // but only for event types still used by pending tickets.
+    // Missing event timelines trigger configured alternative-provider recovery,
+    // but only for event types still used by pending tickets.
    const requiredForMatch=[...new Set([...(final?[]:requiredStats),...settlementFields])];
    const matchStatsReady=entry=>statsReady(entry,requiredForMatch);
    const finalReviewNeeded=final&&(settlementFields.length>0||finalTimelineNeeds.length>0);
-   const fotmobReviewNeeded=final&&(settlementFields.length>0||
-    finalTimelineNeeds.some(kind=>['corner','card'].includes(kind)));
    const eventKindsKey=JSON.stringify(finalTimelineNeeds.slice().sort());
    const old=cached??await read('display:'+id);
    // Opening a fixture is itself a request for the complete FotMob incident
@@ -655,9 +651,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const cachedKey=[...(old?.settlementFields??[])].sort().join('|');
    if(old?.version===6&&old.identity===identity&&old.next>now()&&Number.isFinite(Number(old.at))&&now()-Number(old.at)<localTtl&&!urgent.has(id)&&(!final||old.finalReview&&cachedKey===requiredKey&&old.finalEventKindsKey===eventKindsKey)){displayCache.set(id,old);return;}
    // Start each refresh with new facts. Keeping non-null values froze live totals forever.
-   const entry={version:5,identity,values:{},goalIntervals:null,sources:{},at:now(),
-    fotmobTimelineChecked:detailTimelineReady,
-    fotmobTimelineAttemptedAt:old?.fotmobTimelineAttemptedAt??null};
+   const entry={version:6,identity,values:{},goalIntervals:null,sources:{},at:now()};
    const persistedHistoricalKinds=new Set();
    const persistTimedKind=async(source,kind,homeCount,awayCount,events,timelineAvailable,homeScore,awayScore,throughMinute=91)=>{
     if(!finalTimelineNeeds.includes(kind)||typeof persistTimedFacts!=='function'||timelineAvailable!==true||
@@ -783,8 +777,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     }catch(e){unavailable[provider]=/^STATS_[A-Z_0-9]+$/.test(e.message)?e.message:'STATS_UNAVAILABLE';health.providers[provider]={...(health.providers[provider]??{}),lastError:unavailable[provider]};}
    }
     // Timeline gaps are recovered from configured alternative providers only.
-
-   // If FotMob did not provide a complete reconciled timeline, try the
+    // If Zizobet/triggered-provider evidence is incomplete, try the
    // configured historical event providers. Each source remains separate;
    // persistHistoricalTimedEvents rejects partial lists and any conflict with
    // Zizobet's published FT counters or score.
@@ -802,8 +795,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
        // timeline (or vice versa). Keep each event kind on its own independently
        // verified source instead of forcing all missing kinds through one API.
        const kindBackup=backup.byKind?.[kind]??backup;
-       if(kind==='goal'&&String(kindBackup.source??'').toLowerCase()==='fotmob')continue;
-       if(kind==='goal'){
+              if(kind==='goal'){
         if(typeof persistGoalFacts!=='function')continue;
         try{
          const saved=await persistGoalFacts(Number(id),{source:kindBackup.source,final:true,complete:true,
@@ -823,8 +815,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      }
     }catch(error){console.warn('[historical event recovery]',id,String(error?.message??error));}
    }
-   // Goal actors stay with the primary timeline/AiScore path. FotMob is used
-   // only for aggregate statistics and independently verified corner/card facts.
+    // Goal actors stay with the primary timeline/AiScore path; no FotMob fallback.
    if(needsAnyActors()){
     try{
      const {footballInformation}=await import('./football-information.mjs');
