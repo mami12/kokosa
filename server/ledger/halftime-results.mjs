@@ -210,9 +210,10 @@ export function deriveDashboardHalfTimeCandidate({
  };
  const halfCorners=readPair(firstClose,'corners_home','corners_away');
  const finalDashboardCorners=readPair(finished,'corners_home','corners_away');
- const officialCorners=finalCorners&&typeof finalCorners==='object'
-  ?{home:intCount(finalCorners.home),away:intCount(finalCorners.away)}
-  :{home:intCount(finalStats?.corners?.home),away:intCount(finalStats?.corners?.away)};
+ const directCorners=finalCorners&&typeof finalCorners==='object'
+  ?{home:intCount(finalCorners.home),away:intCount(finalCorners.away)}:{home:null,away:null};
+ const officialCorners=validPair(directCorners)?directCorners:
+  {home:intCount(finalStats?.corners?.home),away:intCount(finalStats?.corners?.away)};
  if(validPair(officialCorners)&&finalDashboardCorners.home===officialCorners.home&&
     finalDashboardCorners.away===officialCorners.away)
   addCounter('corners',halfCorners,officialCorners,'dashboard_phase_snapshot_vs_zizobet_final');
@@ -226,10 +227,11 @@ export function deriveDashboardHalfTimeCandidate({
   addCounter('yellow',halfYellow,officialYellow,'dashboard_phase_snapshot_vs_zizobet_final');
  if(validPair(officialRed)&&finalRed.home===officialRed.home&&finalRed.away===officialRed.away)
   addCounter('red',halfRed,officialRed,'dashboard_phase_snapshot_vs_zizobet_final');
- const officialCards=finalCards&&typeof finalCards==='object'
-  ?{home:intCount(finalCards.home),away:intCount(finalCards.away)}
-  :{home:validPair(officialYellow)&&validPair(officialRed)?officialYellow.home+officialRed.home:null,
-     away:validPair(officialYellow)&&validPair(officialRed)?officialYellow.away+officialRed.away:null};
+ const directCards=finalCards&&typeof finalCards==='object'
+  ?{home:intCount(finalCards.home),away:intCount(finalCards.away)}:{home:null,away:null};
+ const officialCards=validPair(directCards)?directCards:
+  {home:validPair(officialYellow)&&validPair(officialRed)?officialYellow.home+officialRed.home:null,
+   away:validPair(officialYellow)&&validPair(officialRed)?officialYellow.away+officialRed.away:null};
  const finalDashboardCards={
   home:finalYellow.home===null||finalRed.home===null?null:finalYellow.home+finalRed.home,
   away:finalYellow.away===null||finalRed.away===null?null:finalYellow.away+finalRed.away
