@@ -43,6 +43,7 @@ export function attachTicketMatchEvidence(tickets, {
         dashboardObservations:evidence.dashboardObservations
       });
       canonicalMatchStateById[matchId]=canonicalState;
+      line.canonicalMatchState=canonicalState;
       line.matchEvidenceKey = matchId;
       // Coverage was already attached to every line; keep that public contract.
       line.eventCoverage = evidence.eventCoverage;
