@@ -238,10 +238,16 @@ export async function captureFinishedMatches() {
   const rows = await getMatches({ includeEnded: true, limit: 2000 });
 
   // Specifically check matches from any currently pending ticket lines
-  const pendingLines = await query(`select distinct l.match_id from app_ticket_line l
-    join app_ticket t on t.id=l.ticket_id
-    where l.status='PENDING' and t.status='PENDING' order by l.match_id`);
+  const pendingLines = await query(`select l.match_id,
+      max(nullif(l.accepted_contract->>'homeTeamName','')) as home_team,
+      max(nullif(l.accepted_contract->>'awayTeamName','')) as away_team
+    from app_ticket_line l join app_ticket t on t.id=l.ticket_id
+    where l.status='PENDING' and t.status='PENDING'
+    group by l.match_id order by l.match_id`);
   const pendingMatchIds = new Set(pendingLines.rows.map((r) => Number(r.match_id)));
+  const pendingTeamNames = new Map(pendingLines.rows.map(r=>[Number(r.match_id),{
+    home:r.home_team??null,away:r.away_team??null
+  }]));
 
   const candidateMatches = new Map(rows.map(row => [Number(row.match_id), row]));
   for(const persisted of await matchSnapshots.load([...pendingMatchIds])){
@@ -289,6 +295,10 @@ export async function captureFinishedMatches() {
         const id=Number(snapshot.match_id);
         let match=candidateMatches.get(id)??null;
         if(!match)match=await getMatchById(id);
+        if(!match){
+          const names=pendingTeamNames.get(id)??{};
+          match={home:names.home,away:names.away};
+        }
         const params=dashboardFinishedResultParameters(match,snapshot);
         if(!params)continue;
         try{
