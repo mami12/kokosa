@@ -95,7 +95,8 @@ function canonicalEvent(row) {
   ownGoal:typeof (row.own_goal??row.ownGoal)==='boolean'?(row.own_goal??row.ownGoal):null,
   penalty:typeof row.penalty==='boolean'?row.penalty:null,
   status:row.status??(row.active===false?'retracted':'confirmed'),
-  confirmed:row.confirmed===true||row.confirmed_at!=null||row.verified===true,
+  confirmed:row.confirmed===true||row.confirmed_at!=null||
+   row.coverage_confirmed_at!=null||row.verified===true,
   canonicalEventId:row.canonical_event_id??row.canonicalEventId??null
  };
 }
@@ -112,8 +113,19 @@ export function buildCanonicalMatchState(matchId,data={}) {
  const periodStats=safeObject(stats.periods);
  const storedHalf=data.halfTime??data.half_time??null;
  const storedHalfProof=safeObject(storedHalf?.evidence);
- const halfHome=count(result?.half_home_score??storedHalf?.half_home_score??storedHalf?.home);
- const halfAway=count(result?.half_away_score??storedHalf?.half_away_score??storedHalf?.away);
+ const resultSource=String(result?.source??'').toUpperCase();
+ const storedHalfSource=String(storedHalf?.source??'').toUpperCase();
+ const storedHalfConfirmed=storedHalf?.confirmed_at!=null||storedHalf?.confirmedAt!=null;
+ const validStoredHalf=storedHalfConfirmed&&(
+  storedHalfSource==='ZIZOBET'||
+  storedHalfSource==='ZIZOBET_DASHBOARD'&&storedHalfProof.source==='zizobet-dashboard'
+ );
+ const nativeResultHalf=validPair(pair(result?.half_home_score,result?.half_away_score))&&
+  ['ZIZOBET','ADMIN'].includes(resultSource);
+ const halfHome=count(nativeResultHalf?result?.half_home_score:validStoredHalf
+  ?storedHalf?.half_home_score??storedHalf?.home:null);
+ const halfAway=count(nativeResultHalf?result?.half_away_score:validStoredHalf
+  ?storedHalf?.half_away_score??storedHalf?.away:null);
  const ft=pair(result?.home_score,result?.away_score);
  const ht=pair(halfHome,halfAway);
  const second=validPair(ft)&&validPair(ht)&&ht.home<=ft.home&&ht.away<=ft.away
@@ -177,7 +189,8 @@ export function buildCanonicalMatchState(matchId,data={}) {
  }
  const perMarketReadiness={
   fullTimeScore:scoreConfirmed,
-  firstHalfScore:validPair(ht)&&!!(storedHalf?.confirmed_at??storedHalf?.confirmedAt??result?._halfTimeEvidenceConfirmedAt),
+  firstHalfScore:validPair(ht)&&(nativeResultHalf||validStoredHalf||
+   result?._halfTimeEvidenceSource==='ZIZOBET_DASHBOARD'&&result?._halfTimeEvidenceConfirmedAt!=null),
   secondHalfScore:validPair(second)&&validPair(ht),
   penalties:Boolean(penalties&&penalties.source),
   counters:countReadiness,
@@ -220,7 +233,7 @@ export async function getCanonicalMatchState(matchId,{execute=query,preloaded=nu
   execute("select provider,kind,through_minute,complete,confirmed_at,count_home,count_away,card_colors_verified,dashboard_count_home,dashboard_count_away,dashboard_yellow_home,dashboard_yellow_away,dashboard_red_home,dashboard_red_away,dashboard_count_complete,dashboard_count_confirmed_at from app_match_event_coverage where match_id=$1",[id]).then(r=>r.rows).catch(()=>[]),
   execute("select id,observation_type,kind,team,card_color,observed_at,observed_clock_minute,observed_clock_second,before_count,after_count,counter_ordinal,phase,display_minute,event_minute,event_seconds,provider_event_id,player_name,status,confirmation_source,final_confirmation,final_confirmed_at,retracted_at,retraction_reason from app_zizobet_dashboard_observation where match_id=$1 order by observed_at,id",[id]).then(r=>r.rows).catch(()=>[]),
   execute("select id,observed_at,phase,finished,observed_clock_minute,observed_clock_second,score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away,fouls_home,fouls_away from app_zizobet_dashboard_snapshot where match_id=$1 order by observed_at,id",[id]).then(r=>r.rows).catch(()=>[]),
-  execute("select provider,provider_event_id,kind,team,minute,seconds,player_name,player_id,card_color,own_goal,phase,active from app_match_event_fact where match_id=$1 and active=true order by minute,seconds nulls last,provider_event_id",[id]).then(r=>r.rows).catch(()=>[])
+  execute("select f.provider,f.provider_event_id,f.kind,f.team,f.minute,f.seconds,f.player_name,f.player_id,f.card_color,f.own_goal,f.phase,f.active,c.confirmed_at as coverage_confirmed_at from app_match_event_fact f left join app_match_event_coverage c on c.match_id=f.match_id and c.provider=f.provider and c.kind=f.kind where f.match_id=$1 and f.active=true order by f.minute,f.seconds nulls last,f.provider_event_id",[id]).then(r=>r.rows).catch(()=>[])
  ]);
  return buildCanonicalMatchState(id,{
   result,penalties,halfTime,coverage:coverageRows,observations:observationRows,
