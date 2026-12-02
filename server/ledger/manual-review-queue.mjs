@@ -2,6 +2,7 @@ import {query} from '../db.mjs';
 import {eventMarketRequirement} from './event-market-policy.mjs';
 import {settlementStatisticFields} from './settlement-review.mjs';
 import {isProvenTwoWayTotalPush} from './settler.mjs';
+import {buildCanonicalMatchState} from './canonical-match-state.mjs';
 
 const NOTICE_LIFETIME_MS=48*60*60*1000;
 const text=value=>String(value??'').trim();
@@ -167,6 +168,12 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
    placedAt:row.placed_at,stake:row.stake,odds:row.odds_at_placement,
    potentialPayout:row.original_potential_payout,
    finalScore:row.result_id!=null?row.home_score+' - '+row.away_score:null,
+   matchResult:row.result_id!=null?{
+    source:row.result_source,home_score:row.home_score,away_score:row.away_score,
+    half_home_score:row.half_home_score,half_away_score:row.half_away_score,
+    corners_home:row.corners_home,corners_away:row.corners_away,
+    cards_home:row.cards_home,cards_away:row.cards_away,statistics:row.final_statistics
+   }:null,
    placementSnapshot:row.placement_snapshot??null,
    homeTeamName:row.home_team_name??null,awayTeamName:row.away_team_name??null,
    liveContract:row.live_contract??null,
@@ -179,7 +186,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
    reason,conflicts:row.statistics_review?.conflicts??null});
  }
  const matchIds=[...new Set(items.map(item=>Number(item.matchId)).filter(id=>Number.isSafeInteger(id)&&id>0))];
- const eventsByMatch=new Map(),coverageByMatch=new Map(),dashboardByMatch=new Map(),penaltyByMatch=new Map();
+ const eventsByMatch=new Map(),coverageByMatch=new Map(),dashboardByMatch=new Map(),penaltyByMatch=new Map(),halfTimeByMatch=new Map();
  if(matchIds.length){
   const eventRows=(await runQuery(`with confirmed as (
     select c.match_id,c.provider as coverage_provider,c.kind as coverage_kind,c.through_minute,c.complete,
@@ -346,6 +353,10 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     finalConfirmation:row.final_confirmation??null,finalConfirmedAt:row.final_confirmed_at??null
    });
   }
+  const halfRows=(await runQuery(`select match_id,home_team,away_team,half_home_score,half_away_score,
+      source,first_seen_at,confirmed_at,statistics,evidence
+     from app_match_half_result where match_id=any($1::bigint[])`,[matchIds])).rows;
+  for(const row of halfRows)halfTimeByMatch.set(String(row.match_id),row);
   const penaltyRows=(await runQuery(`select match_id,home_team,away_team,home_score,away_score,base_home_score,base_away_score,source,recorded_at
     from app_match_penalty_result where match_id=any($1::bigint[])`,[matchIds])).rows;
   for(const row of penaltyRows)penaltyByMatch.set(String(row.match_id),{
@@ -362,6 +373,14 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
   item.eventCoverage=[...(coverageByMatch.get(id)?.values()??[])];
   item.dashboardObservations=dashboardByMatch.get(id)??[];
   item.penaltyShootoutResult=penaltyByMatch.get(id)??null;
+  item.canonicalMatchState=buildCanonicalMatchState(id,{
+   result:item.matchResult,
+   halfTime:halfTimeByMatch.get(id)??null,
+   penalties:item.penaltyShootoutResult,
+   eventCoverage:item.eventCoverage,
+   eventTimeline:item.eventTimeline,
+   dashboardObservations:item.dashboardObservations
+  });
   item.eventTimelineSource=!item.eventTimeline.length?'UNAVAILABLE':
    item.eventTimeline.some(event=>event.provider==='fotmob'||
     event.alsoReportedBy?.includes('fotmob'))||
