@@ -71,7 +71,7 @@ export function marketEvidenceRequirement(line={}) {
  }
  if(EVENT_SEQUENCE_KINDS.has(kind)){
   return {type:'event-sequence',
-   scope:kind==='half-first-event'?'first_half':period??'full_time',event,
+   scope:kind==='half-first-event'||kind==='card-comparison'&&contract?.half===1?'first_half':period??'full_time',event,
    acceptedSources:sequenceSources};
  }
  if(EVENT_WINDOW_KINDS.has(kind)||contract?.startExclusive===true||
