@@ -465,3 +465,36 @@ assert.equal(gradeLiveContract(homeWindow,awayCorner),null);
 assert.equal(gradeLiveContract(homeWindow,{...awayCorner,clock:46,coverage:{cornerThrough:46}}),'LOST');
 assert.equal(gradeLiveContract(homeWindow,obs('corner',[20],25,25)),'WON');
 assert.equal(gradeLiveContract({...homeWindow,choice:false},obs('corner',[20],25,25)),'LOST');
+
+const firstTenCorner=liveContract(windowLine('Corner in first 10 min. (00:00 - 09:59)','Yes'));
+assert.deepEqual({kind:firstTenCorner?.kind,event:firstTenCorner?.event,
+ from:firstTenCorner?.from,to:firstTenCorner?.to,choice:firstTenCorner?.choice},
+ {kind:'window',event:'corner',from:0,to:9,choice:true},
+ 'The catalogue shorthand "first 10 min." means the complete 00:00-09:59 window');
+assert.equal(gradeLiveContract(firstTenCorner,obs('corner',[8],10,10)),'WON',
+ 'A confirmed corner in the first ten minutes settles Yes');
+assert.equal(gradeLiveContract({...firstTenCorner,choice:false},obs('corner',[8],10,10)),'LOST',
+ 'The same confirmed corner settles No as a loss');
+
+const firstHalfAggregatedCorners=liveContract({
+ market_name:'1st Half - Total Corners (aggregated)',outcome_name:'Over',line:'3.5'
+});
+assert.deepEqual({kind:firstHalfAggregatedCorners?.kind,event:firstHalfAggregatedCorners?.event,
+ half:firstHalfAggregatedCorners?.half,threshold:firstHalfAggregatedCorners?.threshold},
+ {kind:'half-total',event:'corner',half:1,threshold:3.5},
+ 'Aggregated first-half corner totals retain their explicit period');
+const totalAggregatedCorners=liveContract({
+ market_name:'Total Corners (aggregated)',outcome_name:'Under',line:'8.5'
+});
+assert.deepEqual({kind:totalAggregatedCorners?.kind,event:totalAggregatedCorners?.event,
+ threshold:totalAggregatedCorners?.threshold},
+ {kind:'under',event:'corner',threshold:8.5},
+ 'Aggregated full-time corner totals use the verified total-counter contract');
+const totalCornerRange=liveContract({
+ market_name:'Corner range',outcome_name:'5-8'
+});
+assert.deepEqual({kind:totalCornerRange?.kind,event:totalCornerRange?.event,
+ min:totalCornerRange?.min,max:totalCornerRange?.max},
+ {kind:'range',event:'corner',min:5,max:8},
+ 'Full-time Corner range freezes the quoted aggregate band');
+console.log('PASS first-N-minute corners, aggregated half totals and final corner range contracts');
