@@ -315,16 +315,15 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
 
   // Capture the Dashboard's explicit event phases separately from cumulative
   // result counters. A regular-time ticket must never inherit extra-time facts.
-  const [phaseFactRows,phaseCoverageRows,phaseSnapshotRows,penaltyPhaseResult]=await Promise.all([
-    execute("select provider,provider_event_id,kind,team,minute,seconds,card_color,phase,active,canonical_event_id from app_match_event_fact where match_id=$1 and active=true",[Number(matchId)])
-      .then(value=>value.rows??[]).catch(()=>[]),
-    execute("select provider,kind,count_home,count_away,complete,confirmed_at,card_colors_verified,dashboard_yellow_home,dashboard_yellow_away,dashboard_red_home,dashboard_red_away,dashboard_count_complete,dashboard_count_confirmed_at from app_match_event_coverage where match_id=$1",[Number(matchId)])
-      .then(value=>value.rows??[]).catch(()=>[]),
-    execute("select id,observed_at,phase,finished,observed_clock_minute,observed_clock_second,score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away,fouls_home,fouls_away from app_zizobet_dashboard_snapshot where match_id=$1 order by observed_at,id",[Number(matchId)])
-      .then(value=>value.rows??[]).catch(()=>[]),
-    execute("select home_score,away_score,base_home_score,base_away_score,source,recorded_at from app_match_penalty_result where match_id=$1",[Number(matchId)])
-      .then(value=>value.rows?.[0]??null).catch(()=>null)
+  const phaseRows=sql=>Promise.resolve().then(()=>execute(sql,[Number(matchId)]))
+    .then(value=>value?.rows??[]).catch(()=>[]);
+  const [phaseFactRows,phaseCoverageRows,phaseSnapshotRows,penaltyPhaseRows]=await Promise.all([
+    phaseRows("select provider,provider_event_id,kind,team,minute,seconds,card_color,phase,active,canonical_event_id from app_match_event_fact where match_id=$1 and active=true"),
+    phaseRows("select provider,kind,count_home,count_away,complete,confirmed_at,card_colors_verified,dashboard_yellow_home,dashboard_yellow_away,dashboard_red_home,dashboard_red_away,dashboard_count_complete,dashboard_count_confirmed_at from app_match_event_coverage where match_id=$1"),
+    phaseRows("select id,observed_at,phase,finished,observed_clock_minute,observed_clock_second,score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away,fouls_home,fouls_away from app_zizobet_dashboard_snapshot where match_id=$1 order by observed_at,id"),
+    phaseRows("select home_score,away_score,base_home_score,base_away_score,source,recorded_at from app_match_penalty_result where match_id=$1")
   ]);
+  const penaltyPhaseResult=penaltyPhaseRows[0]??null;
   const groupedPeriods=buildPeriodStatistics({
     eventFacts:phaseFactRows,coverage:phaseCoverageRows,
     snapshots:phaseSnapshotRows,result,penaltyResult:penaltyPhaseResult
