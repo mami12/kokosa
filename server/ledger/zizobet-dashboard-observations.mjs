@@ -345,9 +345,17 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    const observationKey=hash([matchId,kind,team,color??'',observationType,before,after,observed.toISOString()].join('|'));
    const canonicalId=observationType==='event'
     ?canonicalZizobetEventId(matchId,kind,team,color,ordinal):null;
+   // For a single Dashboard counter increment, its supplied match clock is
+   // the event time, not the wall-clock time when Kokosa polled the feed.
+   // Aggregate corrections retain only the observed clock: they may represent
+   // several incidents and must never receive one fabricated individual time.
+   const eventMinute=observationType==='event'?clockMinute:null;
+   const eventSeconds=eventMinute==null?null:Number(eventMinute)*60+Number(clockSecond??0);
    const detail={
     source:'zizobet-dashboard',observationType,delta:after-before,
     observedClock:{minute:clockMinute,second:clockSecond},phase,
+    ...(eventMinute==null?{}:{eventTime:{minute:eventMinute,second:clockSecond,
+     elapsedSeconds:eventSeconds,source:'zizobet-dashboard'}}),
     dashboardStatus:payload.finished===true?'FT':'LIVE',
     dashboardBefore:{kind,team,color,count:before},
     dashboardAfter:{kind,team,color,count:after},
@@ -356,11 +364,12 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    const result=await client.query('insert into app_zizobet_dashboard_observation '+
     '(match_id,observation_key,observation_type,kind,team,card_color,observed_at,'+
     'observed_clock_minute,observed_clock_second,before_count,after_count,counter_ordinal,'+
-    'phase,display_minute,minute_source,status,canonical_event_id,primary_source,payload) '+
-    "values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'zizobet_dashboard',$15,$16,$17,$18::jsonb) "+
+    'phase,display_minute,event_minute,event_seconds,minute_source,status,canonical_event_id,primary_source,payload) '+
+    "values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'zizobet_dashboard',$17,$18,$19,$20::jsonb) "+
     'on conflict(observation_key) do nothing returning id',
     [matchId,observationKey,observationType,kind,team,color,observed,clockMinute,
-     clockSecond,before,after,ordinal,phase,clockMinute,status,canonicalId,'zizobet-dashboard',JSON.stringify(detail)]);
+     clockSecond,before,after,ordinal,phase,clockMinute,eventMinute,eventSeconds,status,
+     canonicalId,'zizobet-dashboard',JSON.stringify(detail)]);
    stored+=result.rowCount??0;
   };
   const addAggregate=async(kind,team,color,before,after,reason)=>{
