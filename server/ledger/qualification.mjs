@@ -80,3 +80,29 @@ export function gradeQualification(line, result) {
 
   return null;
 }
+
+
+/**
+ * A "To Qualify / Who Advances" selection is explicitly about the knockout
+ * winner, not the 90-minute result. Attach a verified shootout winner only
+ * to this qualification-specific result view; never mutate the normal
+ * regulation-time settlement result used by ordinary match markets.
+ */
+export function qualificationResultWithShootoutWinner(result, penaltyResult) {
+  if (!result || !penaltyResult) return result;
+  const source = String(penaltyResult.source ?? '').toUpperCase();
+  if (!['ZIZOBET', 'ADMIN'].includes(source)) return result;
+
+  const home = Number(penaltyResult.home_score ?? penaltyResult.homeScore);
+  const away = Number(penaltyResult.away_score ?? penaltyResult.awayScore);
+  if (!Number.isSafeInteger(home) || home < 0 ||
+      !Number.isSafeInteger(away) || away < 0 || home === away) return result;
+
+  if (source === 'ZIZOBET') {
+    const baseHome = Number(penaltyResult.base_home_score ?? penaltyResult.baseHomeScore);
+    const baseAway = Number(penaltyResult.base_away_score ?? penaltyResult.baseAwayScore);
+    if (!Number.isSafeInteger(baseHome) || !Number.isSafeInteger(baseAway) ||
+        baseHome !== Number(result.home_score) || baseAway !== Number(result.away_score)) return result;
+  }
+  return { ...result, penalty_winner: home > away ? 'home' : 'away' };
+}
