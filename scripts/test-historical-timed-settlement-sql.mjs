@@ -11,11 +11,11 @@ import {apiFootballTimedIncidents} from '../server/stats-providers/historical-in
 // neutral apart from the actual source label and fixture event fields.
 const liveScoreTimedIncidents=rawEvents=>{
  const events=rawEvents.map((event,index)=>{
-  const match=String(event.time??event.minute??'').match(/^(\\d{1,3})(?:\\+(\\d{1,2}))?$/);
+  const match=String(event.time??event.minute??'').match(/^(\d{1,3})(?:\+(\d{1,2}))?$/);
   if(!match)return null;
   const kind=String(event.type??'').toLowerCase()==='corner'?'corner':'card';
   const cardText=String(event.cardColor??event.card??'').toLowerCase();
-  return {id:String(event.id??event.eventId??'ls-'+index),type:kind,team:event.team,
+  return {id:String(event.id??event.eventId??'ls-'+index),type:kind,team:event.team??(event.isHome===true?'home':event.isHome===false?'away':null),
    minute:Number(match[1]),injury:Number(match[2]??0),phase:event.phase??null,
    cardColor:kind==='card'?(cardText.includes('red')?'red':'yellow'):null,
    playerId:event.playerId??event.player?.id??null,
@@ -73,7 +73,7 @@ assert.equal(ls.cornerEvents[0].minute,10);
 assert.equal(ls.cardEvents[0].cardColor,'yellow');
 assert.equal(ls.cardEvents[0].playerName,'Card Recipient');
 assert.equal(ls.cardEvents[0].playerId,'99');
-const injuryEvents=fotMobTimedIncidents([
+const injuryEvents=liveScoreTimedIncidents([
  {type:'Corner',isHome:true,time:'45+2',player:{id:7,name:'Player One'}},
  {type:'Corner',isHome:true,time:'45+4',player:{id:7,name:'Player One'}}
 ]);
@@ -84,7 +84,7 @@ assert.equal(injuryEvents.cornerEvents.length,2,
 
 // LiveScore returns a complete event array even when a kind has zero incidents.
 // That is the evidence needed to settle an explicitly recorded 0-0 final total.
-const emptyLiveScore=fotMobTimedIncidents([]);
+const emptyLiveScore=liveScoreTimedIncidents([]);
 assert.equal(emptyLiveScore.cornerTimelineAvailable,true);
 assert.equal(emptyLiveScore.cardTimelineAvailable,true);
 assert.ok(validateHistoricalTimedEvents({
@@ -94,7 +94,7 @@ assert.ok(validateHistoricalTimedEvents({
 assert.ok(validateHistoricalTimedEvents({
  source:'livescore',kind:'card',final:true,complete:true,timelineAvailable:true,
  homeCount:0,awayCount:0,events:[]}));
-const liveScoreNinetyPlus=fotMobTimedIncidents([
+const liveScoreNinetyPlus=liveScoreTimedIncidents([
  {type:'Corner',eventId:'ls-90-plus-4',isHome:true,time:'90+4'},
  {type:'Card',eventId:'ls-card-90-plus-2',isHome:false,time:'90+2',card:'Yellow'}
 ]);
