@@ -30,6 +30,12 @@ const firstHalfParity=marketEvidenceRequirement({
  live_contract:{kind:'period-goal-total',event:'goal',half:1,mode:'parity'}
 });
 assert.equal(firstHalfParity.type,'period-result');
+const firstHalfOddEven=marketEvidenceRequirement({
+ market_name:'1st Half - Odd/Even',
+ live_contract:{kind:'half-parity',event:'goal',half:'1st Half',choice:'odd'}
+});
+assert.equal(firstHalfOddEven.type,'period-result',
+ 'First-half goal parity depends on the half score, not a generic statistical counter');
 
 const race=marketEvidenceRequirement({
  market_name:'Race to 5 Corners',
