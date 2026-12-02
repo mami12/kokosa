@@ -1,21 +1,17 @@
 import assert from 'node:assert/strict';
-import {fotMobIncidents,backupIncidents,rawProviderIncidents,storeSupplementalIncidents,SUPPLEMENTAL_INCIDENT_SQL}
+import {backupIncidents,rawProviderIncidents,storeSupplementalIncidents,SUPPLEMENTAL_INCIDENT_SQL}
  from '../server/stats-providers/supplemental-incidents.mjs';
 import {enrichPrimaryActors} from '../server/stats-providers/primary-actor-enrichment.mjs';
 
-const details={header:{teams:[{id:10},{id:20}]},content:{
- matchFacts:{events:{events:[
-  {eventId:1,type:'Goal',isHome:true,time:'23',player:{id:101,name:'Scorer One'}},
-  {eventId:2,type:'Card',isHome:false,time:'45+2',player:{name:'Player Booked'},card:'Yellow'},
-  {eventId:3,type:'Foul',isHome:true,time:'64',player:{name:'Foul Player'}}
- ]}},
- shotmap:{shots:[
-  {id:31,teamId:10,playerId:101,playerName:'Scorer One',min:23,isOnTarget:true,eventType:'Goal'},
-  {id:32,teamId:20,playerName:'Shooter',min:75,minAdded:null,isOnTarget:false,eventType:'Miss'},
-  {id:33,teamId:10,playerName:'Unknown minute',isOnTarget:true}
- ]}
-}};
-const incidents=fotMobIncidents(details);
+const details={provider:'livescore',fixture:{id:'ls-555',home:'Home',away:'Away'}};
+const incidents=backupIncidents({events:[
+ {id:'ls-goal',type:'goal',team:'home',minute:23,player:'Scorer One',ownGoal:false},
+ {id:'ls-card',type:'card',team:'away',minute:45,addedMinute:2,playerName:'Player Booked',cardColor:'yellow'},
+ {id:'ls-foul',type:'foul',team:'home',minute:64,playerName:'Foul Player'},
+ {id:'ls-shot-a',type:'shot',team:'home',minute:23,playerName:'Scorer One',onTarget:true},
+ {id:'ls-shot-b',type:'shot',team:'away',minute:75,onTarget:false},
+ {id:'ls-shot-c',type:'shot',team:'home',minute:null,onTarget:true}
+]});
 assert.equal(incidents.length,6);
 assert.deepEqual(incidents.map(x=>x.kind),['goal','card','foul','shot','shot','shot']);
 assert.equal(incidents[1].minute,45);
@@ -43,7 +39,7 @@ assert.equal(backupIncidents({otherIncidents:extra}).length,2);
 const calls=[];
 const execute=async(sql,args)=>{calls.push({sql,args});return {rowCount:1};};
 assert.match(SUPPLEMENTAL_INCIDENT_SQL,/primary key\(match_id,provider,provider_event_id,kind\)/);
-assert.deepEqual(await storeSupplementalIncidents(8000000000001,'fotmob',555,incidents,{execute,payload:details}),
+assert.deepEqual(await storeSupplementalIncidents(8000000000001,'livescore',555,incidents,{execute,payload:details}),
  {stored:6});
 assert.equal(calls.length,2);
 assert.match(calls[0].sql,/app_supplemental_match_incident/);
@@ -61,7 +57,7 @@ const duplicateRows=[
   playerName:'Corner taker',raw:{id:'same-corner',player:'Corner taker'}},
  {providerEventId:'other-corner',kind:'corner',team:'away',minute:13,sourceOrder:2,raw:{id:'other-corner'}}
 ];
-assert.deepEqual(await storeSupplementalIncidents(8000000000001,'fotmob',555,duplicateRows,{
+assert.deepEqual(await storeSupplementalIncidents(8000000000001,'livescore',555,duplicateRows,{
  execute:async(sql,args)=>{duplicateCalls.push({sql,args});return {rowCount:1};}
 }),{stored:2});
 const duplicateInsert=duplicateCalls.find(call=>call.sql.includes('insert into app_supplemental_match_incident'));
@@ -74,7 +70,7 @@ assert.equal(duplicateSaved.find(row=>row.provider_event_id==='same-corner').pla
 
 const primary=(overrides={})=>({
  provider_event_id:'zz1',kind:'goal',team:'home',minute:23,own_goal:false,
- player_name:null,aiscore_verified:false,fotmob_verified:false,
+ player_name:null,aiscore_verified:false,
  supplemental_verified:false,...overrides
 });
 calls.length=0;
@@ -102,4 +98,4 @@ assert.equal((await enrichPrimaryActors(123,'goalapi',[primary({kind:'card',own_
  [{kind:'card',team:'home',minute:23,playerName:'Booked',cardColor:'yellow'}],{execute})).updated,0);
 assert.equal((await enrichPrimaryActors(123,'goalapi',[primary({kind:'card',own_goal:null,card_color:'red'})],
  [{kind:'card',team:'home',minute:23,playerName:'Booked',cardColor:'red'}],{execute})).updated,1);
-console.log('PASS source-labelled actor, foul, card and FotMob shot archives; ambiguous identities rejected');
+console.log('PASS source-labelled LiveScore actor, foul, card and shot archives; ambiguous identities rejected');
