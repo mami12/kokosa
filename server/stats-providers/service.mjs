@@ -911,6 +911,60 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   let best=null,bestCoverage=-1;
   const requestedKinds=[...new Set(neededKinds??[])];
   const bestByKind=new Map();
+  // Reuse already archived LiveScore/Cloudbet/WorldCup26 snapshots first.
+  // These were fetched only after a positive Dashboard change on a match with
+  // pending tickets; re-validate fixture, FT score, counters and full timeline
+  // before promoting any of them into financial event evidence.
+  try{
+   const stored=(await runQuery(`select distinct on(provider) provider,provider_fixture_id,payload
+    from app_supplemental_match_snapshot
+    where match_id=$1 and provider=any($2::text[])
+    order by provider,observed_at desc`,[Number(row.match_id),['livescore','cloudbet','worldcup26']])).rows;
+   for(const saved of stored){
+    const provider=String(saved.provider??'').toLowerCase();
+    let payload=saved.payload;
+    if(typeof payload==='string'){try{payload=JSON.parse(payload);}catch{payload=null;}}
+    const rawFixture=payload?.fixture;
+    if(!payload||!rawFixture)continue;
+    const fixture={...rawFixture,id:String(saved.provider_fixture_id),provider};
+    if(!incidentFixtureMatches(row,fixture))continue;
+    const recovered=normalizeTriggeredIncidentPayload(provider,fixture,
+      payload.detail,payload.statisticsPayload);
+    const home=Number(recovered.score?.home),away=Number(recovered.score?.away);
+    if(!Number.isSafeInteger(home)||!Number.isSafeInteger(away)||
+       expectedScore&&(home!==Number(expectedScore.home)||away!==Number(expectedScore.away)))continue;
+    const normalizedEvents=(recovered.events??[]).map(event=>{
+     const minute=Number(event.minute),injury=Number(event.addedMinute??0);
+     const absoluteMinute=minute+injury;
+     let seconds=event.seconds==null?null:Number(event.seconds);
+     if(seconds!=null&&seconds>=0&&seconds<60)seconds=absoluteMinute*60+seconds;
+     return {...event,id:String(event.providerEventId),type:event.kind,
+      minute,injury,seconds,player:event.playerName??null,
+      own:event.ownGoal??null,ownGoal:event.ownGoal??null};
+    });
+    const statistics=recovered.statistics??{};
+    const corners=statistics.corners??null,cards=statistics.cards??null;
+    const candidate={source:provider,homeScore:home,awayScore:away,
+     cornersHome:corners?.home??null,cornersAway:corners?.away??null,
+     cardsHome:cards?.home??null,cardsAway:cards?.away??null,
+     statistics,evidence:{...recovered,goalsAvailable:recovered.completeKinds?.includes('goal')===true,
+      events:normalizedEvents},
+     cornerEvents:normalizedEvents.filter(event=>event.type==='corner'),
+     cardEvents:normalizedEvents.filter(event=>event.type==='card'),
+     cornerTimelineAvailable:recovered.completeKinds?.includes('corner')===true,
+     cardTimelineAvailable:recovered.completeKinds?.includes('card')===true,
+     timelineThroughMinute:Math.max(91,...normalizedEvents.map(event=>event.minute+event.injury))};
+    const coverage=requestedKinds.filter(kind=>recovered.completeKinds?.includes(kind)).length;
+    if(coverage>bestCoverage){best=candidate;bestCoverage=coverage;}
+    for(const kind of requestedKinds)
+     if(recovered.completeKinds?.includes(kind)&&!bestByKind.has(kind))bestByKind.set(kind,candidate);
+   }
+  }catch(error){
+   health.lastError='TRIGGERED_PROVIDER_ARCHIVE_RECOVERY_UNAVAILABLE';
+   console.warn('[historical triggered-provider archive]',row.match_id,String(error?.message??error));
+  }
+  if(requestedKinds.length&&bestByKind.size===requestedKinds.length)
+   return {...best,byKind:Object.fromEntries(bestByKind)};
   for(const provider of await providerOrder('historical-result')){
    try{
     const fixture=await discover(provider,row);
