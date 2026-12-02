@@ -2127,10 +2127,18 @@ export async function settleMatch(matchId) {
       .sort((a,b)=>(['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(a)<0?99:['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(a))-
         (['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(b)<0?99:['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(b)));
     for(const provider of completeGoalProviders){
-      const goals=(canonicalState?.events??[]).filter(event=>
-        String(event.provider??'').toLowerCase()===provider&&event.kind==='goal'&&
-        ['home','away'].includes(event.team)&&event.confirmed===true&&
-        event.minute!=null&&event.seconds!=null);
+      const goals=(canonicalState?.events??[]).filter(event=>{
+        const phase=String(event.phase??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+        const regularPhase=new Set(['firsthalf','secondhalf','h1','h2','1h','2h']);
+        const excludedPhase=new Set(['extratime','extratime1','extratime2','et','et1','et2',
+          'penalties','penalty','shootout','penaltyshootout']);
+        if(excludedPhase.has(phase))return false;
+        if(!regularPhase.has(phase)&&phase)return false;
+        return String(event.provider??'').toLowerCase()===provider&&event.kind==='goal'&&
+          ['home','away'].includes(event.team)&&event.confirmed===true&&
+          event.minute!=null&&event.seconds!=null&&
+          (regularPhase.has(phase)||Number(event.minute)<=90);
+      });
       const home=goals.filter(event=>event.team==='home').length;
       const away=goals.filter(event=>event.team==='away').length;
       if(goals.length!==Number(result.home_score)+Number(result.away_score)||
