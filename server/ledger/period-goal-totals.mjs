@@ -22,7 +22,8 @@ const phaseTitle=name=>{
 const anyTeamToScoreTitle=value=>{
  const title=norm(value).replace(/[()]/g,' ').replace(/\s+/g,' ').trim()
   .replace(/^(?:full time|match)\s+/,'').replace(/\s+(?:full time|match)$/,'');
- return /^(?:(?:1st|first|2nd|second) half )?(?:extra time |overtime |penalty shootout )?any team to score(?: in)?(?: (?:the )?(?:1st|first|2nd|second) half)?$/.test(title);
+ const phase=phaseTitle(title);
+ return /^(?:(?:1st|first|2nd|second) half )?any team to score(?: in)?(?: (?:the )?(?:1st|first|2nd|second) half)?$/.test(phase.name);
 };
 const aliases=(name,known)=>[
  ['home',['home','home team','team 1',known.home,known.home_team]],
