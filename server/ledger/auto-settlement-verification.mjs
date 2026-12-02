@@ -160,7 +160,7 @@ function evidenceSignature(row,status){
   const phase=String(item?.[9]??'').toLowerCase().replace(/[^a-z0-9]/g,'');
   return ['1','h1','1h','1sthalf','firsthalf','first','period1'].includes(phase)&&
    (!scoped||item?.[2]===event)&&(event!=='card'||!cardColor||item?.[7]===cardColor);
- }):scoped?allFacts.filter(item=>{
+ }).map(item=>item.slice(0,10)):scoped?allFacts.filter(item=>{
   const kind=item?.[2];
   if(kind!==event)return false;
   return event!=='card'||!cardColor||item?.[7]===cardColor;
