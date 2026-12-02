@@ -2092,7 +2092,16 @@ export async function hydrateHeldZizobetScoreGrid(lines,runQuery=query){
 }
 
 export async function settleMatch(matchId) {
-  const canonicalState=await getCanonicalMatchState(matchId);
+  const lines=(await query(`select l.*,t.placed_at from app_ticket_line l
+    join app_ticket t on t.id=l.ticket_id
+    where l.match_id=$1 and l.status='PENDING' and t.status='PENDING'
+     and not exists(select 1 from app_settlement_override o where o.line_id=l.id)`,
+    [Number(matchId)])).rows;
+  if(!lines.length)return {matchId:String(matchId),settled:0};
+  const needsPenaltyResult=lines.some(isPenaltyShootoutWinningMarginMarket);
+  const canonicalState=await getCanonicalMatchState(matchId,{
+    includeEvidence:false,includePenalty:needsPenaltyResult
+  });
   let result=canonicalState?.result??null;
   if (!result) return { matchId: String(matchId), settled: 0, reason: 'no result stored yet' };
 
@@ -2124,16 +2133,7 @@ export async function settleMatch(matchId) {
     }
   }
 
-  const lines = (
-    await query(`select l.*,t.placed_at from app_ticket_line l
-      join app_ticket t on t.id=l.ticket_id
-      where l.match_id = $1 and l.status = 'PENDING'
-       and t.status='PENDING'
-       and not exists(select 1 from app_settlement_override o where o.line_id=l.id)`, [Number(matchId)])
-  ).rows;
-  if (!lines.length) return { matchId: String(matchId), settled: 0 };
-  const penaltyShootout=lines.some(isPenaltyShootoutWinningMarginMarket)
-    ?canonicalState?.penaltyResult??null:null;
+  const penaltyShootout=needsPenaltyResult?canonicalState?.penaltyResult??null:null;
   await hydrateHeldZizobetScoreGrid(lines);
   if((result.half_home_score==null||result.half_away_score==null)&&
      lines.some(line=>{
