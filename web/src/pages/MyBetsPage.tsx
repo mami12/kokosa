@@ -171,7 +171,8 @@ export default function MyBetsPage(){
                   yellow?'🟨 '+yellow:null,
                   red?'🟥 '+red:null,
                 ].filter(Boolean);
-                return parts.length?<p className="mt-1 break-words text-[11px] font-medium text-emerald-300">LIVE · {parts.join(' · ')}</p>:null;
+                const clock=live.minute!=null?String(live.minute)+"′":live.eventText??"";
+                return parts.length?<p className="mt-1 break-words text-[11px] font-medium text-emerald-300">LIVE{clock?" · "+clock:""} · {parts.join(' · ')}</p>:null;
               })()}
               <p className="mt-1 break-words text-xs leading-relaxed text-slate-400">
                 {formatMarketSelectionLabel(line.marketName,line.marketLine,t)}
