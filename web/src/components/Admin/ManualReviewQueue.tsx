@@ -356,7 +356,7 @@ function PlacementEvidence({ item }: { item: ReviewItem }) {
 
 function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTeamName' | 'awayTeamName' | 'eventTimeline' | 'eventCoverage' | 'dashboardObservations' | 'penaltyShootoutResult' | 'placementSnapshot' | 'liveContract' | 'canonicalMatchState'> }) {
   const canonicalEvidence = item.canonicalMatchState?.evidence;
-  const events = canonicalEvidence?.timeline ?? item.eventTimeline ?? [];
+  const events = item.canonicalMatchState?.events ?? canonicalEvidence?.timeline ?? item.eventTimeline ?? [];
   const snapshot = item.placementSnapshot ?? (item.liveContract?.acceptedLiveSnapshot as PlacementSnapshot | undefined) ?? null;
   const coverage = canonicalEvidence?.eventCoverage
     ? Object.values(canonicalEvidence.eventCoverage) as EventCoverage[]
