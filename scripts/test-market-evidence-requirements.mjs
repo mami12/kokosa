@@ -34,8 +34,80 @@ const firstHalfOddEven=marketEvidenceRequirement({
  market_name:'1st Half - Odd/Even',
  live_contract:{kind:'half-parity',event:'goal',half:'1st Half',choice:'odd'}
 });
-assert.equal(firstHalfOddEven.type,'period-result',
- 'First-half goal parity depends on the half score, not a generic statistical counter');
+assert.equal(firstHalfOddEven.type,'unmapped',
+ 'The half-parity contract is not a goal-parity contract; unsupported combinations must not fall through to HT score');
+const goalParity=marketEvidenceRequirement({
+ market_name:'1st Half - Odd/Even',
+ live_contract:{kind:'period-goal-total',event:'goal',half:'1st Half',mode:'parity'}
+});
+assert.equal(goalParity.type,'period-result');
+
+const secondHalfGoalCount=marketEvidenceRequirement({
+ market_name:'2nd Half Total Goals Over 1.5',
+ live_contract:{kind:'over',event:'goal',half:2,target:1.5}
+});
+assert.equal(secondHalfGoalCount.type,'period-counter');
+assert.equal(secondHalfGoalCount.scope,'second_half');
+
+const firstHalfCards=marketEvidenceRequirement({
+ market_name:'1st Half Total Cards Over 1.5',
+ live_contract:{kind:'half-total',event:'card',half:1,choice:'over',threshold:1.5}
+});
+assert.equal(firstHalfCards.type,'period-counter');
+
+const halftimeCornerParity=marketEvidenceRequirement({
+ market_name:'1st Half Corners Odd/Even',
+ live_contract:{kind:'half-parity',event:'corner',half:1,choice:'odd'}
+});
+assert.equal(halftimeCornerParity.type,'period-counter');
+
+const multiCorners=marketEvidenceRequirement({
+ market_name:'Multi Corners',
+ live_contract:{kind:'multi-corners',event:'corner',target:3}
+});
+assert.equal(multiCorners.type,'event-sequence');
+
+const timedWindow=marketEvidenceRequirement({
+ market_name:'Goal in 10 minutes',
+ live_contract:{kind:'window',event:'goal',fromMinute:30,toMinute:40}
+});
+assert.equal(timedWindow.type,'event-window');
+
+const fullTimeCornerComparison=marketEvidenceRequirement({
+ market_name:'Most Corners',
+ live_contract:{kind:'corner-comparison',event:'corner',mode:'full-result',side:'home'}
+});
+assert.equal(fullTimeCornerComparison.type,'final-counter');
+
+const bothHalvesCornerComparison=marketEvidenceRequirement({
+ market_name:'Wins Both Halves Corners',
+ live_contract:{kind:'corner-comparison',event:'corner',mode:'wins-both',side:'home'}
+});
+assert.equal(bothHalvesCornerComparison.type,'period-counter');
+assert.equal(bothHalvesCornerComparison.scope,'both_halves');
+
+const halfCornerHandicap=marketEvidenceRequirement({
+ market_name:'1st Half Corners Handicap',
+ live_contract:{kind:'score-handicap',event:'corner',half:1,side:'home',line:-1.5}
+});
+assert.equal(halfCornerHandicap.type,'period-counter');
+
+const fullScoreHandicap=marketEvidenceRequirement({
+ market_name:'Full Time Asian Handicap',
+ live_contract:{kind:'score-handicap',event:'goal',side:'home',line:-1.5}
+});
+assert.equal(fullScoreHandicap.type,'final-score');
+
+const unknownContract=marketEvidenceRequirement({
+ market_name:'Unmapped market',
+ live_contract:{kind:'unknown-new-contract',event:'goal'}
+});
+assert.equal(unknownContract.type,'unmapped');
+assert.equal(pendingEvidenceReason({market_name:'Unmapped market',
+ live_contract:{kind:'unknown-new-contract',event:'goal'}},{source:'ZIZOBET'}),
+ 'NO_SETTLEMENT_RULE');
+assert.equal(pendingEvidenceReason({market_name:'No contract'},{source:'ZIZOBET'}),
+ 'NO_SETTLEMENT_RULE');
 
 const race=marketEvidenceRequirement({
  market_name:'Race to 5 Corners',
