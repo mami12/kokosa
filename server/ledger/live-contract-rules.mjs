@@ -827,7 +827,7 @@ export const liveContract=(line,{counts={},clock=null,teams={}}={})=>{
  if(yellow||red){
   // Reject a color qualifier attached to an unrelated contract.
   if(contract.event!=='card'||!['over','under','exact','range','atLeast',
-    'window','window-total','half-total','half-exact-count','player-card'].includes(contract.kind))return null;
+    'window','window-total','half-total','half-exact-count','player-card','card-comparison'].includes(contract.kind))return null;
   return {...contract,cardColor:yellow?'yellow':'red'};
  }
  return contract;
