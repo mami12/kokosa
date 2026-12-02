@@ -73,10 +73,10 @@ export function gradeHalfExactFacts(contract,facts,{complete=false,cardColorsVer
   const rawPhase=String(fact?.phase??'').trim();
   const raw=rawPhase.toLowerCase().replace(/[^a-z0-9]/g,'');
   let half;
-  if(phase1.has(raw)||/^45\\d{1,2}$/.test(raw)||/^45\\s*\\+\\s*\\d*$/i.test(rawPhase)){
+  if(phase1.has(raw)||/^45\d{1,2}$/.test(raw)||/^45\s*\+\s*\d*$/i.test(rawPhase)){
    if(minute>75)return null;half=1;
   }
-  else if(phase2.has(raw)||/^90\\d{1,2}$/.test(raw)||/^90\\s*\\+\\s*\\d*$/i.test(rawPhase)){
+  else if(phase2.has(raw)||/^90\d{1,2}$/.test(raw)||/^90\s*\+\s*\d*$/i.test(rawPhase)){
    if(minute<45)return null;half=2;
   }
   else if(raw)return null;
