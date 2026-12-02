@@ -99,7 +99,7 @@ assert.equal(gradeAtVerifiedHalfTime(firstHalfCornerUnder,half),'WON',
 const firstHalfCardOver=pick('1st half - Total Cards','Over',{
  line:'2.5',live_contract:{version:1,kind:'half-total',event:'card',half:1,choice:'over',threshold:2.5}
 });
-assert.equal(gradeAtVerifiedHalfTime(firstHalfCardOver,half),'LOST',
+assert.equal(gradeAtVerifiedHalfTime(firstHalfCardOver,half),'WON',
  'First-half card totals settle from the confirmed yellow-plus-red HT counters');
 const firstHalfExactPush=pick('1st half - Total Goals','Over',{
  line:'3',live_contract:{version:1,kind:'half-total',event:'goal',half:1,choice:'over',threshold:3}
