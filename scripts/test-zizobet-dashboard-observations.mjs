@@ -733,14 +733,14 @@ assert.equal(partialFactWrites[0].args[6],'Missing Secondary Scorer');
 console.log('PASS Dashboard actor enrichment: complete team/kind ordinals only, source provenance, ambiguous order rejected, primary actors preserved');
 
 const awaitingPenaltyInfo=infoOf({match_id:8899,service:'LIVE'},
- {EventStatus:40,Score:[4,4]},
+ {EventStatus:40,Score:'4:4'},
  {statuses:new Map([['1_40','Awaiting Penalty']])},{penaltyPhase:true});
 assert.equal(awaitingPenaltyInfo.feedStatus,'Awaiting Penalty',
  'an unfinished penalty phase must not be relabelled as a completed match');
 assert.equal(awaitingPenaltyInfo.homeScore,4);
 assert.equal(awaitingPenaltyInfo.awayScore,4);
 const completedPenaltyInfo=infoOf({match_id:8899,service:'LIVE'},
- {EventStatus:40,Score:[8,7]},
+ {EventStatus:40,Score:'8:7'},
  {statuses:new Map([['1_40','Penalty Shootout']])},{penaltyPhase:true});
 assert.equal(completedPenaltyInfo.feedStatus,'After Penalties',
  'a completed shootout must publish a final status accepted by result archival');
