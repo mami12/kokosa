@@ -4,6 +4,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {LEDGER_SQL} from '../server/ledger/schema.mjs';
 import {settleVerifiedEventFacts,pendingEventReason} from '../server/ledger/settler.mjs';
 import {frozenLiveContract} from '../server/ledger/live-contract-context.mjs';
+import {unsettledMatchIds} from '../server/ledger/results.mjs';
 
 assert.equal(pendingEventReason({
  live_contract:{kind:'player-goal',event:'goal',playerName:'Example'}
@@ -28,6 +29,14 @@ try{
  const matchId=89917743;
  await query("insert into app_match_result(match_id,home_team,away_team,home_score,away_score,corners_home,corners_away,cards_home,cards_away,source) values($1,'Home','Away',1,0,2,1,1,0,'RECOVERY')",[matchId]);
  const original={version:1,kind:'sequence',event:'corner',target:2,side:'home'};
+ const missingResultMatch=89917744;
+ const secondTicket=(await query("insert into app_ticket(user_id,stake,total_odds,potential_payout,status) values($1,10,2,20,'PENDING') returning id",[player])).rows[0].id;
+ await query(`insert into app_ticket_line(ticket_id,match_id,market_key,line,outcome_key,outcome_name,market_name,match_name,odds_at_placement,status)
+  values($1,$2,'result','','1','Home','Full Time Result','Home - Away',2,'PENDING')`,
+  [secondTicket,missingResultMatch]);
+ const queuedBefore=(await unsettledMatchIds({runQuery:query})).map(Number).sort((a,b)=>a-b);
+ assert.deepEqual(queuedBefore,[matchId,missingResultMatch],
+  'the settlement queue must include pending tickets even when app_match_result has no row');
  const line=(await query(`insert into app_ticket_line(ticket_id,match_id,market_key,line,outcome_key,outcome_name,market_name,match_name,odds_at_placement,status,live_contract)
  values($1,$2,'zz79100@eyJhIjoxfQ','','1','Home','Next Corner 2nd','Home - Away',2,'PENDING',$3::jsonb) returning id`,
  [ticket,matchId,JSON.stringify(original)])).rows[0];
@@ -65,5 +74,8 @@ try{
  status=(await query('select status,settlement_reason from app_ticket_line where id=$1',[line.id])).rows[0];
  assert.equal(status.status,'WON');
  assert.equal(status.settlement_reason,null,'Diagnostic clears once the evidence grades the line');
- console.log('PASS historical corner/card FT columns, PENDING reason, clearing on grading, unsupported scorer placement hold');
+ const queuedAfter=(await unsettledMatchIds({runQuery:query})).map(Number);
+ assert.deepEqual(queuedAfter,[missingResultMatch],
+  'a settled line leaves the queue while a no-result pending ticket remains visible');
+ console.log('PASS no-result pending queue, historical corner/card FT columns, PENDING reason and unsupported scorer hold');
 }finally{await db.close();}
