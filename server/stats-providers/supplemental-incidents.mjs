@@ -374,13 +374,14 @@ export async function storeSupplementalIncidents(matchId,provider,fixtureId,rows
     from jsonb_to_recordset($4::jsonb) as x(
       provider_event_id text,kind text,team text,minute integer,added_minute integer,
       seconds numeric,source_order integer,player_id text,player_name text,
-      card_color text,on_target boolean,raw jsonb)
+      card_color text,on_target boolean,phase text,own_goal boolean,penalty boolean,raw jsonb)
     on conflict(match_id,provider,provider_event_id,kind) do update set
      team=excluded.team,minute=excluded.minute,
      added_minute=excluded.added_minute,seconds=excluded.seconds,
      source_order=excluded.source_order,player_id=excluded.player_id,
      player_name=excluded.player_name,card_color=excluded.card_color,
-     on_target=excluded.on_target,raw=excluded.raw,active=true,observed_at=now()`,
+     on_target=excluded.on_target,phase=excluded.phase,own_goal=excluded.own_goal,
+     penalty=excluded.penalty,raw=excluded.raw,active=true,observed_at=now()`,
    [id,source,String(fixtureId),JSON.stringify(valid)]);
  }
  if(payload!=null){
