@@ -91,6 +91,20 @@ export function worldCupScoreboardFixtures(payload,league){
  }
  return uniqueCandidates(result);
 }
+export function worldCupLeagueIsAvailable(payload,league){
+ const target=String(league??'').trim().toLowerCase();
+ if(!target)return false;
+ let found=false;
+ walk(payload,value=>{
+  for(const [key,entry] of Object.entries(value)){
+   if(key.toLowerCase()===target&&object(entry).available===true)found=true;
+  }
+  const ids=[value.code,value.league,value.slug,value.key,value.id,value.abbreviation]
+   .filter(item=>item!=null).map(item=>String(item).trim().toLowerCase());
+  if(ids.includes(target)&&value.available===true)found=true;
+ });
+ return found;
+}
 export function worldCupMetaIsFresh(payload,now=Date.now(),maxAgeMs=5*60*1000){
  const stamps=[];
  walk(payload,value=>{
