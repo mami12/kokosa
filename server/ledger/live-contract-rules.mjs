@@ -449,6 +449,60 @@ export function parseIntervalCount(line) {
   choice:'atLeast',target:Number(atLeast[1])};
  return null;
 }
+/** Zizobet also quotes elapsed-clock bands as "1 - 14:59 min.". */
+function elapsedMinuteBand(name){
+ const m=String(name??'').match(/^(\\d{1,3})\\s*[-–]\\s*(\\d{1,3}):([0-5]\\d)\\s*min\\.?/);
+ if(!m||m[3]!=='59')return null;
+ const start=Number(m[1]),end=Number(m[2]);
+ if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<1||end<start||end>90)return null;
+ const from=start===1?0:start-1;
+ const to=end;
+ const half=from<45&&to<45?1:from>45&&to<=90?2:null;
+ return {from,to,half};
+}
+export function parseElapsedClockTotal(line){
+ const name=norm(line.market_name??line.marketName??line.name);
+ const m=name.match(/^(\\d{1,3})\\s*[-–]\\s*(\\d{1,3}):([0-5]\\d)\\s*min\\.?\\s*[-–]\\s*(?:(home|away)\\s+team\\s+)?(total|goals?|corners?|cards?)(?:\\s+(home|away)\\s+team)?$/);
+ if(!m||m[3]!=='59'||m[4]&&m[6])return null;
+ const band=elapsedMinuteBand(name);
+ if(!band)return null;
+ const side=m[4]??m[6],event=/^total$/.test(m[5])?'goal':typeOf(m[5]);
+ if(!event||!['goal','corner','card'].includes(event))return null;
+ const label=norm(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
+ const rawLine=number(line.line??line.specifier);
+ const over=label.match(/^over(?:\\s+(\\d+(?:[.,]\\d+)?))?$/);
+ const under=label.match(/^under(?:\\s+(\\d+(?:[.,]\\d+)?))?$/);
+ if(over||under){
+  const named=number((over??under)[1]?.replace(',','.'));
+  const values=[named,rawLine].filter(v=>v!==null);
+  if(!values.length||values.some(v=>v!==values[0])||values[0]<0||
+     values[0]>300||!Number.isInteger(values[0]*2))return null;
+  return {version:1,kind:'window-total',event,...(side?{side}:{}),...band,
+   choice:over?'over':'under',threshold:values[0],...(band.half==null?{}:{phaseScoped:true})};
+ }
+ const exact=label.match(/^(?:exact(?:ly)?\\s+)?(\\d{1,3})$/);
+ if(exact)return {version:1,kind:'window-total',event,...(side?{side}:{}),...band,
+  choice:'exact',target:Number(exact[1]),...(band.half==null?{}:{phaseScoped:true})};
+ const range=label.match(/^(\\d{1,3})\\s*(?:-|–|—|to)\\s*(\\d{1,3})$/);
+ if(range&&Number(range[2])>=Number(range[1]))return {
+  version:1,kind:'window-total',event,...(side?{side}:{}),...band,
+  choice:'range',min:Number(range[1]),max:Number(range[2]),...(band.half==null?{}:{phaseScoped:true})
+ };
+ const atLeast=label.match(/^(\\d{1,3})\\s*(?:\\+|or more)$/);
+ if(atLeast)return {version:1,kind:'window-total',event,...(side?{side}:{}),...band,
+  choice:'atLeast',target:Number(atLeast[1]),...(band.half==null?{}:{phaseScoped:true})};
+ return null;
+}
+export function parseElapsedClockEvent(line){
+ const name=norm(line.market_name??line.marketName??line.name);
+ const m=name.match(/^(\\d{1,3})\\s*[-–]\\s*(\\d{1,3}):([0-5]\\d)\\s*min\\.?\\s*[-–]\\s*(goals?|corners?|cards?|bookings?)$/);
+ if(!m||m[3]!=='59')return null;
+ const band=elapsedMinuteBand(name),event=typeOf(m[4]),choice=yesNo(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
+ if(!band||!event||!['goal','corner','card'].includes(event)||choice===null)return null;
+ return {version:1,kind:'window',event,choice,...band,normalTimeOnly:true,
+  ...(band.half==null?{}:{phaseScoped:true})};
+}
+
 /** Provider clock-window totals: accept ONLY complete, minute-aligned intervals.
  * For example 30:00–39:59 equals the closed buckets 30..39. Do not interpret
  * 45+ or 90+ as a numeric end: injury time requires separately verified phase
@@ -752,7 +806,7 @@ export const liveContract=(line,{counts={},clock=null,teams={}}={})=>{
  if((yellow&&red)||ambiguous)return null;
  const contract=parsePlayerOrdinalScorer(line)??parsePlayerGoalSpecial(line)??parsePlayerCardContract(line)??parsePlayerGoalContract(line)??parseLeadUpMarket(line)??parseWindowParity(line)??parseFirstCornerWindow(line)??parseIntervalHandicap(line)??parseSendingOffMarket(line)??parseNumberedGoalWindow(line)??parseOrdinalGoalTime(line,counts)??
   parseTimedResultMarket(line)??parseIntervalLeader(line)??
-  parseOpeningWindowTotal(line)??parseEventWindow(line,clock)??parseIntervalCount(line)??parseClockWindowEvent(line)??parseClockWindowTotal(line)??
+  parseOpeningWindowTotal(line)??parseEventWindow(line,clock)??parseIntervalCount(line)??parseElapsedClockEvent(line)??parseElapsedClockTotal(line)??parseClockWindowEvent(line)??parseClockWindowTotal(line)??
   parseHalfExactMarket(line)??parseHalfTotal(line)??(parseParityMarket(line)?.kind==='half-parity'?parseParityMarket(line):null)??parseCardComparison(line,teams)??parseColorCardCount(line)??parseFirstHalfCorner(line)??parseHalfEventContract(line,counts)??parseLastEvent(line)??parseSequenceBet(line,counts)??
   parseTeamGoalMarket(line,teams)??parseMultiCornerContract(line)??parseCornerComparison(line)??parseTeamCountMarket(line)??parseCountMarket(line);
  // Full-time foul totals continue to use verified final statistics.
