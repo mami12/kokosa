@@ -85,10 +85,12 @@ export function parsePeriodGoalTotal(line,teams={}){
   half=/^(?:1st|first)/.test(post[0])?1:2;
   name=name.slice(0,-post[0].length).trim();
  }else name=name.replace(/^(?:full time|match)\b/,'').trim();
- const explicit=Number(line.period??0);
- if(![0,1,2,3].includes(explicit)||
-    (half&&explicit&&explicit!==half)||
-    (explicit===3&&!explicitExtraTime))return null;
+ const rawPeriod=Number(line.period??line.accepted_contract?.providerPeriod??0);
+ // Extra time is a semantic title scope, not an inferred numeric provider
+ // period. A hidden/stale period 3 on an ordinary market still means 90 min.
+ const explicit=Number.isInteger(rawPeriod)&&[1,2].includes(rawPeriod)?rawPeriod:0;
+ if(explicitExtraTime&&explicit!==0)return null;
+ if(half&&explicit&&explicit!==half)return null;
  if(half===0)half=explicit;
  let side=null;
  const sorted=aliases(name,teams).sort((a,b)=>b[1].length-a[1].length);
