@@ -262,4 +262,35 @@ assert.equal(gradeLine(timedFirst,finalCorners),null,
    'an unrecognized Other count outcome is never guessed: '+market);
  }
 
+// Explicit "Hometeam/Awayteam corner range" markets use the exact
+// Zizobet final team counters. They do not require reconstructing order.
+for(const [market,outcome,expected,side] of [
+ ['Hometeam corner range','4-6','WON','home'],
+ ['Awayteam corner range','3-5','WON','away'],
+ ['Awayteam corner range','5-6','LOST','away']
+]){
+ const quote={...line(market,outcome),outcome_key:outcome,live_contract:liveContract(line(market,outcome))};
+ assert.equal(quote.live_contract?.kind,'range',market+' freezes a numeric team range');
+ assert.equal(quote.live_contract?.side,side,market+' preserves the selected team');
+ assert.equal(gradeLine(quote,finalCorners),expected,market+' '+outcome);
+ assert.equal(hasRequiredSettlementEvidence(quote,finalCorners),true);
+}
+
+// Aggregate Corner range and Over-Exactly-Under are graded only from verified
+// full-time counters. Equality belongs to the explicit Exactly outcome.
+for(const [market,outcome,amount,expected] of [
+ ['Corner range','8-10','','WON'],
+ ['Corner range','10-12','','LOST'],
+ ['Total Corners (aggregated)','Over','8.5','WON'],
+ ['Total Corners (aggregated)','Under','8.5','LOST'],
+ ['Total Corners (Over-Exactly-Under)','Exactly','9','WON'],
+ ['Total Corners (Over-Exactly-Under)','Over','9','LOST'],
+ ['Total Corners (Over-Exactly-Under)','Under','9','LOST']
+]){
+ const quote={...line(market,outcome,amount),outcome_key:outcome};
+ assert.equal(gradeLine(quote,finalCorners),expected,market+' '+outcome+' '+amount);
+ assert.equal(hasRequiredSettlementEvidence(quote,finalCorners),true,
+  'Verified final counters are enough for '+market+' '+outcome);
+}
+
 console.log('PASS scoped team goals/corners/cards/fouls parsing, counter-based final corner bands and interval safety');
