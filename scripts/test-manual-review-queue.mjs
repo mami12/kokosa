@@ -297,10 +297,12 @@ assert.ok(adminRoutesSource.includes('const offset = Math.max(0,Math.trunc(Numbe
 
 assert.ok(adminQueueUi.includes('Konfirmimi i ngjarjeve për këtë ndeshje'),
  'all-status ticket groups keep the match event verification audit visible');
-assert.ok(adminQueueUi.includes("provider === 'fotmob' ? 'FotMob'"),
- 'the audit names FotMob separately from Zizobet');
-assert.ok(adminQueueUi.includes("'Konfirmuar nga ' + providerNames.join(' + ')"),
- 'the audit can show Zizobet + FotMob confirmation together');
+assert.ok(adminQueueUi.includes("fotmob: 'FOTMOB · verifikim alternativ'") &&
+ adminQueueUi.includes("'zizobet-dashboard': 'ZIZOBET DASHBOARD · numëruesi kryesor'"),
+ 'the audit distinguishes Zizobet Timeline, Zizobet Dashboard counters and FotMob');
+assert.ok(adminQueueUi.includes('Numëruesi final i konfirmuar') &&
+ adminQueueUi.includes('Kronologjia e plotë'),
+ 'the audit displays counter confirmation separately from complete incident chronology');
 assert.ok(adminQueueUi.includes("{ kind: 'corner', label: 'Kornera' }") &&
  adminQueueUi.includes("{ kind: 'card', label: 'Kartona' }"),
  'the grouped audit verifies corners and cards as separate categories');
