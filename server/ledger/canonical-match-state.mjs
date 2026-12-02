@@ -142,7 +142,11 @@ function canonicalEvent(row) {
    row.confirmed===true||row.confirmed_at!=null||row.coverage_confirmed_at!=null||row.verified===true?'confirmed':'unconfirmed'),
   confirmed:row.confirmed===true||row.confirmed_at!=null||
    row.coverage_confirmed_at!=null||row.verified===true,
-  canonicalEventId:row.canonical_event_id??row.canonicalEventId??null
+  canonicalEventId:row.canonical_event_id??row.canonicalEventId??null,
+  alsoReportedBy:Array.isArray(row.alsoReportedBy)?[...new Set(row.alsoReportedBy.map(String))]:[],
+  sourceRefs:Array.isArray(row.sourceRefs)?row.sourceRefs:[],
+  displayOnly:row.displayOnly===true,
+  addedMinute:count(row.addedMinute??row.added_minute)
  };
 }
 
@@ -251,6 +255,10 @@ export function buildCanonicalMatchState(matchId,data={}) {
    observedClockMinute:event.observedClockMinute??old.observedClockMinute,
    observedClockSecond:event.observedClockSecond??old.observedClockSecond,
    confirmed:old.confirmed||event.confirmed,
+   alsoReportedBy:[...new Set([...(old.alsoReportedBy??[]),...(event.alsoReportedBy??[])])],
+   sourceRefs:[...(old.sourceRefs??[]),...(event.sourceRefs??[])].filter((ref,index,all)=>
+    ref&&all.findIndex(item=>item?.provider===ref.provider&&item?.eventId===ref.eventId)===index),
+   displayOnly:old.displayOnly===true&&event.displayOnly===true,
    status:old.confirmed||event.confirmed?'confirmed':event.status??old.status
   });
  }
