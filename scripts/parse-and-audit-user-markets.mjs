@@ -18,8 +18,8 @@ import { cornerTotalContract } from '../server/ledger/corner-total-contract.mjs'
 import { SUPPORTED_FACT_KINDS } from '../server/ledger/match-event-facts.mjs';
 
 const raw = fs.readFileSync('scripts/user-raw-input.txt', 'utf8')
-  .replace(/^\\s*<USER_REQUEST>\\s*/i,'')
-  .replace(/\\s*<\\/USER_REQUEST>[\\s\\S]*$/i,'');
+  .replace(/^\s*<USER_REQUEST>\s*/i,'')
+  .replace(/\s*<\/USER_REQUEST>[\s\S]*$/i,'');
 
 const blocks = raw.split(/\bOrder\s*\n/);
 const items = [];
