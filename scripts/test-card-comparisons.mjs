@@ -49,12 +49,12 @@ for(const [title,selection,mode,field,expected] of [
 // Zizobet also offers Most Cards separately for the first and second half.
 const firstHalfMost=liveContract({market_name:'1st half - Most cards',outcome_name:'1'});
 assert.deepEqual([firstHalfMost?.kind,firstHalfMost?.mode,firstHalfMost?.half],
- ['card-comparison','most-team',1]);
+ ['card-comparison','most-team-period',1]);
 assert.equal(gradeCardComparisonFacts(firstHalfMost,cards,{complete:true}),'WON',
  'The 45+2 card remains in the first-half Most Cards comparison');
 const secondHalfMost=liveContract({market_name:'2nd half - Most cards',outcome_name:'2'});
 assert.deepEqual([secondHalfMost?.kind,secondHalfMost?.mode,secondHalfMost?.half],
- ['card-comparison','most-team',2]);
+ ['card-comparison','most-team-period',2]);
 assert.equal(gradeCardComparisonFacts(secondHalfMost,cards,{complete:true}),'WON',
  'Second-half Most Cards uses only second-half card facts');
 assert.equal(eventMarketRequirement({market_name:'1st half - Most cards'}),'EVENT_SEQUENCE_DATA_REQUIRED');
@@ -63,6 +63,29 @@ const firstHalfRequirement=marketEvidenceRequirement({
 });
 assert.equal(firstHalfRequirement.type,'event-sequence');
 assert.equal(firstHalfRequirement.scope,'first_half');
+
+// Yellow/red comparisons use only verified card colours and ignore ET cards.
+const mostYellow=liveContract({market_name:'Most Yellow Cards',outcome_name:'1'});
+assert.deepEqual([mostYellow?.kind,mostYellow?.mode,mostYellow?.cardColor],
+ ['card-comparison','most-team','yellow']);
+assert.equal(gradeCardComparisonFacts(mostYellow,cards,{complete:true,cardColorsVerified:true}),'WON');
+const mostRed=liveContract({market_name:'Most Red Cards',outcome_name:'2'});
+assert.equal(mostRed?.cardColor,'red');
+assert.equal(gradeCardComparisonFacts(mostRed,cards,{complete:true,cardColorsVerified:true}),'WON');
+assert.equal(gradeCardComparisonFacts(mostRed,cards,{complete:true,cardColorsVerified:false}),null,
+ 'A red/yellow comparison needs verified card-colour facts');
+
+// A tie in Highest Scoring Half is a refund unless Draw was quoted.
+const tiedHalves=[
+ {team:'home',minute:10,phase:'1H'},
+ {team:'away',minute:20,phase:'1H'},
+ {team:'home',minute:60,phase:'2H'},
+ {team:'away',minute:70,phase:'2H'}
+];
+const twoWayHalf=liveContract({market_name:'Highest scoring halve in cards',outcome_name:'1st Half'});
+assert.equal(gradeCardComparisonFacts(twoWayHalf,tiedHalves,{complete:true}),'VOID');
+const drawHalf=liveContract({market_name:'Highest scoring halve in cards',outcome_name:'Draw'});
+assert.equal(gradeCardComparisonFacts(drawHalf,tiedHalves,{complete:true}),'WON');
 
 // A tie refunds a two-way "Most Cards" quote. A quoted Draw changes it to a
 // real third outcome instead of a refund.
