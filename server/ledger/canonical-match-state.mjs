@@ -144,11 +144,12 @@ export function buildCanonicalMatchState(matchId,data={}) {
   ?storedHalf?.half_away_score??storedHalf?.away:null);
  const ft=pair(result?.home_score,result?.away_score);
  const ht=pair(halfHome,halfAway);
- const second=validPair(ft)&&validPair(ht)&&ht.home<=ft.home&&ht.away<=ft.away
+ const validHt=validPair(ft)&&validPair(ht)&&ht.home<=ft.home&&ht.away<=ft.away;
+ const second=validHt
   ?{home:ft.home-ht.home,away:ft.away-ht.away}:pair(null,null);
  const yellow=pair(stats.yellow?.home,stats.yellow?.away);
  const red=pair(stats.red?.home,stats.red?.away);
- const cards=pair(result?.cards_home,result?.cards_away);
+ const cards=pair(result?.cards_home??stats.cards?.home,result?.cards_away??stats.cards?.away);
  if(!validPair(cards)&&validPair(yellow)&&validPair(red)){
   cards.home=yellow.home+red.home;cards.away=yellow.away+red.away;
  }
@@ -156,14 +157,16 @@ export function buildCanonicalMatchState(matchId,data={}) {
   goals_home:ft.home,goals_away:ft.away,
   goals_home_1h:ht.home,goals_away_1h:ht.away,
   goals_home_2h:second.home,goals_away_2h:second.away,
-  corners_home:count(result?.corners_home),corners_away:count(result?.corners_away),
+  corners_home:count(result?.corners_home??stats.corners?.home),
+  corners_away:count(result?.corners_away??stats.corners?.away),
   corners_home_1h:count(periodStats.firstHalf?.corners?.home),corners_away_1h:count(periodStats.firstHalf?.corners?.away),
   corners_home_2h:count(periodStats.secondHalf?.corners?.home),corners_away_2h:count(periodStats.secondHalf?.corners?.away),
   yellow_home:yellow.home,yellow_away:yellow.away,red_home:red.home,red_away:red.away,
   cards_home:cards.home,cards_away:cards.away,
   cards_home_1h:count(periodStats.firstHalf?.cards?.home),cards_away_1h:count(periodStats.firstHalf?.cards?.away),
   cards_home_2h:count(periodStats.secondHalf?.cards?.home),cards_away_2h:count(periodStats.secondHalf?.cards?.away),
-  fouls_home:count(stats.fouls?.home),fouls_away:count(stats.fouls?.away),
+  fouls_home:count(result?.fouls_home??stats.fouls?.home),
+  fouls_away:count(result?.fouls_away??stats.fouls?.away),
   fouls_home_1h:count(periodStats.firstHalf?.fouls?.home),fouls_away_1h:count(periodStats.firstHalf?.fouls?.away),
   fouls_home_2h:count(periodStats.secondHalf?.fouls?.home),fouls_away_2h:count(periodStats.secondHalf?.fouls?.away)
  };
@@ -232,6 +235,13 @@ export function buildCanonicalMatchState(matchId,data={}) {
  }:null;
  const source=String(result?.source??'').toUpperCase();
  const scoreConfirmed=validPair(ft)&&['ZIZOBET','ADMIN'].includes(source);
+ const penaltySource=String(penaltyRow?.source??'').toUpperCase();
+ const penaltyBaselineValid=penaltySource!=='ZIZOBET'||
+  count(penaltyRow?.base_home_score??penaltyRow?.baseHomeScore)===ft.home&&
+  count(penaltyRow?.base_away_score??penaltyRow?.baseAwayScore)===ft.away;
+ const penaltyConfirmed=Boolean(penalties&&['ZIZOBET','ADMIN'].includes(penaltySource)&&
+  penaltyBaselineValid&&validPair(pair(penaltyRow?.home_score??penaltyRow?.homeScore,
+    penaltyRow?.away_score??penaltyRow?.awayScore)));
  const finalResult={
   status:scoreConfirmed?'confirmed':result?'unverified':'unavailable',
   source:result?.source??null,
@@ -249,10 +259,10 @@ export function buildCanonicalMatchState(matchId,data={}) {
  }
  const perMarketReadiness={
   fullTimeScore:scoreConfirmed,
-  firstHalfScore:validPair(ht)&&(nativeResultHalf||validStoredHalf||
+  firstHalfScore:validHt&&(nativeResultHalf||validStoredHalf||
    result?._halfTimeEvidenceSource==='ZIZOBET_DASHBOARD'&&result?._halfTimeEvidenceConfirmedAt!=null),
-  secondHalfScore:validPair(second)&&validPair(ht),
-  penalties:Boolean(penalties&&penalties.source),
+  secondHalfScore:validHt&&validPair(second),
+  penalties:penaltyConfirmed,
   counters:countReadiness,
   chronology:Object.fromEntries(Object.entries(coverage).map(([key,value])=>[
    key,{ready:value.complete&&value.confirmed,complete:value.complete,confirmed:value.confirmed}
