@@ -9,9 +9,9 @@ export function cornerTotalContract(line={},teams={}){
  if(/\bafter\s+(?:the\s+)?extra\s+time\b|\bincluding\s+extra\s+time\b/.test(name)){
   name=name.replace(/\bafter\s+(?:the\s+)?extra\s+time\b|\bincluding\s+extra\s+time\b/g,' ').replace(/\s+/g,' ').trim();
  }else if(/\b(?:extra\s+time|overtime|aet)\b/.test(name)){
-  period=3;name=name.replace(/\b(?:extra\s+time|overtime|aet)\b/g,' ').replace(/\s+/g,' ').trim();
+  period=3;name=name.replace(/\b(?:in|during)\s+(?:the\s+)?(?:extra\s+time|overtime|aet)\b|\b(?:extra\s+time|overtime|aet)\b/g,' ').replace(/\s+/g,' ').trim();
  }else if(/\b(?:penalt(?:y|ies)\s*(?:shoot\s*out|time|kicks?)|shootout)\b/.test(name)){
-  period=4;name=name.replace(/\b(?:penalt(?:y|ies)\s*(?:shoot\s*out|time|kicks?)|shootout)\b/g,' ').replace(/\s+/g,' ').trim();
+  period=4;name=name.replace(/\b(?:in|during)\s+(?:the\s+)?(?:penalt(?:y|ies)\s*(?:shoot\s*out|time|kicks?)|shootout)\b|\b(?:penalt(?:y|ies)\s*(?:shoot\s*out|time|kicks?)|shootout)\b/g,' ').replace(/\s+/g,' ').trim();
  }
  if(!Number.isInteger(period)||![0,1,2,3,4].includes(period)||!(/\bcorners?\b/.test(name))||
     /\b(?:race|next|first|last|which|who|most|winner|result|1x2|chance|handicap|asian|odd|even|exact|range|between|minute|minutes|interval|period|half|card|booking|player)\b|[&+]/.test(name))return null;
