@@ -15,10 +15,16 @@ const iso=value=>{
  const parsed=new Date(value);
  return Number.isFinite(parsed.getTime())?parsed.toISOString():null;
 };
+const eventTime=event=>{
+ if(event?.seconds!=null&&Number.isFinite(Number(event.seconds)))return Number(event.seconds);
+ if(event?.minute!=null&&Number.isFinite(Number(event.minute)))return Number(event.minute)*60;
+ const observed=new Date(event?.observedAt??0).getTime();
+ return Number.isFinite(observed)?observed/1000:Number.MAX_SAFE_INTEGER;
+};
 const sortEvents=events=>[...(events??[])].sort((a,b)=>
  Number(a.phaseOrder??0)-Number(b.phaseOrder??0)||
- (Number.isFinite(Number(a.seconds))?Number(a.seconds):Number(a.minute)*60)-
- (Number.isFinite(Number(b.seconds))?Number(b.seconds):Number(b.minute)*60)||
+ eventTime(a)-eventTime(b)||
+ Number(a.counterOrdinal??0)-Number(b.counterOrdinal??0)||
  String(a.id??'').localeCompare(String(b.id??'')));
 
 function canonicalCoverage(rows=[]) {
@@ -94,7 +100,8 @@ function canonicalEvent(row) {
   cardColor:row.card_color??row.cardColor??null,
   ownGoal:typeof (row.own_goal??row.ownGoal)==='boolean'?(row.own_goal??row.ownGoal):null,
   penalty:typeof row.penalty==='boolean'?row.penalty:null,
-  status:row.status??(row.active===false?'retracted':'confirmed'),
+  status:row.status??(row.active===false?'retracted':
+   row.confirmed===true||row.confirmed_at!=null||row.coverage_confirmed_at!=null||row.verified===true?'confirmed':'unconfirmed'),
   confirmed:row.confirmed===true||row.confirmed_at!=null||
    row.coverage_confirmed_at!=null||row.verified===true,
   canonicalEventId:row.canonical_event_id??row.canonicalEventId??null
@@ -156,7 +163,36 @@ export function buildCanonicalMatchState(matchId,data={}) {
  const coverage=canonicalCoverage(data.eventCoverage??data.coverage??[]);
  const eventFacts=(data.eventFacts??data.events??[]).map(canonicalEvent).filter(event=>event.id&&event.kind);
  const timeline=sortEvents(data.eventTimeline??result?.event_evidence?.events??[]);
- const events=sortEvents(eventFacts.length?eventFacts:timeline.map(canonicalEvent));
+ const timelineEvents=timeline.map(event=>canonicalEvent({
+  ...event,
+  verified:event.verified===true||result?.event_evidence?.complete===true,
+  status:event.verified===true||result?.event_evidence?.complete===true?'confirmed':'unverified'
+ }));
+ const dashboardEvents=observations.filter(row=>
+  row.observationType==='event'&&
+  ['confirmed-by-stable-dashboard','confirmed-by-final-result','timeline-confirmed'].includes(row.status)&&
+  !row.retractedAt&&['goal','corner','card','foul'].includes(row.kind)&&
+  ['home','away'].includes(String(row.team))&&row.counterOrdinal!=null
+ ).map(row=>({
+  id:'zizobet-dashboard:'+row.id,provider:'zizobet-dashboard',kind:row.kind,team:row.team,
+  minute:row.eventMinute,seconds:row.eventSeconds,phase:row.phase,
+  player:row.supplementalVerified?row.supplementalPlayerName:row.playerName,
+  cardColor:row.cardColor,ownGoal:row.supplementalOwnGoal,
+  status:'confirmed',confirmed:true,observedAt:row.observedAt,
+  observedClockMinute:row.observedClockMinute,observedClockSecond:row.observedClockSecond,
+  counterOrdinal:row.counterOrdinal,canonicalEventId:row.canonicalEventId??null,
+  minuteSource:row.minuteSource??'zizobet_dashboard'
+ }));
+ const combinedEvents=[...eventFacts,...timelineEvents,...dashboardEvents];
+ const byIdentity=new Map();
+ for(const event of combinedEvents){
+  const identity=event.canonicalEventId?'canonical:'+event.canonicalEventId:
+   String(event.provider)+':'+String(event.id);
+  const old=byIdentity.get(identity);
+  if(!old||event.confirmed&&!old.confirmed||
+    event.provider==='zizobet-dashboard'&&!old.confirmed)byIdentity.set(identity,event);
+ }
+ const events=sortEvents([...byIdentity.values()]);
  const penaltyRow=data.penalties??data.penaltyShootout??null;
  const penalties=penaltyRow?{
   home:count(penaltyRow.home_score??penaltyRow.homeScore),
