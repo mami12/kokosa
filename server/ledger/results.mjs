@@ -133,6 +133,73 @@ export function finishedResultParameters(row) {
     home,away,cards('home'),cards('away'),half?.home??null,half?.away??null,JSON.stringify(statistics)];
 }
 
+const dashboardPair=value=>value&&['home','away'].every(side=>
+ value[side]!=null&&value[side]!==''&&Number.isSafeInteger(Number(value[side]))&&Number(value[side])>=0)
+ ?{home:Number(value.home),away:Number(value.away)}:null;
+const dashboardPayload=value=>{
+ if(typeof value==='string'){try{return JSON.parse(value);}catch{return null;}}
+ return value&&typeof value==='object'?value:null;
+};
+
+/**
+ * A finished Zizobet Dashboard snapshot is an authoritative primary result
+ * when the ordinary match feed has already dropped the fixture. Never use a
+ * shootout or extra-time scoreboard as the regular-time result.
+ */
+export function dashboardFinishedResultParameters(match,snapshot){
+ if(snapshot?.finished!==true)return null;
+ const payload=dashboardPayload(snapshot.payload);
+ if(payload?.finished!==true)return null;
+ const phase=String(payload.phase??snapshot.phase??payload.feedStatus??payload.dashboardStatus??'')
+  .toLowerCase().replace(/[^a-z0-9]/g,'');
+ if(/extratime|penalt|shootout/.test(phase))return null;
+ const score=dashboardPair(payload.score)??(
+  Number.isSafeInteger(Number(snapshot.score_home))&&Number(snapshot.score_home)>=0&&
+  Number.isSafeInteger(Number(snapshot.score_away))&&Number(snapshot.score_away)>=0
+   ?{home:Number(snapshot.score_home),away:Number(snapshot.score_away)}:null);
+ const home=String(match?.home??match?.home_team??payload.homeTeam??'').trim();
+ const away=String(match?.away??match?.away_team??payload.awayTeam??'').trim();
+ if(!score||!home||!away||home.toLowerCase()===away.toLowerCase())return null;
+ const counters=payload.counters??{};
+ const corners=dashboardPair(counters.corner);
+ const yellow=dashboardPair(counters.yellow);
+ const red=dashboardPair(counters.red);
+ const cards=dashboardPair(counters.card)??(yellow&&red?{
+  home:yellow.home+red.home,away:yellow.away+red.away
+ }:null);
+ const statistics={};
+ if(corners)statistics.corners=corners;
+ if(yellow)statistics.yellow=yellow;
+ if(red)statistics.red=red;
+ if(cards)statistics.cards=cards;
+ const fouls=dashboardPair(counters.foul);
+ if(fouls)statistics.fouls=fouls;
+ const observedAt=snapshot.observed_at??payload.observedAt??null;
+ if(!observedAt||!Number.isFinite(Date.parse(observedAt)))return null;
+ return [Number(snapshot.match_id),home,away,score.home,score.away,
+  corners?.home??null,corners?.away??null,cards?.home??null,cards?.away??null,
+  JSON.stringify(statistics),observedAt];
+}
+
+const DASHBOARD_FINAL_RESULT_UPSERT=`
+ insert into app_match_result
+  (match_id,home_team,away_team,home_score,away_score,corners_home,corners_away,
+   cards_home,cards_away,statistics,source,finished_at)
+ values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,'ZIZOBET',$11)
+ on conflict(match_id) do update set
+  home_team=excluded.home_team,away_team=excluded.away_team,
+  home_score=excluded.home_score,away_score=excluded.away_score,
+  corners_home=coalesce(excluded.corners_home,app_match_result.corners_home),
+  corners_away=coalesce(excluded.corners_away,app_match_result.corners_away),
+  cards_home=coalesce(excluded.cards_home,app_match_result.cards_home),
+  cards_away=coalesce(excluded.cards_away,app_match_result.cards_away),
+  statistics=coalesce(app_match_result.statistics,'{}'::jsonb)||excluded.statistics,
+  source='ZIZOBET',finished_at=coalesce(app_match_result.finished_at,excluded.finished_at)
+ where app_match_result.source in ('FEED','ZIZOBET','RECOVERY','UNVERIFIED_LEGACY')
+  and app_match_result.settled_at is null
+ returning (xmax=0) as inserted
+`;
+
 /**
  * Persist the verified FT snapshot immediately, before the volatile LIVE match
  * map is discarded or the server restarts. The regular settlement pass can
@@ -200,6 +267,34 @@ export async function captureFinishedMatches() {
       // A single malformed feed record may not block settlement of hundreds
       // of unrelated football fixtures already saved to the ledger.
       console.error('[settle] result archive failed for match', row.match_id, e.message);
+    }
+  }
+
+  // The match catalogue can drop a finished fixture before the ordinary
+  // FT archiver sees it. Recover only explicit, finished Zizobet Dashboard
+  // snapshots for matches that still have pending player tickets.
+  if(pendingMatchIds.size){
+    try{
+      const snapshots=(await query(`select distinct on(match_id) *
+       from app_zizobet_dashboard_snapshot
+       where match_id=any($1::bigint[])
+       order by match_id,observed_at desc,id desc`,[[...pendingMatchIds]])).rows;
+      for(const snapshot of snapshots){
+        const id=Number(snapshot.match_id);
+        let match=candidateMatches.get(id)??null;
+        if(!match)match=await getMatchById(id);
+        const params=dashboardFinishedResultParameters(match,snapshot);
+        if(!params)continue;
+        try{
+          const saved=await query(DASHBOARD_FINAL_RESULT_UPSERT,params);
+          if(saved.rows?.[0]?.inserted===true)stored++;
+        }catch(error){
+          console.error('[settle] Dashboard final result archive failed for match',id,error.message);
+        }
+      }
+    }catch(error){
+      // Older database snapshots may predate the Dashboard archive migration.
+      console.warn('[settle] Dashboard final result recovery unavailable:',error.message);
     }
   }
 
