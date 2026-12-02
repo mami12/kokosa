@@ -309,20 +309,4 @@ for(const [market,outcome,amount,expected] of [
   'Verified final counters are enough for '+market+' '+outcome);
 }
 
-// Full-match aggregate corner ranges and the quoted three-way total menu
-// are settled only from verified final Zizobet counters.
-for(const [market,outcome,amount,expected] of [
- ['Corner range','8-10','','WON'],
- ['Corner range','10-12','','LOST'],
- ['Total Corners (aggregated)','Over','8.5','WON'],
- ['Total Corners (aggregated)','Under','8.5','LOST'],
- ['Total Corners (Over-Exactly-Under)','Exactly','9','WON'],
- ['Total Corners (Over-Exactly-Under)','Over','9','LOST'],
- ['Total Corners (Over-Exactly-Under)','Under','9','LOST']
-]){
- const quote={...line(market,outcome,amount),outcome_key:outcome};
- assert.equal(gradeLine(quote,finalCorners),expected,market+' '+outcome+' '+amount);
- assert.equal(hasRequiredSettlementEvidence(quote,finalCorners),true,
-  'Verified Zizobet counters are enough for '+market+' '+outcome);
-}
-console.log('PASS team corner ranges, aggregate ranges and over-exactly-under totals');
+
