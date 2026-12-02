@@ -686,7 +686,6 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
      [row.id,event.minute,event.seconds,event.phase,event.player,now(),
       canonicalZizobetEventId(id,event.kind,event.team,event.color,event.ordinal)]);
    }
-   }
   }
 
   // Timeline reconciliation also closes old VAR conflicts. An ordinal still
