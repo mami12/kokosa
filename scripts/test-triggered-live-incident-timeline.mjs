@@ -41,6 +41,17 @@ const ambiguous=dedupeFotMobTimelineAgainstPrimary([
 assert.equal(ambiguous.length,3,
  'ambiguous same-minute events without seconds are never deduplicated');
 
+const sameProviderMultiplicity=dedupeFotMobTimelineAgainstPrimary([
+ {id:'z-corner',provider:'zizobet',kind:'corner',team:'home',minute:61,seconds:3660,verified:true},
+ {id:'fm-corner-1',provider:'fotmob',kind:'corner',team:'home',minute:61,seconds:3662},
+ {id:'fm-corner-2',provider:'fotmob',kind:'corner',team:'home',minute:61,seconds:3670}
+]);
+assert.equal(sameProviderMultiplicity.length,2,
+ 'two separate FotMob incidents cannot both be collapsed into one Zizobet incident');
+assert.deepEqual(sameProviderMultiplicity.find(event=>event.id==='z-corner').alsoReportedBy,['fotmob']);
+assert.equal(sameProviderMultiplicity.find(event=>event.id==='fm-corner-2').displayOnly,true,
+ 'the second same-provider event remains separately visible');
+
 const state=buildCanonicalMatchState(9001,{
  result:{source:'ZIZOBET',home_score:1,away_score:0},
  eventTimeline:timeline
