@@ -1361,10 +1361,13 @@ export function createSettlementCheckSinglesPlacer({
      liveTerms:line.liveContract??null,builderLegs:line.builderLegs??null,
      settlementHold:line.settlementHold??null
     };
-    return {ticketId:row.id,matchId:Number(line.matchId),marketKey:line.marketKey,
-     line:String(line.line??''),outcomeKey:line.outcomeKey,
-     liveContract:line.liveContract??null,acceptedContract,
-     settlementHold:line.settlementHold??null};
+    // jsonb_to_recordset below declares snake_case columns. Keep the JSON
+    // keys aligned or the UPDATE silently matches zero rows and leaves every
+    // settlement-check ticket without its immutable accepted provider contract.
+    return {ticket_id:row.id,match_id:Number(line.matchId),market_key:line.marketKey,
+     line:String(line.line??''),outcome_key:line.outcomeKey,
+     live_contract:line.liveContract??null,accepted_contract:acceptedContract,
+     settlement_hold:line.settlementHold??null};
    });
    for(let offset=0;offset<contractRows.length;offset+=500){
     const batch=contractRows.slice(offset,offset+500);
