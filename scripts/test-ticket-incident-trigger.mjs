@@ -33,6 +33,12 @@ assert.deepEqual(await service.observeDashboardIncident(delta(111,'goal')),
  'no active pending-ticket match means no external request and no debounce timer');
 
 watched.add('9001');
+const reversal=await service.observeDashboardIncident({
+ matchId:9001,source:'zizobet-dashboard',observedAt:'2026-12-02T18:01:00.000Z',
+ changes:[{kind:'goal',team:'home',beforeCount:1,afterCount:0,delta:-1}]
+});
+assert.equal(reversal.scheduled,false,'a Dashboard correction/reversal does not create a new incident fetch');
+assert.equal(scheduled.length,0,'a negative correction does not schedule secondary sources');
 const first=await service.observeDashboardIncident(delta(9001,'goal'));
 assert.equal(first.scheduled,true);
 assert.equal(first.delayMs,10000);
