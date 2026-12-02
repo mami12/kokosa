@@ -635,18 +635,6 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const finalReviewNeeded=final&&(settlementFields.length>0||finalTimelineNeeds.length>0);
    const eventKindsKey=JSON.stringify(finalTimelineNeeds.slice().sort());
    const old=cached??await read('display:'+id);
-   // Opening a fixture is itself a request for the complete FotMob incident
-   // archive, even when Zizobet already supplied every aggregate statistic.
-   const detailTimelineRequested=(viewed.get(id)??0)>now();
-   const detailTimelineReady=old?.fotmobTimelineChecked===true;
-   const detailTimelineAttemptedAt=Number(old?.fotmobTimelineAttemptedAt??0);
-   // Only actively opened LIVE or finished fixtures receive this supplementary refresh.
-   // Recheck even after the first successful archive: incident archives can grow or be corrected.
-   // The bounded 45s cadence avoids polling every live fixture or hammering FotMob.
-   const detailTimelineRetryMs=Math.max(30000,Number(env.STATS_DETAIL_TIMELINE_RETRY_MS)||45000);
-   const detailTimelineRefresh=detailTimelineRequested&&(fixtureLive(row)||final)&&
-    (!Number.isFinite(detailTimelineAttemptedAt)||detailTimelineAttemptedAt<=0||
-     now()-detailTimelineAttemptedAt>=detailTimelineRetryMs);
    const requiredKey=[...requiredForMatch].sort().join('|');
    const cachedKey=[...(old?.settlementFields??[])].sort().join('|');
    if(old?.version===6&&old.identity===identity&&old.next>now()&&Number.isFinite(Number(old.at))&&now()-Number(old.at)<localTtl&&!urgent.has(id)&&(!final||old.finalReview&&cachedKey===requiredKey&&old.finalEventKindsKey===eventKindsKey)){displayCache.set(id,old);return;}
