@@ -93,6 +93,42 @@ const cornerRow={...row,live_contract:cornerRace,proposed_status:'WON',
  provider_frame:cornerFrame};
 assert.equal(verifiedSecondLiveDecision(cornerRow,{now}),'WON',
  'A safely reached Race-to-X corner threshold settles from two polls');
+
+// Zizobet Dashboard counter snapshots may also settle a unique Race-to-X or
+// Next Goal outcome. The two snapshots must agree and use the frozen purchase
+// baseline; a tie/dual threshold remains unresolved without a timeline.
+const dashboardCounter=(event,home,away,clock)=>({
+ source:'zizobet-dashboard',dashboardObservation:true,correctionRevision:0,
+ clock,phase:'second',counts:{[event]:home+away},
+ teams:{[event]:{home,away}},cardColorsVerified:false,events:[],coverage:{},ended:false
+});
+const dashboardRace={version:1,kind:'race',event:'corner',target:6,side:'home',
+ baseline:{home:4,away:3}};
+const dashboardRaceFrame=dashboardCounter('corner',6,3,50);
+const dashboardRaceRow={...row,live_contract:dashboardRace,proposed_status:'WON',
+ payload:{contract:dashboardRace,frame:dashboardRaceFrame,frameAt:new Date(now-30000).toISOString()},
+ provider_frame:dashboardCounter('corner',6,3,51),
+ preview_at:new Date(now-25000).toISOString(),
+ frame_at:new Date(now-10000).toISOString(),
+ second_seen_at:new Date(now-5000).toISOString()};
+assert.equal(primaryLiveDecision(dashboardRace,dashboardRaceFrame),'WON',
+ 'A unique Dashboard corner threshold is a valid proposal from frozen purchase counters');
+assert.equal(verifiedSecondLiveDecision(dashboardRaceRow,{now}),'WON',
+ 'A stable Race-to-X threshold is confirmed by two independent Dashboard snapshots');
+const dashboardRaceAmbiguous={...dashboardRaceRow,
+ payload:{...dashboardRaceRow.payload,frame:dashboardCounter('corner',6,6,50)},
+ provider_frame:dashboardCounter('corner',6,6,51)};
+assert.equal(verifiedSecondLiveDecision(dashboardRaceAmbiguous,{now}),null,
+ 'Dashboard counters cannot guess which team reached a race threshold first when both have reached it');
+
+const dashboardNext={version:1,kind:'sequence',event:'goal',target:2,side:'away',
+ baseline:{home:1,away:0}};
+const dashboardNextFrame=dashboardCounter('goal',1,1,52);
+const dashboardNextRow={...dashboardRaceRow,live_contract:dashboardNext,proposed_status:'WON',
+ payload:{contract:dashboardNext,frame:dashboardNextFrame,frameAt:new Date(now-30000).toISOString()},
+ provider_frame:dashboardCounter('goal',1,1,53)};
+assert.equal(verifiedSecondLiveDecision(dashboardNextRow,{now}),'WON',
+ 'Dashboard can settle Next Goal only when exactly one post-purchase goal identifies the scorer');
 const ambiguousNext={...firstOnly,kind:'sequence',event:'goal',target:1,side:'home'};
 const twoUnordered={...counted,counts:{goal:2},
  teams:{goal:{home:1,away:1}},events:[
