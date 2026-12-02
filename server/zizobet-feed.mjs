@@ -8,25 +8,13 @@ import {zizobetStatisticsEventRows} from './zizobet/statistics-events-source.mjs
 import {archiveZizobetMatchHistory} from './ledger/zizobet-match-history.mjs';
 import {providerTimeline,inheritEventPlayers,mergeProviderTimeline} from './live-event-timeline.mjs';
 import {normalizeLiveFrame} from './ledger/live-observation-store.mjs';
+import {isAwaitingZizobetPenalty,isFinalZizobetMatch,shouldProcessFinalHistoryDetail} from './zizobet/status.mjs';
+export {isAwaitingZizobetPenalty,isFinalZizobetMatch,shouldProcessFinalHistoryDetail} from './zizobet/status.mjs';
 
 // Keep checking the native event list briefly after FT: providers can publish
 // stoppage-time incidents or timeline corrections after their first final frame.
 const POST_FINAL_HISTORY_GRACE_MS=Math.max(10*60_000,Number(process.env.ZIZO_POST_FINAL_HISTORY_GRACE_MS)||45*60_000);
 
-/** A final header may carry MatchStatusID=40 while the detail endpoint omits
- * EventStatus. Missing status must not discard a valid post-FT timeline poll.
- * An explicit non-final status still blocks a stale detail response.
- */
-export function isFinalZizobetMatch(match){
- return Number(match?.EventStatus??match?.MatchStatusID)===40;
-}
-export function shouldProcessFinalHistoryDetail(entryStatus,match){
- if(entryStatus!=='ended')return true;
- const raw=match?.EventStatus??match?.MatchStatusID;
- if(raw==null||String(raw).trim()==='')return true;
- const status=Number(raw);
- return !Number.isFinite(status)||status===40;
-}
 
 /** Keep polling frequently while providers publish late stoppage-time events.
  * After ten minutes, back off without ending the post-FT recovery window.
@@ -90,7 +78,9 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   const parsed=value=>{try{return value==null?null:JSON.parse(value);}catch{return null;}};
   const previousPhase=parsed(previousSignal?.phase);
   const previousScore=parsed(previousSignal?.score);
-  const info=infoOf(row,game,meta,{penaltyPhase:previousPhase==='penalties'}),signal={};
+  const previousFeedStatus=parsed(previousSignal?.feedStatus);
+  const info=infoOf(row,game,meta,{penaltyPhase:previousPhase==='penalties',
+   awaitingPenaltyPhase:isAwaitingZizobetPenalty(previousFeedStatus)}),signal={};
   const providerStatus=Number(game.EventStatus??game.MatchStatusID);
   if(Number.isFinite(providerStatus))signal.providerStatus=providerStatus;
   if(typeof info.feedStatus==='string'&&info.feedStatus.trim())
@@ -166,7 +156,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   }
 
   const status=Number(game.EventStatus??game.MatchStatusID);
-  const finished=status===40;
+  const finished=isFinalZizobetMatch(game,incoming.feedStatus);
   const observedClock=incoming.clock??(finished?previousClock:null);
   // Capture every live Dashboard snapshot from the first live poll.
   // Do not gate chronology on minute 88: late events are only the most visible failure.
@@ -203,7 +193,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    homeTeam:row.home??null,awayTeam:row.away??null,
    observedAt:new Date(now()).toISOString(),
    observedClock:observedClock?{minute:observedClock.minute,second:observedClock.second??null}:null,
-   phase:incoming.phase??null,
+   phase:incoming.phase??null,feedStatus:incoming.feedStatus??null,
    finished,score,penaltyScore:incoming.penaltyScore??null,penaltyBaseScore:incoming.penaltyBaseScore??null,counters:{
     ...(corners?{corner:corners}:{}),...(yellow?{yellow}:{}),
     ...(red?{red}:{}),...(card?{card}:{}),...(fouls?{foul:fouls}:{})
@@ -360,7 +350,10 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   const rows=[];await queue(async()=>{for(const g of data.Games){if(Number(g.Sport)!==1)continue;const r=rankCompetitionRow(rowOf(g,meta,true));if(!r)continue;
    // Header quote IDs are tied to this fixture's Sport=1 identity.
    if(rememberFootballLiveMarkets(g.hprs))footballDefinitionsChanged=true;
-   const id=Number(g.ID),previous=games.get(id);r.status=Number(g.MatchStatusID)===40?'ended':'live';rows.push(r);
+   const id=Number(g.ID),previous=games.get(id);
+   const statusId=Number(g.EventStatus??g.MatchStatusID);
+   const statusName=meta.statuses.get('1_'+statusId)??'';
+   r.status=isFinalZizobetMatch(g,statusName)?'ended':'live';rows.push(r);
    // A delayed catalogue cannot roll back a newer detail or resurrect FT.
    if(previous?.live&&(previous.row.status==='ended'||startedAt<(versions.get(r.match_id)??0)))continue;
    if(Array.isArray(previous?.row?.raw?.eventTimeline))r.raw={...r.raw,eventTimeline:previous.row.raw.eventTimeline};
@@ -453,14 +446,19 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
     // A full quote grid belongs to this already-verified football fixture.
     // Intersect it with the global dictionary before admitting IDs to admin.
     if(Array.isArray(data.gmk)&&rememberFootballLiveMarkets(data.gmk))archiveMarketDefinitions();
-    if(!shouldProcessFinalHistoryDetail(entry.row.status,data.Match))return;
+    const statusId=Number(data.Match.EventStatus??data.Match.MatchStatusID);
+    const statusName=meta.statuses.get('1_'+statusId)??'';
+    if(!shouldProcessFinalHistoryDetail(entry.row.status,data.Match,statusName))return;
     const eventRows=zizobetStatisticsEventRows(data);
-    const game={...entry.raw,...data.Match,...(Array.isArray(eventRows)?{TimeLines:eventRows}:{})},row={...entry.row,service:'LIVE',status:entry.row.status==='ended'||isFinalZizobetMatch(game)?'ended':'live'};
+    const game={...entry.raw,...data.Match,...(Array.isArray(eventRows)?{TimeLines:eventRows}:{})};
+    const awaitingPenalty=isAwaitingZizobetPenalty(statusName);
+    const row={...entry.row,service:'LIVE',status:awaitingPenalty?'live':
+     (entry.row.status==='ended'||isFinalZizobetMatch(game,statusName)?'ended':'live')};
     // One upstream response has one observation time, even when it feeds
     // both the all-match archive and the ticket recovery reader.
     const sampledAt=new Date();
     let archiveFactsPersisted=false;
-    const ended=row.status==='ended'||isFinalZizobetMatch(data.Match);
+    const ended=row.status==='ended'||isFinalZizobetMatch(data.Match,statusName);
     let finishedAttempts=0,finalAge=0;
     if(historyEnabled&&ended){
      if(!historyFtStartedAt.has(Number(id)))historyFtStartedAt.set(Number(id),now());
