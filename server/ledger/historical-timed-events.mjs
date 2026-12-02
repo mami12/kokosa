@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {pool} from '../db.mjs';
-const HISTORICAL_TIMED_EVENT_PROVIDERS=new Set(['fotmob','apifootball','sportapi','goalapi','bsd','worldcup26']);
+const HISTORICAL_TIMED_EVENT_PROVIDERS=new Set(['apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet']);
 
 const validCount=n=>n!=null&&n!==''&&Number.isSafeInteger(Number(n))&&Number(n)>=0&&Number(n)<=999;
 const eventKinds=new Set(['corner','card']);
