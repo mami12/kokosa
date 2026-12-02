@@ -147,32 +147,34 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   let payload=await api('livescore',liveUrl,10000);
   fixture=uniqueIncidentFixture(row,liveScoreFixtures(payload));
   if(fixture)return fixture;
-  const kickoff=Date.parse(row.start_at??row.startAt??'');
-  if(!Number.isFinite(kickoff))return null;
-  const day=new Date(kickoff).toISOString().slice(0,10).replaceAll('-','');
-  payload=await api('livescore','https://prod-cdn-mev-api.lsmedia1.com/api/v2/date/soccer/'+day+'/1?direction=down&locale=en&paging=false',10000);
-  return uniqueIncidentFixture(row,liveScoreFixtures(payload));
+  // Do not guess an undocumented historical list URL. If the live list has
+  // already dropped the fixture, use only the previously persisted provider ID.
+  return null;
  };
  const collectLiveScoreIncident=async row=>{
   try{
    const fixture=await liveScoreFixtureFor(row);if(!fixture)return null;
    const id=encodeURIComponent(String(fixture.id));
-   const responses=await Promise.all([
+   const settled=await Promise.allSettled([
     api('livescore','/v1/api/app/scoreboard/soccer/'+id+'?locale=en',0),
     api('livescore','/v1/api/app/incidents/soccer/'+id+'?locale=en',0),
     api('livescore','/v1/api/app/statistics/soccer/'+id,0)
    ]);
-   const scoreboard=responses[0],incidents=responses[1],statistics=responses[2];
+   const [scoreboard,incidents,statistics]=settled.map(item=>item.status==='fulfilled'?item.value:null);
+   if(!scoreboard&&!incidents&&!statistics)throw Error('LIVESCORE_DETAILS_UNAVAILABLE');
    const board=scoreboard?.Event??scoreboard?.event??scoreboard?.data?.Event??scoreboard?.data??scoreboard;
    const incident=incidents?.data??incidents;
-   const detail={...(board&&typeof board==='object'?board:{}),Incs:incident?.Incs??incident?.incs??board?.Incs??board?.incs,
+   const detail={...(board&&typeof board==='object'?board:{}),
+    Incs:incident?.Incs??incident?.incs??board?.Incs??board?.incs,
     incidentPayload:incident,scoreboardPayload:scoreboard};
-   const detailCandidates=liveScoreFixtures({Stages:[{Events:[board]}]});
+   const detailCandidates=board?liveScoreFixtures({Stages:[{Events:[board]}]}):[];
    if(detailCandidates.length){
     const matched=uniqueIncidentFixture(row,detailCandidates);
     if(!matched||String(matched.id)!==String(fixture.id))throw Error('LIVESCORE_DETAIL_IDENTITY_MISMATCH');
    }
    const evidence=normalizeTriggeredIncidentPayload('livescore',fixture,detail,statistics);
+   evidence.payload.requestErrors=settled.map((item,index)=>item.status==='rejected'
+    ?['scoreboard','incidents','statistics'][index]+':'+String(item.reason?.message??'unavailable'):null).filter(Boolean);
    evidence.payload.trigger={matchId:Number(row.match_id),observedAt:new Date(now()).toISOString()};
    await rememberIncidentSource(row.match_id,'livescore',fixture,evidence);
    return evidence;
