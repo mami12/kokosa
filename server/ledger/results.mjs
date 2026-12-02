@@ -247,6 +247,10 @@ export async function captureFinishedMatches() {
     const id=Number(persisted.match_id);
     if(isFinished(persisted))
       candidateMatches.set(id,preferVerifiedFinal(candidateMatches.get(id),persisted));
+    else if(!candidateMatches.has(id))
+      // Even a non-final cached row carries the fixture's verified team names.
+      // The separate Dashboard snapshot below is the authority for FT status.
+      candidateMatches.set(id,persisted);
   }
   for (const matchId of pendingMatchIds) {
     if (!candidateMatches.has(matchId)) {
