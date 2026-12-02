@@ -539,13 +539,14 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
               const labels: Record<string, string> = {
                 provisional: 'E përkohshme · në pritje të Timeline',
                 'timeline-confirmed': 'Konfirmuar nga Timeline',
+                'confirmed-by-stable-dashboard': 'Konfirmuar nga snapshot i qëndrueshëm i Dashboard-it',
                 'confirmed-by-final-result': 'Konfirmuar nga RESULT_FT + statistikat finale',
                 reversed: 'U korrigjua / u hoq nga Dashboard',
                 conflict: 'Mospërputhje · kërkon kontroll manual',
                 'manual-review': 'Kontroll manual',
               };
               const status = String(observation.status ?? 'provisional');
-              const statusClass = status === 'timeline-confirmed' || status === 'confirmed-by-final-result'
+              const statusClass = status === 'timeline-confirmed' || status === 'confirmed-by-final-result' || status === 'confirmed-by-stable-dashboard'
                 ? 'text-emerald-300'
                 : status === 'conflict' || status === 'reversed' || status === 'manual-review'
                   ? 'text-rose-300' : 'text-amber-300';
@@ -556,8 +557,13 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                       : observation.cardColor === 'yellow' ? 'Kartoni i verdhë' : 'Karton')
                     : observation.kind;
               const aggregateCorrection = observation.observationType === 'aggregate_dashboard_correction';
+              const shootoutBase = observation.team === 'home'
+                ? item.penaltyShootoutResult?.baseHomeScore : item.penaltyShootoutResult?.baseAwayScore;
+              const shootoutOrdinal = observation.phase === 'penalties' && shootoutBase != null
+                ? observation.counterOrdinal - shootoutBase : null;
               const eventLabel = observation.kind === 'goal' && observation.phase === 'penalties'
-                ? 'Penallti #' + observation.counterOrdinal
+                ? (shootoutOrdinal != null && shootoutOrdinal > 0
+                  ? 'Penallti #' + shootoutOrdinal : 'Gjuajtje penalltish')
                 : aggregateCorrection
                   ? 'Korrigjim agregat · ' + kindLabel
                   : kindLabel + ' #' + observation.counterOrdinal;
