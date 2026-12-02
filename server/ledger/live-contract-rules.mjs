@@ -230,7 +230,7 @@ function clockWindowBounds(title){
  if(m[5]!=null){
   const boundary=Number(m[5]);
   if(boundary===45&&from<45){half=1;to=45;stoppageEnd=true;}
-  else if(boundary===90&&from>=45&&from<90){half=2;to=90;stoppageEnd=true;}
+  else if(boundary===90&&from>45&&from<90){half=2;to=90;stoppageEnd=true;}
   else return null;
  }else{
   if(m[4]!=='59')return null;
@@ -463,7 +463,7 @@ export function parseClockWindowTotal(line){
  if(m[5]!=null){
   const boundary=Number(m[5]);
   if(boundary===45&&from<45){half=1;to=45;stoppageEnd=true;}
-  else if(boundary===90&&from>=45&&from<90){half=2;to=90;stoppageEnd=true;}
+  else if(boundary===90&&from>45&&from<90){half=2;to=90;stoppageEnd=true;}
   else return null;
  }else{
   if(m[4]!=='59'||!Number.isSafeInteger(end)||end<from)return null;
@@ -499,7 +499,7 @@ export function parseClockWindowEvent(line){
  if(m[5]!=null){
   const boundary=Number(m[5]);
   if(boundary===45&&from<45){half=1;to=45;stoppageEnd=true;}
-  else if(boundary===90&&from>=45&&from<90){half=2;to=90;stoppageEnd=true;}
+  else if(boundary===90&&from>45&&from<90){half=2;to=90;stoppageEnd=true;}
   else return null;
  }else{
   if(m[4]!=='59'||!Number.isSafeInteger(end)||end<from)return null;
