@@ -579,7 +579,7 @@ const listTickets = (scoped) =>
           "dashboard_count_home,dashboard_count_away,dashboard_yellow_home,dashboard_yellow_away,"+
           "dashboard_red_home,dashboard_red_away,dashboard_count_complete,dashboard_count_confirmed_at "+
           "from app_match_event_coverage where match_id=any($1::bigint[]) "+
-          "and provider in ('zizobet','zizobet-dashboard') and kind in ('goal','corner','card','foul') "+
+          "and provider in ('zizobet','zizobet-dashboard','bsd','apifootball','sportapi','goalapi','livescore','cloudbet','worldcup26') and kind in ('goal','corner','card','foul') "+
           "order by match_id,kind,provider",[matchIds])).rows;
         const byMatch=new Map(),eventsByMatch=new Map(),supplementalStatisticsByMatch=new Map();
         const resultRows=(await query("select * from app_match_result where match_id=any($1::bigint[])",[matchIds])).rows;
@@ -656,7 +656,7 @@ const listTickets = (scoped) =>
             seconds,player_name,card_color,phase,own_goal,penalty,raw
           from app_supplemental_match_incident
           where match_id=any($1::bigint[])
-            and provider in ('livescore','cloudbet','worldcup26')
+            and provider in ('livescore','cloudbet','worldcup26','bsd','apifootball','sportapi','goalapi')
             and active=true and kind in ('goal','corner','card')
             and team in ('home','away') and minute is not null
           order by match_id,minute,added_minute nulls first,seconds nulls first,provider,source_order`,[matchIds])).rows;
