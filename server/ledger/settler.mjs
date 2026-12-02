@@ -138,7 +138,10 @@ export function gradeHeldNativeCombo(line,result){
     !equal(saved.providerOutcomeKey,line.outcome_key)||
     !equal(saved.line,line.line))return null;
  const rawPeriod=Number(saved.providerPeriod??0);
- if(![0,1,2].includes(rawPeriod)||
+ const phaseScopedRepair=['NATIVE_FINAL_RULE_UNMAPPED','NATIVE_PERIOD_GOAL_UNMAPPED',
+  'NATIVE_STATISTIC_UNMAPPED','NATIVE_PARAMETERS_UNMAPPED'].includes(reason);
+ if(![0,1,2,3,4].includes(rawPeriod)||
+    (rawPeriod>2&&!phaseScopedRepair)||
     (line.period!=null&&Number(line.period)!==rawPeriod))return null;
  // A leading asterisk is a Zizobet display marker, not part of the
  // market identity. Parse a derived title without it, while preserving the
@@ -247,6 +250,9 @@ export function gradeHeldNativeCombo(line,result){
   const status=gradeLine(repaired,result);
   return ['WON','LOST','VOID'].includes(status)?status:null;
  }
+ // ET/shootout holds may use only the explicit period parsers above. They must
+ // never fall through to a generic halftime/full-time reconstruction.
+ if(rawPeriod>2)return null;
  const contract=parseHalfCombination(frozen,{
   home:saved.homeTeamName??result?.home_team,
   away:saved.awayTeamName??result?.away_team
