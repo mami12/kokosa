@@ -206,8 +206,20 @@ export function buildPeriodStatistics({
  const penaltyGoals=validPenaltyResult(penaltyResult,result);
  if(penaltyGoals)periods.penalties.goals=penaltyGoals;
  const regularGoalEvents=byKind.goals.complete;
- const regularScore=periods.regularTime.goals??null;
- const etScore=periods.extraTime.goals??null;
+ let regularScore=periods.regularTime.goals??null;
+ let etScore=periods.extraTime.goals??null;
+ const matchScore=validPair({home:result?.home_score,away:result?.away_score});
+ const combinedPhases=sumPair(regularScore,etScore);
+ const goalPhasesReconciled=!extraTimeOccurred||
+  Boolean(regularGoalEvents&&matchScore&&combinedPhases&&pairsEqual(combinedPhases,matchScore));
+ if(extraTimeOccurred&&!goalPhasesReconciled){
+  // The pre-shootout score is the reconciliation boundary. A split that
+  // cannot add back to that score is not safe for financial grading.
+  delete periods.regularTime.goals;
+  delete periods.extraTime.goals;
+  regularScore=null;
+  etScore=null;
+ }
  return {
   periods,extraTimeOccurred,penaltiesOccurred,
   evidence:{
@@ -217,8 +229,9 @@ export function buildPeriodStatistics({
      confirmedAt:item.coverage?.confirmed_at??item.coverage?.confirmedAt??null,
      events:item.events.length}
    ])),
-   regularTimeGoalsComplete:regularGoalEvents&&regularScore!==null,
-   extraTimeGoalsComplete:regularGoalEvents&&etScore!==null,
+   goalPhasesReconciled,
+   regularTimeGoalsComplete:regularGoalEvents&&goalPhasesReconciled&&regularScore!==null,
+   extraTimeGoalsComplete:regularGoalEvents&&goalPhasesReconciled&&etScore!==null,
    penaltyResultComplete:penaltyGoals!==null
   }
  };
