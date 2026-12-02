@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import './fixtures/isolated-casino-env.mjs';
 import {buildPeriodStatistics,projectSettlementResult,settlementPeriodScope} from '../server/ledger/period-statistics.mjs';
 import {isStatisticMarket,statisticMarketContract,gradeStatisticLine} from '../server/ledger/statistic-markets.mjs';
 import {isPeriodGoalTotal,parsePeriodGoalTotal,gradePeriodGoalTotal} from '../server/ledger/period-goal-totals.mjs';
 import {cornerTotalContract} from '../server/ledger/corner-total-contract.mjs';
 import {buildCanonicalMatchState} from '../server/ledger/canonical-match-state.mjs';
+import {gradeLine,hasRequiredSettlementEvidence} from '../server/ledger/settler.mjs';
 
 const facts=[];
 let sequence=0;
@@ -137,9 +139,24 @@ assert.equal(isPeriodGoalTotal(shootoutGoal),true);
 assert.equal(parsePeriodGoalTotal(shootoutGoal).half,4);
 assert.equal(gradePeriodGoalTotal(parsePeriodGoalTotal(shootoutGoal),penalties),'WON');
 
+assert.equal(gradeLine(regularGoal,enriched),'WON');
+assert.equal(gradeLine(extraGoal,enriched),'WON');
+assert.equal(gradeLine(shootoutGoal,enriched),'WON');
+assert.equal(hasRequiredSettlementEvidence(regularGoal,enriched),true);
+assert.equal(hasRequiredSettlementEvidence(extraGoal,enriched),true);
+assert.equal(hasRequiredSettlementEvidence(shootoutGoal,enriched),true);
+
+const regularCorners={market_name:'Total Corners',outcome_name:'Over',outcome_key:'over',line:5.5};
+const extraCorners={market_name:'Extra Time - Total Corners',outcome_name:'Over',outcome_key:'over',line:4.5};
+const shootoutCorners={market_name:'Penalty Shootout - Total Corners',outcome_name:'Under',outcome_key:'under',line:0.5};
+assert.equal(gradeLine(regularCorners,enriched),'WON');
+assert.equal(gradeLine(extraCorners,enriched),'WON');
+assert.equal(gradeLine(shootoutCorners,enriched),'WON');
+
 const afterGoal=goalLine('After Extra Time - Total Goals','Over',4.5);
 assert.equal(parsePeriodGoalTotal(afterGoal).half,0);
 assert.equal(gradePeriodGoalTotal(parsePeriodGoalTotal(afterGoal),afterExtra),'WON');
+assert.equal(gradeLine(afterGoal,enriched),'WON','After Extra Time remains cumulative through 120 minutes');
 
 const totalCards= {market_name:'Total Cards',outcome_name:'Over',line:1.5};
 const extraCards={market_name:'Extra Time - Total Cards',outcome_name:'Over',line:1.5};
