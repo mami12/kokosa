@@ -90,5 +90,10 @@ assert.equal(pending.final_result.status,'unavailable');
 assert.equal(pending.per_market_readiness.fullTimeScore,false);
 assert.equal(pending.penalties,null);
 
+const unconfirmedHalf=buildCanonicalMatchState(124,{
+ result:{source:'FEED',home_score:2,away_score:1},
+ halfTime:{source:'ZIZOBET_DASHBOARD',half_home_score:2,half_away_score:0,
+  confirmed_at:null,evidence:{source:'zizobet-dashboard'}}
+});
 assert.equal(unconfirmedHalf.evidence.halfTime,null);
 console.log('PASS canonical match state keeps score, periods, counter proof, chronology and shootout evidence distinct');
