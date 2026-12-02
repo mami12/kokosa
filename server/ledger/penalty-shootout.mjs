@@ -58,15 +58,16 @@ export function gradePenaltyShootoutTotalGoals(line, result) {
   if (home === null || away === null || home === away) return null;
 
   const selection = normalise(line.outcome_name ?? line.outcome_key);
-  const over = selection.match(/^(?:over|more than)\\s*(\\d+(?:\\.\\d+)?)$/);
-  const under = selection.match(/^(?:under|less than)\\s*(\\d+(?:\\.\\d+)?)$/);
-  const stated = Number(over?.[1] ?? under?.[1]);
-  const quoted = Number(line.line ?? line.specifier);
-  const target = Number.isFinite(quoted) && String(line.line ?? line.specifier ?? '').trim() !== ''
-    ? quoted : stated;
+  const over = selection.match(/^(?:over|more than)(?:\\s*(\\d+(?:\\.\\d+)?))?$/);
+  const under = selection.match(/^(?:under|less than)(?:\\s*(\\d+(?:\\.\\d+)?))?$/);
+  const stated = over?.[1] != null || under?.[1] != null
+    ? Number(over?.[1] ?? under?.[1]) : null;
+  const rawLine = line.line ?? line.specifier;
+  const quoted = rawLine == null || String(rawLine).trim() === '' ? null : Number(rawLine);
+  const target = quoted !== null && Number.isFinite(quoted) ? quoted : stated;
   if ((!over && !under) || !Number.isFinite(target) || target < 0 ||
       !Number.isSafeInteger(target * 2) ||
-      Number.isFinite(stated) && Number.isFinite(quoted) && stated !== quoted) return null;
+      stated !== null && quoted !== null && Number.isFinite(quoted) && stated !== quoted) return null;
 
   const total = home + away;
   if (total === target && Number.isInteger(target)) return 'VOID';
