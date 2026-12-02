@@ -150,9 +150,10 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   let payload=await api('livescore',liveUrl,10000);
   fixture=uniqueIncidentFixture(row,liveScoreFixtures(payload));
   if(fixture)return fixture;
-  // Do not guess an undocumented historical list URL. If the live list has
-  // already dropped the fixture, use only the previously persisted provider ID.
-  return null;
+  // Current public LiveScore app endpoint. Keep the user-provided lsmedia1
+  // endpoint first, then fall back to the documented app/live route.
+  payload=await api('livescore','https://prod-cdn-mev-api.livescore.com/v1/api/app/live/soccer/0?locale=en',10000);
+  return uniqueIncidentFixture(row,liveScoreFixtures(payload));
  };
  const collectLiveScoreIncident=async row=>{
   try{
