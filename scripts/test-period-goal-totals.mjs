@@ -160,7 +160,11 @@ assert.equal(gradePeriodGoalTotal(parsePeriodGoalTotal(extraTimeOver,extraTimeRe
  ...extraTimeResult,statistics:{periods:{extraTime:{score:{home:1,away:1},
   _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:false}}}}
 }),null,'unconfirmed ET boundary must not settle a market');
-assert.equal(parsePeriodGoalTotal(quote('Total Goals','Over 1.5','1.5',3),extraTimeResult),null,
+assert.equal(parsePeriodGoalTotal(quote('Total Goals','Over 1.5','1.5',3),extraTimeResult)?.half,0,
  'a period code alone cannot silently redefine an ordinary total as extra time');
+assert.equal(gradePeriodGoalTotal(
+ parsePeriodGoalTotal(quote('Total Goals','Over 1.5','1.5',3),extraTimeResult),
+ {...extraTimeResult,home_score:3,away_score:2}
+),'WON','an ordinary total with stale period=3 still uses the regular-time result');
 
 console.log('PASS half/team/match/extra-time goals O/U, exact, 3+, integer pushes, contradictory half/FT and no incident SQL');
