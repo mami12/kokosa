@@ -15,7 +15,7 @@ import {createHash} from 'node:crypto';
 import {isPlayerOfferMarket} from '../market-policy.mjs';
 import {gradeEventLine,needsEvents,gradeClosedCornerWindow,loadEventEvidence} from './event-evidence.mjs';
 import { getMatchById } from '../matches.mjs';
-import { getResult, captureFinishedMatches, unsettledMatchIds } from './results.mjs';
+import { getResult, getPenaltyShootoutResult, captureFinishedMatches, unsettledMatchIds } from './results.mjs';
 import {captureHalfTimeResults} from './halftime-results.mjs';
 import { chargeManagerCommission, refundManagerCommission } from './manager-finance.mjs';
 import { isResultBttsMarket, parseResultBttsOutcome, gradeResultBtts } from './result-btts.mjs';
@@ -53,7 +53,8 @@ import {nativeZizobetContractRow} from './native-zizobet-contract.mjs';
 import {isWinningMethodMarket,gradeWinningMethod} from './winning-method.mjs';
 import {isBookingBetMarket,gradeBookingBet} from './bookingbet.mjs';
 import {verifyAutomaticSettlementBatch,AUTO_SETTLEMENT_HOLD_MS,AUTO_SETTLEMENT_RECHECK_MS,AUTO_SETTLEMENT_MAX_GAP_MS} from './auto-settlement-verification.mjs';
-import {reconcileZizobetDashboardFinalObservations} from './zizobet-dashboard-observations.mjs';
+import {reconcileZizobetDashboardFinalObservations,reconcileZizobetDashboardPenaltyResults} from './zizobet-dashboard-observations.mjs';
+import {isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin} from './penalty-shootout.mjs';
 
 const legacyHandicapResult=(line,result)=>{
  const saved=line?.live_contract?.kind==='score-handicap'?line.live_contract:null;
@@ -1880,7 +1881,8 @@ function settlementAuditForLine(line,result,status){
  const primarySource=String(result?.source??'ZIZOBET').toUpperCase();
  const eventKind=String(line?.live_contract?.event??'');
  const eventSources=eventKind?(result?._settlementEventSources?.[eventKind]??[]):[];
- const sources=new Set([primarySource==='FEED'?'ZIZOBET':primarySource,...eventSources]);
+ const penaltySource=String(result?.penaltyShootout?.source??'').toUpperCase();
+ const sources=new Set([primarySource==='FEED'?'ZIZOBET':primarySource,...eventSources,penaltySource]);
  for(const field of fields){
   const stat=result?.statistics?.[field]??(field==='corners'?{home:result?.corners_home,away:result?.corners_away}:field==='cards'?{home:result?.cards_home,away:result?.cards_away}:null);
   const providerFacts=result?._settlementSources?.[field]??[];
@@ -1900,6 +1902,7 @@ function settlementAuditForLine(line,result,status){
    acceptedContract:line.accepted_contract??null,liveContract:line.live_contract??null},
   statistics,statisticsReview:{status:review.status??null,checkedAt:review.checkedAt??null,
    conflicts:Object.fromEntries(fields.filter(field=>review.conflicts?.[field]).map(field=>[field,review.conflicts[field]]))},
+  ...(result?.penaltyShootout?{penaltyShootout:result.penaltyShootout}:{}),
   events:eventKind?{
    kind:eventKind,source:eventSources.length===1?eventSources[0]:eventSources.length?eventSources.join('+'):null,
    providers:eventSources,
@@ -1910,8 +1913,10 @@ function settlementAuditForLine(line,result,status){
    coverage:evidence.coverage??null,eventCount:Array.isArray(evidence.events)?evidence.events.length:null}:null
  };
  const source=[...sources].filter(Boolean).join('+')||'ZIZOBET';
- return {source,reason:'VERIFIED_FACTS_MATCHED_ACCEPTED_MARKET_RULE',facts,
-  evidenceHash:createHash('sha256').update(JSON.stringify(facts)).digest('hex')};
+ return {source,
+  reason:result?.penaltyShootout?'VERIFIED_PENALTY_SHOOTOUT_MATCHED_ACCEPTED_MARKET_RULE':
+   'VERIFIED_FACTS_MATCHED_ACCEPTED_MARKET_RULE',
+  facts,evidenceHash:createHash('sha256').update(JSON.stringify(facts)).digest('hex')};
 }
 /** One transaction applies all resolved legs for a match and records their provenance.
  * Ticket locks are taken in stable order; only still-pending, non-overridden lines move.
@@ -2112,6 +2117,8 @@ export async function settleMatch(matchId) {
     await query(`select l.* from app_ticket_line l where match_id = $1 and l.status = 'PENDING' and not exists(select 1 from app_settlement_override o where o.line_id=l.id)`, [Number(matchId)])
   ).rows;
   if (!lines.length) return { matchId: String(matchId), settled: 0 };
+  const penaltyShootout=lines.some(isPenaltyShootoutWinningMarginMarket)
+    ?await getPenaltyShootoutResult(matchId):null;
   await hydrateHeldZizobetScoreGrid(lines);
   if((result.half_home_score==null||result.half_away_score==null)&&
      lines.some(line=>{
@@ -2135,6 +2142,32 @@ export async function settleMatch(matchId) {
   const unresolved=[];
   const proposals=[];
   for (const line of lines) {
+    // Shootout markets consume only the separately persisted, decisive shootout
+    // score. They must never use the regular 90/120-minute result or timeline goals.
+    if(isPenaltyShootoutWinningMarginMarket(line)){
+      const source=String(penaltyShootout?.source??'').toUpperCase();
+      const baselineMatches=source!=='ZIZOBET'||
+        (penaltyShootout?.base_home_score!=null&&penaltyShootout?.base_away_score!=null&&
+         Number(penaltyShootout.base_home_score)===Number(result.home_score)&&
+         Number(penaltyShootout.base_away_score)===Number(result.away_score));
+      const status=['ZIZOBET','ADMIN'].includes(source)&&baselineMatches
+        ?gradePenaltyShootoutWinningMargin(line,penaltyShootout):null;
+      if(!['WON','LOST'].includes(status)){
+        unresolved.push({line,result});
+        continue;
+      }
+      const auditResult={...result,penaltyShootout:{
+        homeTeam:penaltyShootout.home_team,awayTeam:penaltyShootout.away_team,
+        homeScore:Number(penaltyShootout.home_score),awayScore:Number(penaltyShootout.away_score),
+        source:penaltyShootout.source,recordedAt:penaltyShootout.recorded_at,
+        baseHomeScore:penaltyShootout.base_home_score??null,
+        baseAwayScore:penaltyShootout.base_away_score??null
+      }};
+      proposals.push({lineId:line.id,ticketId:line.ticket_id,status,
+        settledOdds:null,line,result:auditResult,
+        audit:settlementAuditForLine(line,auditResult,status)});
+      continue;
+    }
     // Player propositions are not part of this sportsbook. Never auto-grade
     // an old or malformed player ticket through any fallback settlement path.
     if(isPlayerOfferMarket(line)){
@@ -2391,8 +2424,14 @@ export async function settleAll() {
   // recovery of payments whose line grading succeeded in an earlier pass.
   try { captured = await captureFinishedMatches(); }
   catch (error) { console.error('[settle] result capture failed:', error.message); }
-  // Final Zizobet score/counters may corroborate late Dashboard observations.
-  // This is an audit confirmation only; it never supplies an event minute or ID.
+  // Archive the regular result and the separate shootout result first. This
+  // lets the following Dashboard reconciliation distinguish penalty kicks
+  // from regulation goals instead of marking them as conflicting ordinary goals.
+  let dashboardPenalty={examined:0,stored:0,refused:0,legacyRecovered:0};
+  try{dashboardPenalty=await reconcileZizobetDashboardPenaltyResults();}
+  catch(error){console.warn('[settle] Dashboard penalty reconciliation failed:',error?.message);}
+  // Final Zizobet score/counters may now corroborate the right result scope.
+  // Shootout kicks stay out of regulation event facts and normal goal markets.
   let dashboardFinal={examined:0,confirmed:0,conflicts:0};
   try{dashboardFinal=await reconcileZizobetDashboardFinalObservations();}
   catch(error){console.warn('[settle] Dashboard final reconciliation failed:',error?.message);}
@@ -2441,6 +2480,7 @@ export async function settleAll() {
     verifiedLive:{enabled:verifiedLive.enabled,examined:verifiedLive.examined,graded:verifiedLive.graded,closed:verifiedLive.closed.length},
     livePreview:preview,
     dashboardFinal,
+    dashboardPenalty,
   };
 }
 

@@ -84,6 +84,25 @@ const runQuery=async(sql,params)=>{
  if(sql.includes('select line_id,first_seen_at from app_manual_review_notice')){
   return {rows:params[0].filter(id=>notices.has(id)).map(id=>({line_id:id,first_seen_at:notices.get(id)}))};
  }
+ if(sql.includes('from app_zizobet_dashboard_observation o')){
+  assert.deepEqual(params,[[123]],'individual ticket proof loads Dashboard observations by shared match ID');
+  return {rows:[{
+   match_id:123,id:901,observation_type:'event',kind:'goal',team:'home',card_color:null,
+   observed_at:new Date(now).toISOString(),observed_clock_minute:117,observed_clock_second:50,
+   before_count:3,after_count:4,counter_ordinal:4,phase:'penalties',display_minute:117,
+   minute_source:'zizobet_dashboard',event_minute:null,event_seconds:null,retracted_at:null,
+   retraction_reason:null,provider_event_id:null,player_name:null,status:'confirmed-by-stable-dashboard',
+   confirmation_source:'ZIZOBET_DASHBOARD_STABLE_SNAPSHOT',primary_source:'zizobet-dashboard',
+   canonical_event_id:'zizobet:123:goal:home:none:4',final_confirmation:null,final_confirmed_at:null,
+   supplemental_player_name:null,supplemental_actor_provider:null,supplemental_verified:false,
+   supplemental_own_goal:null,supplemental_penalty:null,supplemental_method_provider:null,
+   supplemental_method_verified:false,supplemental_method_conflict:false
+  }]};
+ }
+ if(sql.includes('from app_match_penalty_result')){
+  return {rows:[{match_id:123,home_team:'Home',away_team:'Away',home_score:4,away_score:3,
+   base_home_score:4,base_away_score:4,source:'ZIZOBET',recorded_at:new Date(now).toISOString()}]};
+ }
  if(sql.includes('from app_supplemental_match_incident')){
  return {rows:[
   {match_id:123,provider_event_id:'fotmob-goal-12',kind:'goal',team:'home',minute:12,
@@ -148,6 +167,15 @@ assert.equal(queue.items[0].finalCounters.corners.home,4);
 assert.equal(queue.items[0].finalCounters.cards.away,1);
 assert.equal(queue.items[0].finalCounters.statistics.shotsOnTarget.home,3);
 assert.equal(queue.items[0].finalCounters.source,'ZIZOBET');
+assert.equal(queue.items[0].dashboardObservations.length,1,
+ 'The individual settlement ticket receives the same shared Dashboard observations as the all-ticket match view');
+assert.equal(queue.items[0].dashboardObservations[0].canonicalEventId,'zizobet:123:goal:home:none:4');
+assert.equal(queue.items[0].dashboardObservations[0].phase,'penalties');
+assert.deepEqual(queue.items[0].penaltyShootoutResult,{
+ homeTeam:'Home',awayTeam:'Away',homeScore:4,awayScore:3,
+ baseHomeScore:4,baseAwayScore:4,source:'ZIZOBET',recordedAt:new Date(now).toISOString()
+},'Individual ticket review displays the separately archived penalty result and normal-score baseline');
+
 assert.equal(queue.items[0].placementSnapshot.scoreHome,1);
 assert.equal(queue.items[0].placementSnapshot.scoreAway,0);
 assert.equal(queue.items[0].eventTimeline.length,7,

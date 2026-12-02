@@ -14,7 +14,8 @@ const lineIds=[
  '20000000-0000-4000-8000-000000000002',
  '20000000-0000-4000-8000-000000000003',
  '20000000-0000-4000-8000-000000000004',
- '20000000-0000-4000-8000-000000000005'
+ '20000000-0000-4000-8000-000000000005',
+ '20000000-0000-4000-8000-000000000007'
 ];
 const match=88001;
 const start=Date.parse('2026-11-29T12:00:00Z');
@@ -32,6 +33,9 @@ try{
    match_id bigint primary key,source text,home_score integer,away_score integer,
    finished_at timestamptz default now(),half_home_score integer,half_away_score integer,corners_home integer,corners_away integer,
    cards_home integer,cards_away integer,statistics jsonb);
+  create table app_match_penalty_result(
+   match_id bigint primary key,home_team text,away_team text,home_score integer,away_score integer,
+   base_home_score integer,base_away_score integer,source text,recorded_at timestamptz);
   create table app_live_event_cursor(match_id bigint primary key,last_seen_at timestamptz not null);
   create table app_match_event_coverage(
    match_id bigint,provider text,kind text,count_home integer,count_away integer,
@@ -60,7 +64,8 @@ try{
   [lineIds[4],'Race to 3 Corners','3','Home',0,{
    version:1,kind:'race',event:'corner',target:3,side:'home',
    baseline:{home:0,away:0}
-  }]
+  }],
+  [lineIds[5],'Penalty shootout - Winning Margin','away by 3+','Awayteam by 3+',0,null]
  ];
  for(const [id,name,key,outcome,providerPeriod,liveContract] of marketRows){
   await db.query(`insert into app_ticket_line
@@ -72,6 +77,9 @@ try{
  await db.query(`insert into app_match_result
   (match_id,source,home_score,away_score,corners_home,corners_away,cards_home,cards_away,statistics)
   values($1,'ZIZOBET',1,0,4,2,1,0,'{}'::jsonb)`,[match]);
+ await db.query(`insert into app_match_penalty_result
+  (match_id,home_team,away_team,home_score,away_score,base_home_score,base_away_score,source,recorded_at)
+  values($1,'Home','Away',4,3,1,0,'ZIZOBET',$2)`,[match,date(start-600_000)]);
  await db.query('insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)',[match,date(start)]);
  await db.query(`insert into app_match_event_fact
   (match_id,provider,provider_event_id,kind,team,minute,seconds,phase,observed_at,active)
@@ -83,14 +91,14 @@ try{
  const first=await verifyAutomaticSettlementBatch(client,lineIds.map(id=>item(id)),{now:start});
  assert.equal(first.length,0,'no market is allowed to settle on the first observation');
  const initial=(await db.query('select verification_count,ready_at from app_auto_settlement_verification order by line_id')).rows;
- assert.equal(initial.length,5,'1X2, Next Goal, Total Goals, interval Over/Under and Race to X all enter the same global delay gate');
+ assert.equal(initial.length,6,'1X2, Next Goal, Totals, Race to X and penalty shootout Winning Margin all enter the same global delay gate');
  assert.ok(initial.every(row=>row.verification_count===1&&row.ready_at===null));
 
  for(let check=1;check<AUTO_SETTLEMENT_REQUIRED_CHECKS;check++){
   const at=start+check*AUTO_SETTLEMENT_RECHECK_MS;
   await db.query('update app_live_event_cursor set last_seen_at=$2 where match_id=$1',[match,date(at)]);
   const result=await verifyAutomaticSettlementBatch(client,lineIds.map(id=>item(id)),{now:at});
-  assert.equal(result.length,check===AUTO_SETTLEMENT_REQUIRED_CHECKS-1?5:0,
+  assert.equal(result.length,check===AUTO_SETTLEMENT_REQUIRED_CHECKS-1?6:0,
    'only after five minutes and all 45-second checks may any market move');
  }
  const checks=(await db.query('select verification_count,ready_at,first_seen_at,last_verified_at from app_auto_settlement_verification')).rows;
@@ -110,7 +118,7 @@ try{
  await db.query(`update app_match_event_coverage set count_home=0,sample_signature='goal-signature-var-corrected',
   confirmed_at=$2 where match_id=$1 and provider='zizobet' and kind='goal'`,[match,date(correctionAt)]);
  await db.query('update app_live_event_cursor set last_seen_at=$2 where match_id=$1',[match,date(correctionAt)]);
- const changed=await verifyAutomaticSettlementBatch(client,[item(lineIds[0],'LOST'),item(lineIds[1],'WON'),item(lineIds[4],'WON')],{now:correctionAt});
+ const changed=await verifyAutomaticSettlementBatch(client,[item(lineIds[0],'LOST'),item(lineIds[1],'WON'),item(lineIds[4],'WON'),item(lineIds[5],'WON')],{now:correctionAt});
  assert.equal(changed.length,1,'only the unaffected corner Race to X may retain its already-mature confirmation');
  assert.deepEqual(changed.map(item=>item.lineId),[lineIds[4]],
   'A goal correction restarts goal, Next Goal and interval-goal holds but does not reset an unrelated corner Race to X hold');
@@ -119,7 +127,8 @@ try{
  assert.ok(unrelated.ready_at!==null,'unrelated event changes do not restart a market-specific five-minute hold');
  const reset=(await db.query('select proposed_status,verification_count,ready_at,first_seen_at from app_auto_settlement_verification where line_id=$1',[lineIds[0]])).rows[0];
  const varReset=(await db.query('select proposed_status,verification_count,ready_at,first_seen_at from app_auto_settlement_verification where line_id=$1',[lineIds[1]])).rows[0];
- for(const row of [reset,varReset]){
+ const penaltyReset=(await db.query('select proposed_status,verification_count,ready_at,first_seen_at from app_auto_settlement_verification where line_id=$1',[lineIds[5]])).rows[0];
+ for(const row of [reset,varReset,penaltyReset]){
   assert.equal(row.verification_count,1);
   assert.equal(row.ready_at,null);
   assert.equal(new Date(row.first_seen_at).getTime(),correctionAt);
@@ -168,7 +177,7 @@ try{
   assert.equal(matured.length,check===AUTO_SETTLEMENT_REQUIRED_CHECKS-1?1:0,
    'a finished fixture without fresh dashboard polls must mature from stable persisted final evidence');
  }
- console.log('PASS global 5-minute settlement hold, 45-second fresh Zizobet confirmations plus persisted FT rechecks, and correction reset across 1X2/Next Goal/Totals');
+ console.log('PASS global 5-minute settlement hold, persisted FT rechecks, independent penalty-shootout evidence and baseline-correction reset');
 }finally{
  await db.close();
 }

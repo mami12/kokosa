@@ -31,16 +31,16 @@ export const isFinished = (row) => {
   // A penalty-shootout scoreboard is not necessarily the 90-minute result.
   // Without an independently identified regulation result, do not settle 1X2,
   // totals or correct-score wagers from it.
-  // Awaiting/active shootout is not a final match result. Once Zizobet says
-  // "After Penalties", the preserved pre-shootout match score is final and may
-  // be archived; the shootout score is stored separately.
+  // A scoreboard captured after the shootout may contain the penalty tally,
+  // not the regulation/extra-time result. Never treat that feed phase itself
+  // as an ordinary final score. The Dashboard penalty reconciler stores the
+  // preserved pre-shootout baseline in app_match_result when it is verified.
   const feed = String(row.feed_status ?? '').trim().toLowerCase();
-  if(/\bawait(?:ing)?\s+penalt(?:y|ies)\b|\bpenalty\s+shootout(?:\s+in\s+progress)?\b|\bshootout\s+in\s+progress\b/i.test(feed))
+  if(/\bawait(?:ing)?\s+penalt(?:y|ies)\b|\bpenalt(?:y|ies)\b|\bshootout\b|\bextra\s*time\b/i.test(feed))
    return false;
   // Collector expiry and kickoff extrapolation also set status='ended'!
-  // Only a provider-delivered FT signal proves the final score.
-  const feed = String(row.feed_status ?? '').trim().toLowerCase();
-  return /^(?:ft|full.?time|finished|ended|after (?:match|penalt(?:y|ies)))(?:\b|$)/.test(feed);
+  // Only a provider-delivered regulation/extra-time FT signal proves the score.
+  return /^(?:ft|full.?time|finished|ended)(?:\b|$)/.test(feed);
 };
 
 const statNum = (v) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : null);
@@ -320,7 +320,7 @@ export async function storePenaltyShootoutResult(matchId,homeScore,awayScore,{
 
 export async function getPenaltyShootoutResult(matchId,{execute=query}={}){
  const res=await execute(
-  'select match_id,home_team,away_team,home_score,away_score,source,actor_id,reason,recorded_at from app_match_penalty_result where match_id=$1',
+  'select match_id,home_team,away_team,home_score,away_score,base_home_score,base_away_score,source,actor_id,reason,recorded_at from app_match_penalty_result where match_id=$1',
   [Number(matchId)]
  );
  return res.rows[0]??null;

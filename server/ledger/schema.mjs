@@ -293,8 +293,12 @@ create table if not exists app_match_penalty_result (
   actor_id uuid references app_user(id),
   reason text not null,
   recorded_at timestamptz not null default now(),
+  base_home_score int,
+  base_away_score int,
   check (home_score <> away_score)
 );
+alter table app_match_penalty_result add column if not exists base_home_score int;
+alter table app_match_penalty_result add column if not exists base_away_score int;
 
 
 -- admin overrides survive the next feed frame (suspend a match/market/outcome, pin a price)

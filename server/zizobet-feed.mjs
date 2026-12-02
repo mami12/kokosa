@@ -108,10 +108,17 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    (Number.isSafeInteger(info.homeScore)&&Number.isSafeInteger(info.awayScore)
     ?{home:info.homeScore,away:info.awayScore}:null);
   if(phase==='penalties'){
-   const base=previousScore??(
-    Number.isSafeInteger(row.home_score)&&Number.isSafeInteger(row.away_score)
-     ?{home:Number(row.home_score),away:Number(row.away_score)}:rawScore
-   );
+   // Before the phase transition, the regular score is stored as [home, away].
+   // Normalize that previous sample before deriving the separate shootout
+   // counter, otherwise the first penalty frame can accidentally use the
+   // shootout scoreboard as its own baseline.
+   const previousRegularScore=Array.isArray(previousScore)
+    ?{home:Number(previousScore[0]),away:Number(previousScore[1])}
+    :previousScore&&['home','away'].every(side=>Number.isSafeInteger(Number(previousScore[side])))
+     ?{home:Number(previousScore.home),away:Number(previousScore.away)}:null;
+   const rowRegularScore=Number.isSafeInteger(row.home_score)&&Number.isSafeInteger(row.away_score)
+    ?{home:Number(row.home_score),away:Number(row.away_score)}:null;
+   const base=previousRegularScore??rowRegularScore??rawScore;
    if(base&&rawScore&&['home','away'].every(side=>
       Number.isSafeInteger(Number(base[side]))&&Number.isSafeInteger(Number(rawScore[side]))&&
       Number(rawScore[side])>=Number(base[side]))){
@@ -193,6 +200,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   const card=yellow&&red?{home:yellow.home+red.home,away:yellow.away+red.away}:null;
   const payload={
    matchId:Number(row.match_id),source:'zizobet-dashboard',
+   homeTeam:row.home??null,awayTeam:row.away??null,
    observedAt:new Date(now()).toISOString(),
    observedClock:observedClock?{minute:observedClock.minute,second:observedClock.second??null}:null,
    phase:incoming.phase??null,

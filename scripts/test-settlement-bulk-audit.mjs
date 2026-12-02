@@ -22,6 +22,9 @@ try{
    settlement_reason text,accepted_contract jsonb,live_contract jsonb);
   create table app_settlement_override(line_id uuid primary key,status text not null,actor_id uuid,reason text not null,source text not null,updated_at timestamptz default now());
   create table app_match_result(match_id bigint primary key,source text,home_score integer,away_score integer,corners_home integer,corners_away integer,cards_home integer,cards_away integer,statistics jsonb);
+  create table app_match_penalty_result(
+   match_id bigint primary key,home_team text,away_team text,home_score integer,away_score integer,
+   base_home_score integer,base_away_score integer,source text,actor_id uuid,reason text,recorded_at timestamptz);
   create table app_stat_review(match_id bigint primary key,payload jsonb);
   create table app_settlement_audit(
    id bigserial primary key,line_id uuid not null,ticket_id uuid not null,match_id bigint not null,
