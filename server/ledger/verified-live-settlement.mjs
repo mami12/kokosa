@@ -48,7 +48,7 @@ export function primaryLiveDecision(contract,frame){
  // Two independent Dashboard snapshots may prove a unique sequence/race
  // threshold from frozen purchase counters. Ambiguous multiple-event outcomes
  // and minute-window markets still require a reconciled chronology.
- if(dashboard&&!['sequence','race','half-race','half-next-event','half-total','period-goal-total','over','under','exact','range','atLeast','team-total-goals'].includes(contract.kind))return null;
+ if(dashboard&&!['sequence','race','half-race','half-next-event','half-total','period-goal-total','window','window-total','nth-time','over','under','exact','range','atLeast','team-total-goals'].includes(contract.kind))return null;
  const timed=['window','window-total','nth-time'].includes(contract.kind)&&contract.entryBaseline!=null;
  const timeline=timed||dashboard?null:gradeLiveContract(contract,frame,{ended:frame.ended===true});
  const delta=gradeFromAcceptedCounters(contract,frame);
