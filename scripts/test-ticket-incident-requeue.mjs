@@ -11,6 +11,7 @@ let firstListResolve,firstListStartedResolve;
 const firstListStarted=new Promise(resolve=>{firstListStartedResolve=resolve;});
 const firstListPayload=new Promise(resolve=>{firstListResolve=resolve;});
 let listCalls=0,scoreboardCalls=0,incidentCalls=0,statisticsCalls=0;
+const requestHosts=new Set();
 const fixture={
  Eid:'ls-9001',
  T1:[{ID:1,Nm:'FC Inter'}],
@@ -23,7 +24,7 @@ const json=value=>new Response(JSON.stringify(value),{
  status:200,headers:{'content-type':'application/json'}
 });
 const request=async url=>{
- const parsed=new URL(url);
+ const parsed=new URL(url);requestHosts.add(parsed.hostname);
  if(parsed.pathname==='/api/v2/live/soccer/1'){
   listCalls++;
   if(listCalls===1){firstListStartedResolve();return firstListPayload;}
@@ -94,6 +95,8 @@ while(scoreboardCalls<1&&Date.now()<until)await new Promise(resolve=>setTimeout(
 assert.equal(scoreboardCalls,1,'the first coalesced request was completed');
 assert.equal(incidentCalls,1);
 assert.equal(statisticsCalls,1);
+assert.deepEqual([...requestHosts].sort(),['prod-cdn-mev-api.lsmedia1.com','prod-cdn-public-api.lsmedia1.com'],
+ 'LiveScore requests must use only the two supplied lsmedia1 hosts, never an undocumented livescore.com fallback');
 const persistedUntil=Date.now()+5000;
 let persisted=0;
 while(persisted<1&&Date.now()<persistedUntil){
