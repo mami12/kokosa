@@ -178,7 +178,6 @@ export function buildCanonicalMatchState(matchId,data={}) {
  const second=validPair(groupedSecond)?groupedSecond:
   validHt&&!extraTimeOccurred
    ?{home:ft.home-ht.home,away:ft.away-ht.away}:pair(null,null);
- const regularTimeGoals=pair(periodStats.regularTime?.goals?.home,periodStats.regularTime?.goals?.away);
  const extraTimeGoals=pair(periodStats.extraTime?.goals?.home,periodStats.extraTime?.goals?.away);
  const penaltyTimeGoals=pair(periodStats.penalties?.goals?.home,periodStats.penalties?.goals?.away);
  const yellow=pair(stats.yellow?.home,stats.yellow?.away);
@@ -187,6 +186,20 @@ export function buildCanonicalMatchState(matchId,data={}) {
  if(!validPair(cards)&&validPair(yellow)&&validPair(red)){
   cards.home=yellow.home+red.home;cards.away=yellow.away+red.away;
  }
+ const regularTimeStats={...(periodStats.regularTime??{})};
+ if(!extraTimeOccurred){
+  const cumulativeRegular={
+   goals:validPair(ft)?{home:ft.home,away:ft.away}:null,
+   corners:pair(result?.corners_home??stats.corners?.home,result?.corners_away??stats.corners?.away),
+   cards,yellow,red,
+   fouls:pair(result?.fouls_home??stats.fouls?.home,result?.fouls_away??stats.fouls?.away)
+  };
+  for(const [key,value] of Object.entries(cumulativeRegular)){
+   const current=regularTimeStats[key];
+   if(!validPair(current)&&validPair(value))regularTimeStats[key]=value;
+  }
+ }
+ const regularTimeGoals=pair(regularTimeStats.goals?.home,regularTimeStats.goals?.away);
  const counters={
   goals_home:ft.home,goals_away:ft.away,
   goals_home_regular:regularTimeGoals.home,goals_away_regular:regularTimeGoals.away,
@@ -196,25 +209,25 @@ export function buildCanonicalMatchState(matchId,data={}) {
   goals_home_2h:second.home,goals_away_2h:second.away,
   corners_home:count(result?.corners_home??stats.corners?.home),
   corners_away:count(result?.corners_away??stats.corners?.away),
-  corners_home_regular:count(periodStats.regularTime?.corners?.home),corners_away_regular:count(periodStats.regularTime?.corners?.away),
+  corners_home_regular:count(regularTimeStats.corners?.home),corners_away_regular:count(regularTimeStats.corners?.away),
   corners_home_extra_time:count(periodStats.extraTime?.corners?.home),corners_away_extra_time:count(periodStats.extraTime?.corners?.away),
   corners_home_penalties:count(periodStats.penalties?.corners?.home),corners_away_penalties:count(periodStats.penalties?.corners?.away),
   corners_home_1h:count(periodStats.firstHalf?.corners?.home),corners_away_1h:count(periodStats.firstHalf?.corners?.away),
   corners_home_2h:count(periodStats.secondHalf?.corners?.home),corners_away_2h:count(periodStats.secondHalf?.corners?.away),
   yellow_home:yellow.home,yellow_away:yellow.away,red_home:red.home,red_away:red.away,
   cards_home:cards.home,cards_away:cards.away,
-  cards_home_regular:count(periodStats.regularTime?.cards?.home),cards_away_regular:count(periodStats.regularTime?.cards?.away),
+  cards_home_regular:count(regularTimeStats.cards?.home),cards_away_regular:count(regularTimeStats.cards?.away),
   cards_home_extra_time:count(periodStats.extraTime?.cards?.home),cards_away_extra_time:count(periodStats.extraTime?.cards?.away),
   cards_home_penalties:count(periodStats.penalties?.cards?.home),cards_away_penalties:count(periodStats.penalties?.cards?.away),
-  yellow_home_regular:count(periodStats.regularTime?.yellow?.home),yellow_away_regular:count(periodStats.regularTime?.yellow?.away),
-  red_home_regular:count(periodStats.regularTime?.red?.home),red_away_regular:count(periodStats.regularTime?.red?.away),
+  yellow_home_regular:count(regularTimeStats.yellow?.home),yellow_away_regular:count(regularTimeStats.yellow?.away),
+  red_home_regular:count(regularTimeStats.red?.home),red_away_regular:count(regularTimeStats.red?.away),
   yellow_home_extra_time:count(periodStats.extraTime?.yellow?.home),yellow_away_extra_time:count(periodStats.extraTime?.yellow?.away),
   red_home_extra_time:count(periodStats.extraTime?.red?.home),red_away_extra_time:count(periodStats.extraTime?.red?.away),
   cards_home_1h:count(periodStats.firstHalf?.cards?.home),cards_away_1h:count(periodStats.firstHalf?.cards?.away),
   cards_home_2h:count(periodStats.secondHalf?.cards?.home),cards_away_2h:count(periodStats.secondHalf?.cards?.away),
   fouls_home:count(result?.fouls_home??stats.fouls?.home),
   fouls_away:count(result?.fouls_away??stats.fouls?.away),
-  fouls_home_regular:count(periodStats.regularTime?.fouls?.home),fouls_away_regular:count(periodStats.regularTime?.fouls?.away),
+  fouls_home_regular:count(regularTimeStats.fouls?.home),fouls_away_regular:count(regularTimeStats.fouls?.away),
   fouls_home_extra_time:count(periodStats.extraTime?.fouls?.home),fouls_away_extra_time:count(periodStats.extraTime?.fouls?.away),
   fouls_home_1h:count(periodStats.firstHalf?.fouls?.home),fouls_away_1h:count(periodStats.firstHalf?.fouls?.away),
   fouls_home_2h:count(periodStats.secondHalf?.fouls?.home),fouls_away_2h:count(periodStats.secondHalf?.fouls?.away)
@@ -336,7 +349,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
   },
   periods:{
    firstHalf:periodStats.firstHalf??null,secondHalf:periodStats.secondHalf??null,
-   regularTime:periodStats.regularTime??null,extraTime:periodStats.extraTime??null,
+   regularTime:Object.keys(regularTimeStats).length?regularTimeStats:null,extraTime:periodStats.extraTime??null,
    penalties:periodStats.penalties??null
   },
   counters,
