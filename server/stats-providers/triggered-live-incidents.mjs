@@ -41,7 +41,7 @@ const epoch=value=>{
 const liveScorePacked=value=>{
  const raw=String(value??'').trim();
  const m=raw.match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/);
- return m?(m[1]+'-'+m[2]+'-'+m[3]+'T'+m[4]+':'+m[5]+':'+m[6]+'Z'):epoch(value);
+ return m?epoch(m[1]+'-'+m[2]+'-'+m[3]+'T'+m[4]+':'+m[5]+':'+m[6]+'Z'):epoch(value);
 };
 const candidate=(raw,section={},provider)=>{
  const v=object(raw),s=object(section);
