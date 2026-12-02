@@ -29,7 +29,7 @@ const delta=(matchId,kind)=>({
  changes:[{kind,team:'home',beforeCount:0,afterCount:1,delta:1}]
 });
 assert.deepEqual(await service.observeDashboardIncident(delta(111,'goal')),
- {scheduled:false,reason:'NO_INCIDENT_DELTA'},
+ {scheduled:false,reason:'NO_ACTIVE_TICKET'},
  'no active pending-ticket match means no external request and no debounce timer');
 
 watched.add('9001');
@@ -48,6 +48,4 @@ await new Promise(resolve=>setTimeout(resolve,0));
 assert.equal(loads,0,'ticket status is rechecked after the delay, before loading/fetching the fixture');
 assert.equal(requests,0,'no LiveScore, Cloudbet or worldcup26 call occurs after the ticket closes');
 assert.equal(scheduled[0].cleared,false);
-
-service.enabled();
 console.log('PASS incident trigger: active tickets only, 10-second debounce, coalesced events, pending-ticket recheck');
