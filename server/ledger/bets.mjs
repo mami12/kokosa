@@ -1171,8 +1171,8 @@ export function createSettlementCheckSinglesPlacer({
   if(amount>50000)throw badRequest('Shuma maksimale për biletë është 50,000 Lek.');
   if(!user||user.role!=='PLAYER'||user.status!=='ACTIVE')
    throw Object.assign(new Error('Zgjidh një llogari lojtari aktive.'),{status:400});
-  if(!Array.isArray(selections)||!selections.length||selections.length>1500)
-   throw badRequest('Kontrolli duhet të ketë 1–1,500 kuota aktive.');
+  if(!Array.isArray(selections)||!selections.length)
+   throw badRequest('Kontrolli duhet të ketë të paktën një kuotë aktive.');
 
   const unique=new Map(),skipped=[],placed=[];
   for(const selection of selections){
