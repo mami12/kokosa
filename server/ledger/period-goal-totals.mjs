@@ -22,10 +22,13 @@ const aliases=(name,known)=>[
 export function isPeriodGoalTotal(line){
  const name=norm(line?.market_name??line?.marketName??line?.name);
  if(anyTeamToScoreTitle(name))return true;
+ // Penalty Shootout goals use the separately persisted shootout score path.
+ if(/\b(?:penalt(?:y|ies)\s*(?:shoot\s*out|time|kicks?)|shootout)\b/.test(name))return false;
  // Extra-time totals are a separate scope; they must never use the default
  // regulation-time score or the penalty-shootout tally.
- if(/\b(?:extra time|overtime|after extra time)\b/.test(name)&&
-    /\b(?:goals?|total|exact|over|under|multigoals?|number of)\b/.test(name))return true;
+ if(/\b(?:extra time|overtime|after extra time|including extra time)\b/.test(name)&&
+    /\b(?:goals?|goal line)\b/.test(name)&&
+    !/\b(?:corners?|cards?|bookings?|fouls?)\b/.test(name))return true;
  // A correlated offer is never a simple goal total. Otherwise a native
  // Double Chance + Totals quote is held as "unmapped goal total" before
  // its complete two-leg settlement contract can be frozen.
@@ -65,12 +68,18 @@ export function parsePeriodGoalTotal(line,teams={}){
  const embedded=(numTitle&&!hasOverUnder)?real(numTitle[1]):null;
  if(numTitle)name=name.slice(0,-numTitle[0].length).trim();
  let half=0;
- const extraTimePrefix=name.match(/^(?:after\s+)?(?:extra\s+time|overtime|aet|et)\b/);
- const extraTimeSuffix=name.match(/\b(?:in|during|after)?\s*(?:extra\s+time|overtime|aet|et)$/);
+ const afterExtraTimePrefix=name.match(/^(?:after\s+(?:the\s+)?extra\s+time|including\s+(?:the\s+)?extra\s+time)\b/);
+ const afterExtraTimeSuffix=name.match(/\b(?:after|including)\s+(?:the\s+)?extra\s+time$/);
+ const explicitAfterExtraTime=Boolean(afterExtraTimePrefix||afterExtraTimeSuffix);
+ const extraTimePrefix=explicitAfterExtraTime?null:name.match(/^(?:extra\s+time|overtime|aet|et)\b/);
+ const extraTimeSuffix=explicitAfterExtraTime?null:name.match(/\b(?:in|during)\s*(?:extra\s+time|overtime|aet|et)$/);
  const explicitExtraTime=Boolean(extraTimePrefix||extraTimeSuffix);
- if(extraTimePrefix)name=name.slice(extraTimePrefix[0].length).trim();
+ if(afterExtraTimePrefix)name=name.slice(afterExtraTimePrefix[0].length).trim();
+ else if(afterExtraTimeSuffix)name=name.slice(0,-afterExtraTimeSuffix[0].length).trim();
+ else if(extraTimePrefix)name=name.slice(extraTimePrefix[0].length).trim();
  else if(extraTimeSuffix)name=name.slice(0,-extraTimeSuffix[0].length).trim();
- if(explicitExtraTime)half=3;
+ if(explicitAfterExtraTime)half=5;
+ else if(explicitExtraTime)half=3;
  const pre=name.match(/^(?:1st|first|2nd|second)\s+half\b/);
  const post=name.match(/\b(?:1st|first|2nd|second)\s+half$/);
  const halftime=name.match(/^(?:half time|halftime)\b/);
@@ -90,7 +99,7 @@ export function parsePeriodGoalTotal(line,teams={}){
  // period. A hidden/stale period 3 on an ordinary market still means 90 min.
  const explicit=Number.isInteger(rawPeriod)&&[1,2].includes(rawPeriod)?rawPeriod:0;
  if(explicitExtraTime&&explicit!==0)return null;
- if(half&&explicit&&explicit!==half)return null;
+ if(!explicitAfterExtraTime&&half&&explicit&&explicit!==half)return null;
  if(half===0)half=explicit;
  let side=null;
  const sorted=aliases(name,teams).sort((a,b)=>b[1].length-a[1].length);
@@ -146,9 +155,18 @@ export function parsePeriodGoalTotal(line,teams={}){
 }
 export function gradePeriodGoalTotal(c,result){
  if(c?.kind!=='period-goal-total'||!result||
-    ![0,1,2,3].includes(c.half)||c.side!=null&&!['home','away'].includes(c.side))return null;
+    ![0,1,2,3,5].includes(c.half)||c.side!=null&&!['home','away'].includes(c.side))return null;
  let home=null,away=null;
- if(c.half===3){
+ if(c.half===5){
+  const after=result.statistics?.periods?.afterExtraTime;
+  const proof=after?._evidence;
+  const pair=after?.score??after?.goals;
+  if(proof?.confirmed!==true||
+     String(proof.source??'').toUpperCase()!=='ZIZOBET_DASHBOARD_CUMULATIVE_AFTER_EXTRA_TIME'||
+     !pair)return null;
+  home=score(pair.home);away=score(pair.away);
+  if(home===null||away===null)return null;
+ }else if(c.half===3){
   const periods=result.statistics?.periods;
   const extra=periods?.extraTime;
   const proof=extra?._evidence;

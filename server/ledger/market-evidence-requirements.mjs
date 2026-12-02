@@ -16,6 +16,11 @@ const normalizePeriod=value=>{
  const token=String(value??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
  if(['1','1h','h1','first','firsthalf','1sthalf','period1','ht','halftime'].includes(token))return 'first_half';
  if(['2','2h','h2','second','secondhalf','2ndhalf','period2'].includes(token))return 'second_half';
+ if(['3','et','aet','extratime','extratime1','extratime2','overtime',
+  'firsthalfofextratime','secondhalfofextratime','extra1','extra2'].includes(token))return 'extra_time';
+ if(['4','penalty','penalties','shootout','penaltyshootout','penaltyshootoutphase',
+  'penaltytime','awaitingpenalty','awaitingpenalties'].includes(token))return 'penalties';
+ if(['5','afterextratime','includingextratime','postextratime'].includes(token))return 'after_extra_time';
  if(['ft','full','fulltime','90','regular','regulartime','normaltime'].includes(token))return 'full_time';
  if(['both','bothhalves','eachhalf','bothperiods'].includes(token))return 'both_halves';
  return null;
@@ -49,15 +54,21 @@ export function marketEvidenceRequirement(line={}) {
  const contract=parseContract(line);
  const kind=String(contract?.kind??'');
  const name=String(line?.market_name??line?.marketName??'').trim().toLowerCase();
- const period=normalizePeriod(contract?.half??contract?.period??line?.period);
+ const titlePeriod=/\b(?:after\s+(?:the\s+)?extra\s+time|including\s+(?:the\s+)?extra\s+time)\b/.test(name)
+  ?'after_extra_time'
+  :/\b(?:penalt(?:y|ies)\s*(?:shoot\s*out|time|kicks?)|shootout)\b/.test(name)
+   ?'penalties'
+   :/\b(?:extra\s*time|overtime|aet)\b/.test(name)?'extra_time':null;
+ const period=titlePeriod??normalizePeriod(contract?.half??contract?.period??contract?.providerPeriod??line?.period);
  const event=normalizeEvent(contract?.event)??(
   /\b(?:corner|corners)\b/.test(name)?'corner':
   /\b(?:card|cards|booking|bookings)\b/.test(name)?'card':
   /\b(?:foul|fouls)\b/.test(name)?'foul':
   /\b(?:goal|goals|scor|btts|both teams)\b/.test(name)?'goal':null
  );
- if(/penalt(?:y|ies)[\s-]*(?:shoot[\s-]*out|winning[\s-]*margin|result)/i.test(name)||
-    contract?.scope==='penalties'||contract?.phase==='penalties'){
+ if((period==='penalties'&&
+     (event==='goal'||/\b(?:winning\s+margin|match\s+result|penalty\s+result)\b/i.test(name)))||
+    /\bpenalt(?:y|ies)\s*(?:winning\s+margin|match\s+result)\b/i.test(name)){
   return {type:'penalty-result',scope:'penalties',event:'penalty',
    acceptedSources:['ZIZOBET_PENALTY_RESULT']};
  }

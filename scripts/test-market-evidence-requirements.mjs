@@ -164,3 +164,42 @@ assert.equal(pendingEvidenceReason({live_contract:{kind:'over',event:'goal'}},nu
  'FINAL_RESULT_OR_LIVE_FACTS_UNVERIFIED');
 
 console.log('PASS central evidence requirements: FT counters, half counters, periods, chronology, intervals, attribution and penalty results');
+
+
+const etGoalTotals=marketEvidenceRequirement({
+ market_name:'Extra Time Total Goals Over 0.5',
+ live_contract:{kind:'over',event:'goal',period:3,target:0.5}
+});
+assert.equal(etGoalTotals.type,'period-counter');
+assert.equal(etGoalTotals.scope,'extra_time');
+const afterEtGoals=marketEvidenceRequirement({
+ market_name:'After Extra Time Total Goals Over 2.5',
+ live_contract:{kind:'over',event:'goal',period:5,target:2.5}
+});
+assert.equal(afterEtGoals.type,'period-counter');
+assert.equal(afterEtGoals.scope,'after_extra_time');
+const penaltyCards=marketEvidenceRequirement({
+ market_name:'Penalty Shootout Total Cards Over 0.5',
+ live_contract:{kind:'over',event:'card',period:4,target:0.5}
+});
+assert.equal(penaltyCards.type,'period-counter',
+ 'penalty-shootout card statistics consume their own phase counters, not the shootout score');
+assert.equal(penaltyCards.scope,'penalties');
+const penaltyCorners=marketEvidenceRequirement({
+ market_name:'Penalty Shootout Total Corners Under 0.5',
+ live_contract:{kind:'under',event:'corner',period:4,target:0.5}
+});
+assert.equal(penaltyCorners.type,'period-counter');
+assert.equal(penaltyCorners.scope,'penalties');
+const penaltyGoalTotal=marketEvidenceRequirement({
+ market_name:'Penalty Shootout Total Goals Over 4.5',
+ live_contract:{kind:'over',event:'goal',period:4,target:4.5}
+});
+assert.equal(penaltyGoalTotal.type,'penalty-result',
+ 'penalty shootout goals consume the separately verified penalty score');
+const penaltyCardHoldReason=pendingEvidenceReason({
+ market_name:'Penalty Shootout Total Cards Over 0.5',
+ live_contract:{kind:'over',event:'card',period:4,target:0.5}
+},{source:'ZIZOBET'});
+assert.equal(penaltyCardHoldReason,'PERIOD_RESULT_OR_STATISTICS_UNVERIFIED');
+

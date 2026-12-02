@@ -172,3 +172,10 @@ assert.equal(gradePeriodGoalTotal(
 ),'WON','an ordinary total with stale period=3 still uses the regular-time result');
 
 console.log('PASS half/team/match/extra-time goals O/U, exact, 3+, integer pushes, contradictory half/FT and no incident SQL');
+
+
+assert.equal(isPeriodGoalTotal({market_name:'After Extra Time Total Cards'}),false,
+ 'After Extra Time card totals must not be intercepted by the goal-total parser');
+assert.equal(isPeriodGoalTotal({market_name:'Penalty Shootout Total Goals'}),false,
+ 'Penalty Shootout goals continue through the separate shootout-result contract');
+assert.equal(isPeriodGoalTotal({market_name:'After Extra Time Total Goals'}),true);

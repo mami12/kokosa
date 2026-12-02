@@ -80,65 +80,133 @@ function subtractScope(finalSnapshot, regulationSnapshot) {
   };
 }
 
+const countPair = rows => ({
+  home: rows.filter(row => row.team === 'home').length,
+  away: rows.filter(row => row.team === 'away').length
+});
+const samePair = (a,b) => Boolean(a&&b&&a.home===b.home&&a.away===b.away);
+const eventPeriod = event => isRegularPhase(event.phase) ? 'regulation'
+  : isExtraTimePhase(event.phase) ? 'extraTime'
+  : isPenaltyPhase(event.phase) ? 'penalties' : null;
+
+/**
+ * A complete Dashboard event chronology must reconcile to the cumulative
+ * counter totals and to its assigned phases. Partial timelines do not veto
+ * Dashboard snapshots; contradictory complete timelines invalidate only the
+ * statistic whose phase split cannot be proven.
+ */
+function reconcileDashboardChronology(scopes, events, coverage) {
+  const audit = {};
+  for (const [kind,field] of [['goal','score'],['corner','corners'],['card','cards'],['foul','fouls']]) {
+    const row = coverage?.['zizobet-dashboard:'+kind];
+    if (row?.complete !== true || row?.confirmed !== true) continue;
+    const expected = safePair({home:row.countHome??row.dashboardCountHome,away:row.countAway??row.dashboardCountAway});
+    if (!expected) {
+      audit[kind] = {complete:true,verified:false,reason:'MISSING_EVENT_COUNT_BASELINE'};
+      continue;
+    }
+    const sourceEvents = (events ?? []).filter(event =>
+      String(event.provider ?? '').toLowerCase()==='zizobet-dashboard' &&
+      event.kind===kind && event.confirmed===true
+    );
+    const known = sourceEvents.every(event =>
+      ['regulation','extraTime','penalties'].includes(eventPeriod(event))
+    );
+    const actual = countPair(sourceEvents);
+    if (!known || !samePair(actual,expected)) {
+      for (const scope of [scopes.regulation,scopes.extraTime,scopes.penalties]) {
+        if (scope) scope[field] = {home:null,away:null};
+      }
+      audit[kind] = {complete:true,verified:false,
+        reason:!known?'EVENT_PHASE_MISSING':'EVENT_COUNTS_DO_NOT_RECONCILE',
+        expected,actual};
+      continue;
+    }
+    const expectedByPeriod = {
+      regulation:scopes.regulation?.[field],
+      extraTime:scopes.extraTime?.[field],
+      penalties:scopes.penalties?.[field]
+    };
+    const actualByPeriod = {
+      regulation:countPair(sourceEvents.filter(event=>eventPeriod(event)==='regulation')),
+      extraTime:countPair(sourceEvents.filter(event=>eventPeriod(event)==='extraTime')),
+      penalties:countPair(sourceEvents.filter(event=>eventPeriod(event)==='penalties'))
+    };
+    const mismatches=[];
+    for (const period of ['regulation','extraTime','penalties']) {
+      if (field==='score'&&period==='penalties') continue;
+      if (expectedByPeriod[period]&&!samePair(expectedByPeriod[period],actualByPeriod[period])) {
+        if (scopes[period]) scopes[period][field]={home:null,away:null};
+        mismatches.push(period);
+      }
+    }
+    audit[kind]={complete:true,verified:mismatches.length===0,
+      reason:mismatches.length?'EVENT_PHASE_COUNTS_CONFLICT':'RECONCILED',
+      mismatches,expected,actual,byPeriod:actualByPeriod};
+  }
+  return audit;
+}
+
 /**
  * Extra time is detected only from an explicit provider phase, never inferred
  * from a displayed minute. Its statistics are derived from the last verified
  * 90-minute Dashboard snapshot and the last verified extra-time snapshot.
  * If either boundary is missing, that period remains ungradeable.
  */
-export function buildMatchPeriodScopes({ snapshots = [], events = [], observations = [] } = {}) {
+export function buildMatchPeriodScopes({ snapshots = [], events = [], observations = [], coverage = {} } = {}) {
   const orderedSnapshots = ordered(snapshots);
-  const hasExtraTime = [
-    ...orderedSnapshots.map(row => row.phase),
-    ...(events ?? []).map(row => row.phase),
-    ...(observations ?? []).map(row => row.phase)
-  ].some(isExtraTimePhase);
-
-  if (!hasExtraTime) {
-    return {
-      extraTimeDetected: false,
-      regulation: null,
-      extraTime: null,
-      regulationSnapshot: null,
-      extraTimeSnapshot: null
-    };
-  }
-
-  const extraMarkers = [
-    ...orderedSnapshots.filter(row => isExtraTimePhase(row.phase)),
+  const phaseRows = [...orderedSnapshots.map(row => row.phase),
+    ...(events ?? []).map(row => row.phase), ...(observations ?? []).map(row => row.phase)];
+  const extraTimeDetected = phaseRows.some(isExtraTimePhase);
+  const penaltiesDetected = phaseRows.some(isPenaltyPhase);
+  if (!extraTimeDetected && !penaltiesDetected) return {
+    extraTimeDetected: false, penaltiesDetected: false, regulation: null,
+    extraTime: null, penalties: null, regulationSnapshot: null,
+    extraTimeSnapshot: null, penaltySnapshot: null, boundariesVerified: false
+  };
+  const extraMarkers = [...orderedSnapshots.filter(row => isExtraTimePhase(row.phase)),
     ...(events ?? []).filter(row => isExtraTimePhase(row.phase)),
-    ...(observations ?? []).filter(row => isExtraTimePhase(row.phase))
-  ];
-  const markerTimes = extraMarkers.map(row => new Date(row.observedAt ?? 0).getTime())
+    ...(observations ?? []).filter(row => isExtraTimePhase(row.phase))];
+  const penaltyMarkers = [...orderedSnapshots.filter(row => isPenaltyPhase(row.phase)),
+    ...(events ?? []).filter(row => isPenaltyPhase(row.phase)),
+    ...(observations ?? []).filter(row => isPenaltyPhase(row.phase))];
+  const markerTimes = [...extraMarkers, ...penaltyMarkers]
+    .map(row => new Date(row.observedAt ?? 0).getTime())
     .filter(value => Number.isFinite(value) && value > 0);
-  const firstExtraTimeObservedAt = markerTimes.length ? Math.min(...markerTimes) : null;
-
+  const firstLaterPhaseObservedAt = markerTimes.length ? Math.min(...markerTimes) : null;
   const regulationSnapshot = [...orderedSnapshots].reverse().find(row => {
     if (!isRegularPhase(row.phase) || row.observedClockMinute == null ||
         Number(row.observedClockMinute) < 90) return false;
-    if (firstExtraTimeObservedAt == null || row.observedAt == null) return true;
-    return new Date(row.observedAt).getTime() <= firstExtraTimeObservedAt;
+    if (firstLaterPhaseObservedAt == null || row.observedAt == null) return true;
+    return new Date(row.observedAt).getTime() <= firstLaterPhaseObservedAt;
   }) ?? null;
-
-  // A status transition into penalties is NOT proof that the last ET
-  // Dashboard counters were captured at the final whistle. Use only an
-  // explicitly finished ET snapshot or a provider clock at 120 minutes.
-  const extraTimeSnapshot = [...orderedSnapshots].reverse().find(row =>
-    isExtraTimePhase(row.phase) &&
-    (row.finished === true || row.observedClockMinute != null &&
-      Number(row.observedClockMinute) >= 120)
-  ) ?? null;
-
+  // A transition into penalties is not proof that extra time reached its final whistle.
+  const extraTimeSnapshot = extraTimeDetected
+    ? [...orderedSnapshots].reverse().find(row => isExtraTimePhase(row.phase) &&
+        (row.finished === true || row.observedClockMinute != null &&
+         Number(row.observedClockMinute) >= 120)) ?? null
+    : null;
+  // The shootout delta needs a finished penalty-phase frame and a verified
+  // baseline: the final ET frame, or the 90-minute frame in direct shootouts.
+  const penaltySnapshot = penaltiesDetected
+    ? [...orderedSnapshots].reverse().find(row => isPenaltyPhase(row.phase) && row.finished === true) ?? null
+    : null;
   const regulation = snapshotScope(regulationSnapshot);
-  const extraTime = subtractScope(extraTimeSnapshot, regulationSnapshot);
-
+  const extraTime = extraTimeDetected ? subtractScope(extraTimeSnapshot, regulationSnapshot) : null;
+  const penaltyBaselineSnapshot = extraTimeDetected ? extraTimeSnapshot : regulationSnapshot;
+  const penalties = penaltySnapshot && penaltyBaselineSnapshot
+    ? subtractScope(penaltySnapshot, penaltyBaselineSnapshot) : null;
+  const afterExtraTime = extraTimeDetected && extraTimeSnapshot ? snapshotScope(extraTimeSnapshot) : null;
+  const phaseChronology = reconcileDashboardChronology({regulation,extraTime,penalties},events,coverage);
   return {
-    extraTimeDetected: true,
-    regulation,
-    extraTime,
+    extraTimeDetected, penaltiesDetected, regulation, extraTime, penalties,
+    afterExtraTime, phaseChronology,
     regulationSnapshot: regulationSnapshot?.id ?? null,
     extraTimeSnapshot: extraTimeSnapshot?.id ?? null,
-    boundariesVerified: Boolean(regulationSnapshot && extraTimeSnapshot)
+    penaltySnapshot: penaltySnapshot?.id ?? null,
+    afterExtraTimeSnapshot: extraTimeSnapshot?.id ?? null,
+    boundariesVerified: Boolean(!extraTimeDetected || regulationSnapshot && extraTimeSnapshot),
+    penaltyBoundaryVerified: Boolean(penaltySnapshot && penaltyBaselineSnapshot)
   };
 }
 
@@ -149,71 +217,62 @@ export function buildMatchPeriodScopes({ snapshots = [], events = [], observatio
  * totals into regular-time bets.
  */
 export function projectRegularTimeResult(result, scopes) {
-  if (!result || scopes?.extraTimeDetected !== true) return result;
-  const regulation = scopes.regulation;
+  if (!result) return result;
+  const extraTimeDetected = scopes?.extraTimeDetected === true;
+  const penaltiesDetected = scopes?.penaltiesDetected === true;
+  if (!extraTimeDetected && !penaltiesDetected) return result;
   const stats = (() => {
     const value = result.statistics;
     if (value && typeof value === 'object' && !Array.isArray(value)) return value;
-    if (typeof value === 'string') {
-      try {
-        const parsed = JSON.parse(value);
-        return parsed && typeof parsed === 'object' ? parsed : {};
-      } catch { return {}; }
-    }
+    if (typeof value === 'string') { try { const parsed = JSON.parse(value); return parsed && typeof parsed === 'object' ? parsed : {}; } catch { return {}; } }
     return {};
   })();
-
   const nullPair = { home: null, away: null };
   const regular = {
-    score: regulation?.score ?? nullPair,
-    corners: regulation?.corners ?? nullPair,
-    yellow: regulation?.yellow ?? nullPair,
-    red: regulation?.red ?? nullPair,
-    cards: regulation?.cards ?? nullPair,
-    fouls: regulation?.fouls ?? nullPair,
-    _evidence: regulation?._evidence ?? {
-      source: 'ZIZOBET_DASHBOARD',
-      confirmed: false,
-      reason: 'MISSING_VERIFIED_90_MINUTE_SNAPSHOT'
-    }
+    score: scopes.regulation?.score ?? nullPair, goals: scopes.regulation?.goals ?? nullPair,
+    corners: scopes.regulation?.corners ?? nullPair, yellow: scopes.regulation?.yellow ?? nullPair,
+    red: scopes.regulation?.red ?? nullPair, cards: scopes.regulation?.cards ?? nullPair,
+    fouls: scopes.regulation?.fouls ?? nullPair,
+    _evidence: scopes.regulation?._evidence ?? {source:'ZIZOBET_DASHBOARD',confirmed:false,reason:'MISSING_VERIFIED_90_MINUTE_SNAPSHOT'}
   };
   const extraTime = scopes.extraTime ?? {
-    score: nullPair, goals: nullPair, corners: nullPair,
-    yellow: nullPair, red: nullPair, cards: nullPair, fouls: nullPair,
-    _evidence: {
-      source: 'ZIZOBET_DASHBOARD_PERIOD_DELTA',
-      confirmed: false,
-      reason: 'MISSING_VERIFIED_EXTRA_TIME_BOUNDARY'
+    score:nullPair,goals:nullPair,corners:nullPair,yellow:nullPair,red:nullPair,cards:nullPair,fouls:nullPair,
+    _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:false,reason:'MISSING_VERIFIED_EXTRA_TIME_BOUNDARY'}
+  };
+  const pairSum = (a,b) => !a || !b || a.home == null || a.away == null || b.home == null || b.away == null
+    ? nullPair : {home:Number(a.home)+Number(b.home),away:Number(a.away)+Number(b.away)};
+  const afterExtraTimeSnapshot = scopes.afterExtraTime ?? null;
+  const afterExtraTime = {
+    score:afterExtraTimeSnapshot?.score ?? nullPair,
+    goals:afterExtraTimeSnapshot?.goals ?? afterExtraTimeSnapshot?.score ?? nullPair,
+    corners:afterExtraTimeSnapshot?.corners ?? nullPair,
+    yellow:afterExtraTimeSnapshot?.yellow ?? nullPair,
+    red:afterExtraTimeSnapshot?.red ?? nullPair,
+    cards:afterExtraTimeSnapshot?.cards ?? nullPair,
+    fouls:afterExtraTimeSnapshot?.fouls ?? nullPair,
+    _evidence:{
+      source:'ZIZOBET_DASHBOARD_CUMULATIVE_AFTER_EXTRA_TIME',
+      confirmed:afterExtraTimeSnapshot?._evidence?.confirmed===true,
+      snapshotId:scopes.afterExtraTimeSnapshot??null,
+      reason:afterExtraTimeSnapshot?._evidence?.confirmed===true?null:'MISSING_VERIFIED_120_MINUTE_SNAPSHOT'
     }
   };
-  const periods = {
-    ...(stats.periods ?? {}),
-    regulation: regular,
-    fullTime: regular,
-    extraTime
+  const penalties = scopes.penalties ?? {
+    score:nullPair,goals:nullPair,corners:nullPair,yellow:nullPair,red:nullPair,cards:nullPair,fouls:nullPair,
+    _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:false,reason:'MISSING_VERIFIED_PENALTY_PHASE_BOUNDARY'}
   };
-  const nextStats = {
-    ...stats,
-    corners: regular.corners,
-    yellow: regular.yellow,
-    red: regular.red,
-    cards: regular.cards,
-    fouls: regular.fouls,
-    periods
-  };
-
-  return {
-    ...result,
-    home_score: regular.score.home,
-    away_score: regular.score.away,
-    corners_home: regular.corners.home,
-    corners_away: regular.corners.away,
-    cards_home: regular.cards.home,
-    cards_away: regular.cards.away,
-    fouls_home: regular.fouls.home,
-    fouls_away: regular.fouls.away,
-    statistics: nextStats,
-    _periodScopes: scopes,
-    _regularTimeScopeReady: Boolean(scopes.regulationSnapshot)
-  };
+  let projected=result;
+  const periods={...(stats.periods??{})};
+  if(extraTimeDetected){
+    periods.regulation=regular;periods.fullTime=regular;periods.extraTime=extraTime;periods.afterExtraTime=afterExtraTime;
+    projected={...projected,home_score:regular.score.home,away_score:regular.score.away,
+      corners_home:regular.corners.home,corners_away:regular.corners.away,
+      cards_home:regular.cards.home,cards_away:regular.cards.away,
+      fouls_home:regular.fouls.home,fouls_away:regular.fouls.away};
+  }
+  if(penaltiesDetected)periods.penalties=penalties;
+  return {...projected,statistics:{...stats,...(extraTimeDetected?{
+    corners:regular.corners,yellow:regular.yellow,red:regular.red,cards:regular.cards,fouls:regular.fouls
+  }:{}),periods},_periodScopes:scopes,
+    ...(extraTimeDetected?{_regularTimeScopeReady:Boolean(scopes.regulationSnapshot)}:{})};
 }
