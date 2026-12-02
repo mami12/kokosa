@@ -460,6 +460,8 @@ const jumpRows=db.observations.filter(row=>row.match_id===8803&&row.kind==='goal
 assert.equal(jumpRows.filter(row=>row.observation_type==='event').length,0);
 assert.equal(jumpRows.filter(row=>row.observation_type==='aggregate_dashboard_correction').length,2);
 assert.ok(jumpRows.every(row=>row.status==='manual-review'));
+assert.ok(jumpRows.every(row=>row.event_minute==null&&row.event_seconds==null),
+ 'An aggregate correction has no single individual event time');
 
 // 7. Final Zizobet result reconciles a late Dashboard goal without inventing
 // a Timeline minute, scorer, or provider event ID.
@@ -542,6 +544,13 @@ await reconcileZizobetDashboardFinalObservations({database:db});
 const verifiedCornerCounts=db.coverage.find(row=>row.match_id===8812&&row.kind==='corner');
 assert.equal(verifiedCornerCounts?.dashboard_count_complete,true);
 assert.deepEqual([verifiedCornerCounts.dashboard_count_home,verifiedCornerCounts.dashboard_count_away],[2,1]);
+const verifiedGoalCounts=db.coverage.find(row=>row.match_id===8812&&row.kind==='goal');
+assert.equal(verifiedGoalCounts?.dashboard_count_complete,true,
+ 'A finished Dashboard goal counter reconciled to Zizobet FT proves full-time goal count markets');
+assert.equal(verifiedGoalCounts?.complete,false,
+ 'Counter proof must not imply that individual goal chronology is complete');
+assert.equal(db.facts.filter(row=>row.match_id===8812&&row.kind==='goal'&&row.active).length,0,
+ 'Aggregate goal proof never fabricates individual goal facts');
 const verifiedCardCounts=db.coverage.find(row=>row.match_id===8812&&row.kind==='card');
 assert.equal(verifiedCardCounts?.dashboard_count_complete,true);
 assert.deepEqual([
