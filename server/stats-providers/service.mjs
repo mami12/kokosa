@@ -717,9 +717,6 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    // an opened match still needs a source-labelled scorer history.
    // Enrichment attaches only to a Zizobet incident, never an inferred goal.
    const needsAnyActors=()=>needsActors()||needsDashboardActors()||needsDashboardGoalMethods();
-   const needsFotMobActors=()=>primaryActors.some(f=>f.kind==='card'&&
-     !f.player_name&&!(f.aiscore_verified&&f.aiscore_player_name)&&
-     !(f.supplemental_verified&&f.supplemental_player_name));
    const observations=[],attempted=[],unavailable={};
    if(final&&result)observations.push({provider:'ZIZOBET',final:true,observedAt:new Date(now()).toISOString(),values:{...primaryArchive}});
    const state=await read('match:'+id),mapping={...(state?.identity===identity?state.mapping??{}:{}),...(old?.identity===identity?old.mapping??{}:{})};
