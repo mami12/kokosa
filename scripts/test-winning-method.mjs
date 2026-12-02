@@ -2,6 +2,7 @@ import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
 import {parseWinningMethod,gradeWinningMethod} from '../server/ledger/winning-method.mjs';
 import {hasFinalSettlementRule} from '../server/ledger/market-settlement-preflight.mjs';
+import {gradeLine} from '../server/ledger/settler.mjs';
 
 const line=(outcome_name)=>({market_name:'Winning method',outcome_name});
 const normal={
@@ -97,5 +98,14 @@ const explicit={
 assert.equal(gradeWinningMethod(line('Away FC Penalties'),explicit),'WON',
  'an explicit, verified Zizobet method result remains supported');
 assert.equal(gradeWinningMethod(line('Home FC Penalties'),explicit),'LOST');
+assert.equal(gradeLine(line('Home FC Regular Time'),normal),'WON',
+ 'the normal settlement entry point uses the dedicated Winning Method grader');
+assert.equal(gradeLine(line('Home FC Overtime'),afterEt),'WON',
+ 'the normal settlement entry point receives verified ET phase evidence');
+assert.equal(gradeLine(line('Away FC Penalties'),afterPenalties),'WON',
+ 'the normal settlement entry point receives the separate verified shootout row');
+assert.equal(gradeWinningMethod(line('Away FC Penalties'),{
+ ...explicit,source:'ADMIN'
+}),null,'an admin result cannot reuse a stale Zizobet method observation');
 
 console.log('PASS Winning Method uses verified regulation, extra-time and penalty evidence');
