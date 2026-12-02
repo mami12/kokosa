@@ -153,6 +153,10 @@ const extraTimeResult={...result,statistics:{periods:{extraTime:{
 }}}};
 const extraTimeOver=quote('Extra Time Total Goals','Over 1.5','1.5');
 assert.equal(parsePeriodGoalTotal(extraTimeOver,extraTimeResult)?.half,3);
+assert.equal(parsePeriodGoalTotal(quote('ET Total Goals','Over 1.5','1.5'),extraTimeResult)?.half,3,
+ 'ET abbreviation is an explicit extra-time scope');
+assert.equal(parsePeriodGoalTotal(quote('Extra-Time Total Goals','Over 1.5','1.5'),extraTimeResult)?.half,3,
+ 'hyphenated Extra-Time title is an explicit extra-time scope');
 assert.equal(gradePeriodGoalTotal(parsePeriodGoalTotal(extraTimeOver,extraTimeResult),extraTimeResult),'WON');
 assert.equal(gradeLine(extraTimeOver,extraTimeResult),'WON',
  'explicit extra-time goals use the ET-only counter pair');
