@@ -2213,23 +2213,40 @@ export async function settleMatch(matchId) {
       unresolved.push({line,result});
       continue;
     }
+    // Explicit ET aggregate contracts are graded from the isolated ET bucket,
+    // not from a legacy event contract whose default scope is regulation time.
+    const acceptedRecord=(()=>{
+      if(typeof line.accepted_contract!=='string')return line.accepted_contract;
+      try{return JSON.parse(line.accepted_contract);}catch{return null;}
+    })();
+    const extraTimeGoalContract=isPeriodGoalTotal(line)
+      ?parsePeriodGoalTotal(line,result):null;
+    const extraTimeStatisticContract=statisticMarketContract(line);
+    const extraTimeAggregate=extraTimeGoalContract?.half===3||
+      extraTimeStatisticContract?.supported===true&&extraTimeStatisticContract.period===3;
+    const acceptedQuoteMatches=!!acceptedRecord&&
+      String(acceptedRecord.providerMarketKey??'')===String(line.market_key??'')&&
+      String(acceptedRecord.providerOutcomeKey??'')===String(line.outcome_key??'')&&
+      String(acceptedRecord.providerOutcomeName??'')===String(line.outcome_name??'')&&
+      String(acceptedRecord.line??'')===String(line.line??'')&&
+      Number(acceptedRecord.providerPeriod??0)===Number(line.period??0);
+    const exactHeldExtraTimeAggregate=!!line?.accepted_contract?.settlementHold&&
+      String(acceptedRecord?.sourceProviderId??'').toUpperCase()==='ZIZOBET'&&
+      acceptedQuoteMatches&&extraTimeAggregate;
     // Recover old event contracts from the immutable accepted Zizobet quote
-    // before the generic hold guard. The parser may rebuild a goal/corner/card
-    // contract, but the grader still requires the matching provider chronology.
-    const recoveredEventContract=!line.live_contract?
+    // before the generic hold guard. Explicit ET aggregates use their own
+    // parsed score/statistic contract instead of the regular-time event path.
+    const recoveredEventContract=!extraTimeAggregate&&!line.live_contract?
       recoverLegacyZizobetEventContract(line):null;
-    const heldNativeStatus=line?.accepted_contract?.settlementHold
+    const heldNativeStatus=line?.accepted_contract?.settlementHold&&!extraTimeAggregate
       ?(gradeHeldNativeCombo(line,result)??gradeVerifiedHeldNativeFinalRule(line,result)):null;
     const exactHeldEventContract=!!line?.accepted_contract?.settlementHold&&
-      String(line.accepted_contract?.sourceProviderId??'').toUpperCase()==='ZIZOBET'&&
+      String(acceptedRecord?.sourceProviderId??'').toUpperCase()==='ZIZOBET'&&
       !!line.live_contract&&SUPPORTED_FACT_KINDS.has(line.live_contract.kind)&&
-      String(line.accepted_contract?.providerMarketKey??'')===String(line.market_key??'')&&
-      String(line.accepted_contract?.providerOutcomeKey??'')===String(line.outcome_key??'')&&
-      String(line.accepted_contract?.providerOutcomeName??'')===String(line.outcome_name??'')&&
-      String(line.accepted_contract?.line??'')===String(line.line??'')&&
-      Number(line.accepted_contract?.providerPeriod??0)===Number(line.period??0);
+      acceptedQuoteMatches;
     if(line?.accepted_contract?.settlementHold&&
-       heldNativeStatus===null&&!recoveredEventContract&&!exactHeldEventContract){
+       heldNativeStatus===null&&!recoveredEventContract&&!exactHeldEventContract&&
+       !exactHeldExtraTimeAggregate){
       unresolved.push({line,result});
       continue;
     }
@@ -2237,13 +2254,21 @@ export async function settleMatch(matchId) {
     // permission check. Preserve its proven WON/LOST/VOID result instead of
     // discarding it and retrying the generic name-based parser below.
     let status=heldNativeStatus;
-    const accepted=recoveredEventContract&&typeof line.accepted_contract==='string'
-      ?JSON.parse(line.accepted_contract):line.accepted_contract;
-    const settlementLine=recoveredEventContract?
-      {...line,live_contract:recoveredEventContract,
-       accepted_contract:{...accepted,settlementHold:null}}:line;
+    const accepted=acceptedRecord;
+    const settlementLine=extraTimeAggregate
+      ?{...line,live_contract:null,
+        accepted_contract:accepted?{...accepted,settlementHold:null}:line.accepted_contract}
+      :recoveredEventContract
+        ?{...line,live_contract:recoveredEventContract,
+          accepted_contract:{...accepted,settlementHold:null}}:line;
     const dashboardHalfHandled=result?._halfTimeEvidenceSource==='ZIZOBET_DASHBOARD'&&
       firstHalfScoreOnly(settlementLine);
+    if(extraTimeGoalContract?.half===3){
+      status=gradePeriodGoalTotal(extraTimeGoalContract,result);
+    }else if(extraTimeStatisticContract?.supported===true&&extraTimeStatisticContract.period===3){
+      status=hasStatisticEvidence(settlementLine,result)
+        ?gradeStatisticLine(settlementLine,result):null;
+    }
     if(dashboardHalfHandled){
       status=gradeAtVerifiedHalfTime(settlementLine,{
         home_team:result.home_team,away_team:result.away_team,
@@ -2272,7 +2297,7 @@ export async function settleMatch(matchId) {
       // Goal odd/even consumes the verified period score, not incident order.
       status=gradeParityMarket(settlementLine,result);
     }
-    if(!dashboardHalfHandled&&settlementLine.live_contract&&
+    if(!extraTimeAggregate&&!dashboardHalfHandled&&settlementLine.live_contract&&
        !(settlementLine.live_contract.kind==='half-parity'&&settlementLine.live_contract.event==='goal')&&
        SUPPORTED_FACT_KINDS.has(settlementLine.live_contract.kind)){
       status=await gradeStoredEventContract(settlementLine,result,{execute:query,canonicalState});
