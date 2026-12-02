@@ -38,6 +38,7 @@ export const ticketIncidentEndpoints=Object.freeze({
  },
  worldcup26:{
   meta:'/get/soccer/meta',
+  fixtures:'/get/soccer/{league}/fixtures?status=all',
   scoreboard:'/get/soccer/{league}/scoreboard?dates={yyyymmdd}',
   plays:'/get/soccer/{league}/events/{eventId}/plays?pageIndex={page}&pageSize=100'
  }
