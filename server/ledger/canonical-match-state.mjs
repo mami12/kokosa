@@ -255,7 +255,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
   });
  }
  const events=sortEvents([...byIdentity.values()]);
- const periodScopes=buildMatchPeriodScopes({snapshots,events,observations});
+ const periodScopes=buildMatchPeriodScopes({snapshots,events,observations,coverage});
  let settlementResult=projectRegularTimeResult(result,periodScopes);
  const penaltyRow=data.penalties??data.penaltyShootout??null;
  const penalties=penaltyRow?{
