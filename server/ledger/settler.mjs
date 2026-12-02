@@ -933,6 +933,8 @@ export function hasRequiredSettlementEvidence(line, result) {
   line={...line,market_name:String(line.market_name??'').replace(/^\s*\*+\s*/,'').trim()};
   result=projectSettlementResult(line,result);
   if(String(result?.source??'').toUpperCase()==='FEED'&&settlementStatisticFields(line).length&&!result?._zizobetVerified)return false;
+  // A native quote awaiting rule review must never be graded by a
+  // coincidentally similar legacy market-name fallback.
   if(line?.accepted_contract?.settlementHold)
     return (gradeHeldNativeCombo(line,result)??gradeVerifiedHeldNativeFinalRule(line,result))!==null;
   const aggregateCornerStatus=gradeFinalAggregateCornerTotal(line,result);
