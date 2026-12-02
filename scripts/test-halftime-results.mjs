@@ -122,6 +122,8 @@ assert.match(sql,/confirmed_at=case/);
 assert.match(sql,/interval '5 seconds'/);
 assert.match(sql,/first_seen_at=case/);
 assert.match(sql,/else null end/);
+assert.match(sql,/not \(app_match_half_result\.source='ZIZOBET' and excluded\.source='ZIZOBET_DASHBOARD'\)/,
+ 'A derived Dashboard HT result cannot overwrite a stronger native Zizobet HT result');
 assert.equal(args[0],123);
 assert.equal(args[7],'ZIZOBET');
 assert.equal(args[8],withStats.observedAt,'Native HT cutoff remains the HT observation time');
@@ -142,6 +144,18 @@ try{
  const later={...withStats,observedAt:new Date(Date.parse(withStats.observedAt)+6000).toISOString()};
  const confirmed=await persist(later);
  assert.equal(confirmed.confirmed,true,'Two independent matching HT samples at least five seconds apart confirm');
+ const weakerDashboardCandidate={...later,source:'ZIZOBET_DASHBOARD',
+  firstSeenAt:new Date(Date.parse(later.observedAt)-10000).toISOString(),
+  evidence:{source:'zizobet-dashboard'}};
+ const weakerDashboard=await persist({...weakerDashboardCandidate,
+  observedAt:new Date(Date.parse(later.observedAt)+6000).toISOString()});
+ assert.equal(weakerDashboard.stored,false,
+  'Dashboard-derived HT evidence cannot overwrite an existing confirmed native HT record');
+ const nativeStillStored=(await halftimeDb.query(
+  'select source,confirmed_at from app_match_half_result where match_id=$1',[123]
+ )).rows[0];
+ assert.equal(nativeStillStored.source,'ZIZOBET');
+ assert.ok(nativeStillStored.confirmed_at);
  const correction={...later,signature:'corrected-ht-signature',
   observedAt:new Date(Date.parse(later.observedAt)+6000).toISOString()};
  const reset=await persist(correction);
