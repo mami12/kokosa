@@ -1770,7 +1770,9 @@ export function firstHalfScoreOnly(line){
  const halfTeamCorner=parseTeamCountMarket({...line,market_name:halfMarketName,period:0});
  const aggregateHalfStatistic=(isStatisticMarket(line)&&statContract?.supported)||
   fullTimeAggregateCornerContract(line)?.period===1||halfTeamCorner?.event==='corner';
- if(needsEvents(line)&&!aggregateHalfStatistic)return false;
+ const firstHalfGoalParity=line.live_contract?.kind==='half-parity'&&
+  line.live_contract?.event==='goal'&&period===1;
+ if(needsEvents(line)&&!aggregateHalfStatistic&&!firstHalfGoalParity)return false;
  if(/\b(?:both halves|either half|each half|second half|2nd half|full time|rest of match|extra time)\b/i.test(name)||
     /\b(?:ht\s*\/\s*ft|halftime\s*\/\s*fulltime|half.?time\s*\/\s*full.?time)\b/i.test(name))
   return false;
@@ -1781,6 +1783,8 @@ export function firstHalfScoreOnly(line){
  if(saved){
   if(saved.kind==='period-goal-total')
    return saved.half===1&&saved.event==='goal';
+  if(saved.kind==='half-parity')
+   return saved.event==='goal'&&period===1;
   if(saved.kind==='half-combo')return saved.half===1;
   if(saved.kind==='score-handicap')
    return saved.half===1&&saved.event==='goal'&&saved.rest!==true;
@@ -2245,7 +2249,13 @@ export async function settleMatch(matchId) {
     // has an aggregate-stat parser. Dashboard counters reconciled against the
     // final Zizobet totals are valid proof for aggregate goal/corner/card/foul
     // contracts; skipping this path left those accepted tickets PENDING.
+    if(!dashboardHalfHandled&&settlementLine.live_contract?.kind==='half-parity'&&
+       settlementLine.live_contract.event==='goal'){
+      // Goal odd/even consumes the verified period score, not incident order.
+      status=gradeParityMarket(settlementLine,result);
+    }
     if(!dashboardHalfHandled&&settlementLine.live_contract&&
+       !(settlementLine.live_contract.kind==='half-parity'&&settlementLine.live_contract.event==='goal')&&
        SUPPORTED_FACT_KINDS.has(settlementLine.live_contract.kind)){
       status=await gradeStoredEventContract(settlementLine,result,{execute:query,canonicalState});
     }
