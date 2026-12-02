@@ -39,7 +39,7 @@ assert.equal(gradePenaltyShootoutTotalGoals({
 },fixture),'WON','native Over selection can use the frozen quoted line');
 assert.equal(gradePenaltyShootoutTotalGoals({
  market_name:'Penalty Shootout Total Goals',line:'4',outcome_name:'Under 4'
-},{home_score:2,away_score:2}),'VOID','a two-way integer shootout total pushes');
+},{home_score:3,away_score:1}),'VOID','a two-way integer shootout total pushes');
 assert.equal(gradePenaltyShootoutTotalGoals({
  market_name:'Total Goals',line:'4.5',outcome_name:'Over 4.5'
 },fixture),null,'ordinary totals cannot consume a shootout score');
