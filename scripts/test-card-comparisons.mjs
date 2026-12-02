@@ -155,10 +155,8 @@ const firstHalfRed=liveContract({market_name:'1st half - Most red cards',outcome
 assert.deepEqual({kind:firstHalfRed?.kind,mode:firstHalfRed?.mode,half:firstHalfRed?.half,cardColor:firstHalfRed?.cardColor},
  {kind:'card-comparison',mode:'most-team-period',half:1,cardColor:'red'});
 assert.equal(gradeCardComparisonFacts(firstHalfRed,cards,{complete:true,cardColorsVerified:true}),'WON');
-const firstHalfMost=liveContract({market_name:'1st half - Most cards',outcome_name:'1'});
 assert.equal(firstHalfMost?.half,1);
 assert.equal(gradeCardComparisonFacts(firstHalfMost,cards,{complete:true}),'WON');
-const secondHalfMost=liveContract({market_name:'2nd half - Most cards',outcome_name:'2'});
 assert.equal(secondHalfMost?.half,2);
 assert.equal(gradeCardComparisonFacts(secondHalfMost,cards,{complete:true}),'WON');
 const redHalfComparison=liveContract({market_name:'Highest scoring halve in red cards',outcome_name:'Draw'});
