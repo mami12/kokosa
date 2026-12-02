@@ -75,6 +75,21 @@ try{
 
  await assert.rejects(()=>place({user:player,stake:200,selections}),/Identifikuesi i kontrollit është përdorur me një kuotë tjetër/,
   'a request ID cannot be reused with another stake amount');
+
+ // The two-match settlement checker has no artificial 1,500-quote ceiling.
+ await runQuery('update app_user set balance=200000 where id=$1',[player.id]);
+ const largeSelections=Array.from({length:1501},(_,index)=>({
+  matchId:index%2===0?'800001':'800002',
+  outcomeId:'unlimited-quote-'+index,
+  clientRequestId:'40000000-0000-4000-8000-'+String(index+1).padStart(12,'0')
+ }));
+ const largeRun=await place({user:player,stake:100,selections:largeSelections});
+ assert.equal(largeRun.placed.length,1501,'all 1,501 active quotes must be accepted without an artificial cap');
+ assert.equal(largeRun.skipped.length,0,'valid quotes above the former limit must not be skipped');
+ assert.equal(largeRun.totalStake,150100);
+ assert.equal((await runQuery('select count(*)::int as n from app_ticket where user_id=$1',[player.id])).rows[0].n,1503);
+ assert.equal(Number((await runQuery('select balance from app_user where id=$1',[player.id])).rows[0].balance),49900);
+
  console.log('PASS settlement-check bulk placement, per-quote skip, batched wallet ledger, accepted-contract archive and idempotent retries');
 }finally{
  await db.close();
