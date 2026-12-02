@@ -1033,7 +1033,7 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
   const {rows:facts}=await execute(`select minute,seconds,team,phase,card_color
     from app_match_event_fact where match_id=$1 and provider=$2
       and kind='card' and active=true`,[line.match_id,provider]);
-  return gradeCardComparisonFacts(c,facts,{complete:true});
+  return gradeCardComparisonFacts(c,facts,{complete:true,cardColorsVerified:data.card_colors_verified===true});
  }
  if(c.kind==='multi-corners'){
   if(!full||c.event!=='corner')return null;
