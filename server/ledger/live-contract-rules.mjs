@@ -812,7 +812,7 @@ export const liveContract=(line,{counts={},clock=null,teams={}}={})=>{
  if((yellow&&red)||ambiguous)return null;
  const contract=parsePlayerOrdinalScorer(line)??parsePlayerGoalSpecial(line)??parsePlayerCardContract(line)??parsePlayerGoalContract(line)??parseLeadUpMarket(line)??parseWindowParity(line)??parseFirstCornerWindow(line)??parseIntervalHandicap(line)??parseSendingOffMarket(line)??parseNumberedGoalWindow(line)??parseOrdinalGoalTime(line,counts)??
   parseTimedResultMarket(line)??parseIntervalLeader(line)??
-  parseOpeningWindowTotal(line)??parseEventWindow(line,clock)??parseIntervalCount(line)??parseElapsedClockEvent(line)??parseElapsedClockTotal(line)??parseClockWindowEvent(line)??parseClockWindowTotal(line)??
+  parseOpeningWindowTotal(line)??parseElapsedClockEvent(line)??parseClockWindowEvent(line)??parseEventWindow(line,clock)??parseIntervalCount(line)??parseElapsedClockTotal(line)??parseClockWindowTotal(line)??
   parseHalfExactMarket(line)??parseHalfTotal(line)??(parseParityMarket(line)?.kind==='half-parity'?parseParityMarket(line):null)??parseCardComparison(line,teams)??parseColorCardCount(line)??parseFirstHalfCorner(line)??parseHalfEventContract(line,counts)??parseLastEvent(line)??parseSequenceBet(line,counts)??
   parseTeamGoalMarket(line,teams)??parseMultiCornerContract(line)??parseCornerComparison(line)??parseTeamCountMarket(line)??parseCountMarket(line);
  // Full-time foul totals continue to use verified final statistics.
