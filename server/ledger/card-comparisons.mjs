@@ -1,0 +1,93 @@
+/** Full-time card comparisons graded from one complete, phase-verified card chronology. */
+const norm=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+ .toLowerCase().replace(/^\s*\*+\s*/,'').replace(/\b(home|away)team\b/g,'$1 team')
+ .replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();
+const sideOf=(value,teams={})=>{
+ const n=norm(value),home=norm(teams.home??teams.home_team),away=norm(teams.away??teams.away_team);
+ if(['1','home','home team','team 1'].includes(n)||home&&n===home)return 'home';
+ if(['2','away','away team','team 2'].includes(n)||away&&n===away)return 'away';
+ if(['x','draw','tie','none','neither'].includes(n))return 'none';
+ return null;
+};
+const yesNo=value=>{
+ const n=norm(value);
+ return ['yes','po'].includes(n)?true:['no','jo'].includes(n)?false:null;
+};
+export function parseCardComparison(line={},teams={}){
+ const title=norm(line.market_name??line.marketName??line.name);
+ const selection=line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey;
+ if(Number(line.period??0)!==0)return null;
+ if(/^(?:most cards?|which team (?:gets|receives) most cards?)$/.test(title)){
+  const side=sideOf(selection,teams);
+  return side?{version:1,kind:'card-comparison',event:'card',mode:'most-team',side}:null;
+ }
+ if(/^(?:highest scoring hal(?:f|ve|ves) in cards?|half with (?:the )?most cards?|most cards in (?:the )?half)$/.test(title)){
+  const raw=norm(selection);
+  const choice=['1','1st','first','1st half','first half'].includes(raw)?1:
+   ['2','2nd','second','2nd half','second half'].includes(raw)?2:
+   ['x','draw','tie','none'].includes(raw)?0:null;
+  return choice===null?null:{version:1,kind:'card-comparison',event:'card',mode:'most-half',choice};
+ }
+ if(/^(?:both teams? to receive cards?|both teams? receive cards?)$/.test(title)){
+  const choice=yesNo(selection);
+  return choice===null?null:{version:1,kind:'card-comparison',event:'card',mode:'both-teams',choice};
+ }
+ if(/^(?:card shown in both halves|cards? in both halves|both halves? to have a card)$/.test(title)){
+  const choice=yesNo(selection);
+  return choice===null?null:{version:1,kind:'card-comparison',event:'card',mode:'both-halves',choice};
+ }
+ return null;
+}
+const firstHalf=new Set(['1','h1','1h','1sthalf','firsthalf','half1','firstperiod','1stperiod','period1']);
+const secondHalf=new Set(['2','h2','2h','2ndhalf','secondhalf','half2','secondperiod','2ndperiod','period2']);
+const extraTime=new Set(['et','extratime','aet','overtime','extratimefirsthalf','extratimesecondhalf','extratime1','extratime2']);
+export function gradeCardComparisonFacts(contract,facts,{complete=false}={}){
+ if(!complete||contract?.kind!=='card-comparison'||contract.event!=='card'||
+    !Array.isArray(facts))return null;
+ const counts={1:{home:0,away:0},2:{home:0,away:0}};
+ for(const fact of facts){
+  const minute=Number(fact?.minute),seconds=fact?.seconds==null?null:Number(fact.seconds);
+  if(!Number.isSafeInteger(minute)||minute<0||minute>130||
+     seconds!==null&&(!Number.isFinite(seconds)||seconds<0)||
+     !['home','away'].includes(fact?.team))return null;
+  const phase=String(fact?.phase??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  if(extraTime.has(phase)||/^penalt|shootout/.test(phase))continue;
+  let half;
+  if(firstHalf.has(phase)||/^45\d{1,2}$/.test(phase)){
+   if(minute>75)return null;
+   half=1;
+  }else if(secondHalf.has(phase)||/^90\d{1,2}$/.test(phase)){
+   if(minute<45)return null;
+   half=2;
+  }else if(phase)return null;
+  else if(minute<45)half=1;
+  else if(minute>45&&minute<=90)half=2;
+  else return null; // An unlabelled 45' or 90+' incident has ambiguous phase.
+  counts[half][fact.team]++;
+ }
+ const home=counts[1].home+counts[2].home;
+ const away=counts[1].away+counts[2].away;
+ if(contract.mode==='most-team'){
+  if(!['home','away','none'].includes(contract.side))return null;
+  const winner=home>away?'home':away>home?'away':'none';
+  return winner===contract.side?'WON':'LOST';
+ }
+ if(contract.mode==='most-half'){
+  if(![0,1,2].includes(contract.choice))return null;
+  const first=counts[1].home+counts[1].away;
+  const second=counts[2].home+counts[2].away;
+  const winner=first>second?1:second>first?2:0;
+  return winner===contract.choice?'WON':'LOST';
+ }
+ if(contract.mode==='both-teams'){
+  if(typeof contract.choice!=='boolean')return null;
+  const both=home>0&&away>0;
+  return both===contract.choice?'WON':'LOST';
+ }
+ if(contract.mode==='both-halves'){
+  if(typeof contract.choice!=='boolean')return null;
+  const both=counts[1].home+counts[1].away>0&&counts[2].home+counts[2].away>0;
+  return both===contract.choice?'WON':'LOST';
+ }
+ return null;
+}
