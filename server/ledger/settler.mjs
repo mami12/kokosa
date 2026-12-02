@@ -1869,7 +1869,8 @@ export function gradeAtVerifiedHalfTime(line,half){
     !(line.live_contract?.kind==='half-combo'&&
       gradeHalfCombination(line.live_contract,result)==='VOID')&&
     !(line.live_contract?.kind==='period-goal-total'&&
-      gradePeriodGoalTotal(line.live_contract,result)==='VOID'))
+      gradePeriodGoalTotal(line.live_contract,result)==='VOID')&&
+    !(line.live_contract?.kind==='half-total'&&line.live_contract?.half===1))
   return null;
  return status;
 }
