@@ -256,16 +256,25 @@ const dashboardObservations=[
 ];
 const dashboardSnapshots=[
  {id:201,observed_at:'2026-12-01T21:44:58Z',observed_clock_minute:45,
-  phase:'first',finished:false,score_home:2,score_away:0},
+  phase:'first',finished:false,score_home:2,score_away:0,
+  corners_home:3,corners_away:2,yellow_home:1,yellow_away:0,
+  red_home:0,red_away:0,fouls_home:4,fouls_away:5},
  {id:202,observed_at:'2026-12-01T21:45:05Z',observed_clock_minute:45,
-  phase:'second',finished:false,score_home:2,score_away:0},
+  phase:'second',finished:false,score_home:2,score_away:0,
+  corners_home:3,corners_away:2,yellow_home:1,yellow_away:0,
+  red_home:0,red_away:0,fouls_home:4,fouls_away:5},
  {id:203,observed_at:'2026-12-01T22:35:00Z',observed_clock_minute:90,
-  phase:'second',finished:true,score_home:2,score_away:1}
+  phase:'second',finished:true,score_home:2,score_away:1,
+  corners_home:7,corners_away:4,yellow_home:2,yellow_away:1,
+  red_home:0,red_away:0,fouls_home:10,fouls_away:9}
 ];
 const dashboardHalf=deriveDashboardHalfTimeCandidate({
  matchId:8000079216911,homeTeam:'Cordobes FC II',awayTeam:'Ajolotes Lerma FC',
  finalHome:2,finalAway:1,observations:dashboardObservations,
- snapshots:dashboardSnapshots,observedAt:'2026-12-01T22:40:00Z'
+ snapshots:dashboardSnapshots,
+ finalStatistics:{corners:{home:7,away:4},yellow:{home:2,away:1},red:{home:0,away:0},fouls:{home:10,away:9}},
+ finalCorners:{home:7,away:4},finalCards:{home:2,away:1},
+ observedAt:'2026-12-01T22:40:00Z'
 });
 assert.deepEqual([dashboardHalf?.home,dashboardHalf?.away],[2,0],
  'A confirmed 0→2 first-half Dashboard aggregate plus a confirmed second-half goal reconstructs HT 2–0');
@@ -275,6 +284,24 @@ assert.equal(dashboardHalf.firstSeenAt,'2026-12-01T21:44:58.000Z',
 assert.equal(dashboardHalf.evidence.firstHalfSnapshotId,201);
 assert.equal(dashboardHalf.evidence.secondHalfBoundarySnapshotId,202);
 assert.equal(dashboardHalf.evidence.goalObservationIds.length,2);
+assert.deepEqual(dashboardHalf.statistics,{
+ corners:{home:3,away:2},yellow:{home:1,away:0},red:{home:0,away:0},
+ cards:{home:1,away:0},fouls:{home:4,away:5}
+},'Dashboard HT snapshot supplies only counters reconciled with Zizobet final statistics');
+const derivedSecondHalf=deriveVerifiedSecondHalfStatistics(
+ {source:'ZIZOBET'},
+ {statistics:{
+  corners:{home:7,away:4},yellow:{home:2,away:1},red:{home:0,away:0},
+  cards:{home:2,away:1},fouls:{home:10,away:9}
+ },_settlementSources:{
+  corners:['ZIZOBET'],yellow:['ZIZOBET'],red:['ZIZOBET'],cards:['ZIZOBET'],fouls:['ZIZOBET']
+ }},
+ dashboardHalf.statistics
+);
+assert.deepEqual(derivedSecondHalf,{
+ corners:{home:4,away:2},yellow:{home:1,away:1},red:{home:0,away:0},
+ cards:{home:1,away:1},fouls:{home:6,away:4}
+},'Second-half counters are FT minus independently verified Dashboard HT counters');
 assert.equal(deriveDashboardHalfTimeCandidate({
  matchId:8000079216911,homeTeam:'Cordobes FC II',awayTeam:'Ajolotes Lerma FC',
  finalHome:2,finalAway:1,observations:dashboardObservations,
