@@ -400,16 +400,16 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    for(let offset=0;offset<2000;offset+=200){
     const d=await api(provider,`/events/?date_from=${day}&date_to=${day}&limit=200&offset=${offset}`,3600000);
     if(!Array.isArray(d.results))throw Error('STATS_INVALID_RESPONSE');
-    list.push(...d.results.map(x=>({id:x.id,home:x.home_team?.name??x.home_team,away:x.away_team?.name??x.away_team,start:x.event_date??x.kickoff??x.kickoff_time??x.date,raw:x})));
+    list.push(...d.results.map(x=>({id:x.id,home:x.home_team?.name??x.home_team,away:x.away_team?.name??x.away_team,start:x.event_date??x.kickoff??x.kickoff_time??x.date,competition:x.competition?.name??x.league?.name??x.tournament?.name??x.competition_name??x.league_name,country:x.country?.name??x.league?.country?.name??x.country_name,raw:x})));
     if(!d.next)return uniqueFixture(row,list);
    }throw Error('STATS_INCOMPLETE_PAGES');
   }else if(provider==='sportapi'){
-   const d=await api(provider,'/fixtures/date/'+day,3600000);list=(d.data??[]).map(x=>({id:x.id,home:x.home_team,away:x.away_team,start:x.kickoff_utc,raw:x}));
+   const d=await api(provider,'/fixtures/date/'+day,3600000);list=(d.data??[]).map(x=>({id:x.id,home:x.home_team?.name??x.home_team?.displayName??x.home_team,away:x.away_team?.name??x.away_team?.displayName??x.away_team,start:x.kickoff_utc??x.kickoff??x.date,competition:x.league?.name??x.competition?.name??x.tournament?.name,country:x.country?.name??x.league?.country?.name,raw:x}));
   }else if(provider==='goalapi'){
    for(let offset=0;offset<1000;offset+=100){
     const d=await api(provider,'/fixtures/date/'+day+'?limit=100&offset='+offset,3600000);
     if(d.success!==true||!Array.isArray(d.data))throw Error('STATS_INVALID_RESPONSE');
-    list.push(...d.data.map(x=>({id:x.id,home:x.homeTeam?.name??x.homeTeamName,away:x.awayTeam?.name??x.awayTeamName,start:x.kickoffUtc})));
+    list.push(...d.data.map(x=>({id:x.id,home:x.homeTeam?.name??x.homeTeamName,away:x.awayTeam?.name??x.awayTeamName,start:x.kickoffUtc,competition:x.competition?.name??x.league?.name??x.tournament?.name,country:x.country?.name??x.league?.country?.name,raw:x})));
     if(!d.pagination?.hasMore)return uniqueFixture(row,list);
    }
    throw Error('STATS_INCOMPLETE_PAGES');
@@ -419,11 +419,11 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     const isLive = live(row);
     const path = isLive ? '/fixtures?live=all' : '/fixtures?date='+day;
     const d=await api(provider,path,isLive ? 60000 : 3600000);
-    list=(d.response??[]).map(x=>({id:x.fixture.id,home:x.teams.home.name,away:x.teams.away.name,start:x.fixture.date,raw:x}));
+    list=(d.response??[]).map(x=>({id:x.fixture.id,home:x.teams.home.name,away:x.teams.away.name,start:x.fixture.date,competition:x.league?.name,country:x.league?.country,raw:x}));
    }else{
    for(const league of String(env.WORLDCUP26_LEAGUES??'eng.1,esp.1,ita.1,ger.1,fra.1,por.1').split(',').filter(x=>/^[a-z0-9.]+$/.test(x))){
     const d=await api(provider,`/get/soccer/${league}/scoreboard?dates=${day.replaceAll('-','')}`,displayTtl);
-    for(const x of d.events??[]){const c=x.competitions?.[0],t=c?.competitors??[];list.push({id:x.id,home:t.find(t=>t.homeAway==='home')?.team?.displayName,away:t.find(t=>t.homeAway==='away')?.team?.displayName,start:x.date,league,raw:x});}
+    for(const x of d.events??[]){const c=x.competitions?.[0],t=c?.competitors??[];list.push({id:x.id,home:t.find(t=>t.homeAway==='home')?.team?.displayName,away:t.find(t=>t.homeAway==='away')?.team?.displayName,start:x.date,competition:c?.name??c?.shortName,country:c?.area?.name??c?.country?.name,league,raw:x});}
    }
   }
   return uniqueFixture(row,list);
