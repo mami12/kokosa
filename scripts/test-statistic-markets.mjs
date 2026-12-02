@@ -8,6 +8,7 @@ import {LEDGER_SQL} from '../server/ledger/schema.mjs';
 import {decodePushMessage} from '../server/push-decode.mjs';
 import {normalizeTeamStatistics,mergeTeamStats,teamStatisticsFromRow,verifiedFinalStatistics,trackerTeamStatistics} from '../server/match-statistics.mjs';
 import {isStatisticMarket,statisticMarketContract,hasStatisticEvidence,gradeStatisticLine} from '../server/ledger/statistic-markets.mjs';
+import {buildMatchPeriodScopes,projectRegularTimeResult} from '../server/ledger/match-period-scopes.mjs';
 import {hasRequiredSettlementEvidence,gradeLine,isAggregateStatisticSettlement} from '../server/ledger/settler.mjs';
 import {compareFinalStatistics,resolveSettlementStatistics,statisticsNeedReview,settlementStatisticFields} from '../server/ledger/settlement-review.mjs';
 const {FINISHED_RESULT_INSERT,finishedResultParameters,getResult}=await import('../server/ledger/results.mjs');
@@ -339,3 +340,44 @@ try{
 
  console.log('PASS explicit provider SOT/fouls normalization, missing vszero, teamIDs, partial timestamps, FTfreshness, total/team/result contracts, regular/extra-time statistics, goal-separation, unsupportedscopes, durableSQLmerge/restart and settledresult freeze');
 }finally{await db.end();await pool.end();assert.ok(resolve(temp).startsWith(tempRoot+sep));await rm(temp,{recursive:true,force:true});}
+
+
+// Regulation, ET, cumulative-after-ET and shootout statistics must remain separate
+// all the way through the live settlement grader.
+const phaseSnapshots=[
+ {id:1,phase:'second_half',observedClockMinute:90,finished:false,
+  score:{home:2,away:1},corners:{home:5,away:4},yellow:{home:1,away:1},red:{home:0,away:0},fouls:{home:8,away:7}},
+ {id:2,phase:'extra_time_2',observedClockMinute:120,finished:true,
+  score:{home:3,away:2},corners:{home:7,away:6},yellow:{home:2,away:2},red:{home:0,away:0},fouls:{home:12,away:10}},
+ {id:3,phase:'penalties',observedClockMinute:120,finished:true,
+  score:{home:3,away:2},corners:{home:7,away:6},yellow:{home:2,away:2},red:{home:0,away:0},fouls:{home:12,away:10}}
+];
+const phaseScope=buildMatchPeriodScopes({snapshots:phaseSnapshots});
+const phaseResult=projectRegularTimeResult({
+ source:'ZIZOBET',home_team:'Home',away_team:'Away',
+ home_score:3,away_score:2,corners_home:7,corners_away:6,
+ cards_home:4,cards_away:4,fouls_home:12,fouls_away:10
+},phaseScope);
+const afterExtraGoals={market_name:'After Extra Time Total Goals',outcome_name:'Over 4.5',line:'4.5'};
+assert.equal(hasRequiredSettlementEvidence(afterExtraGoals,phaseResult),true);
+assert.equal(gradeLine(afterExtraGoals,phaseResult),'WON',
+ 'After Extra Time goal totals grade the cumulative 120-minute score');
+const afterExtraCards={market_name:'After Extra Time Total Cards',outcome_name:'Over 3.5',line:'3.5'};
+assert.equal(statisticMarketContract(afterExtraCards).period,5);
+assert.equal(hasStatisticEvidence(afterExtraCards,phaseResult),true);
+assert.equal(gradeLine(afterExtraCards,phaseResult),'WON',
+ 'After Extra Time card totals use the cumulative ET-final Dashboard frame');
+const penaltyCards={market_name:'Penalty Shootout Total Cards',outcome_name:'Under 0.5',line:'0.5'};
+assert.equal(statisticMarketContract(penaltyCards).period,4);
+assert.equal(hasStatisticEvidence(penaltyCards,phaseResult),true);
+assert.equal(gradeLine(penaltyCards,phaseResult),'WON',
+ 'shootout card totals use only the post-ET penalty-phase delta');
+const afterExtraCorners={market_name:'After Extra Time Total Corners',outcome_name:'Over 12.5',line:'12.5'};
+assert.equal(hasRequiredSettlementEvidence(afterExtraCorners,phaseResult),true);
+assert.equal(gradeLine(afterExtraCorners,phaseResult),'WON');
+const penaltyCorners={market_name:'Penalty Shootout Total Corners',outcome_name:'Under 0.5',line:'0.5'};
+assert.equal(statisticMarketContract(penaltyCorners).period,4);
+assert.equal(hasRequiredSettlementEvidence(penaltyCorners,phaseResult),true);
+assert.equal(gradeLine(penaltyCorners,phaseResult),'WON',
+ 'penalty-phase corner totals are settled only from the confirmed post-ET snapshot delta');
+
