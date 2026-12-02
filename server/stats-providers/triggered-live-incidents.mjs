@@ -256,7 +256,7 @@ function statsPairs(payload){
  return results;
 }
 function liveScoreIncidents(detail){
- const root=object(detail?.data??detail),incidents=object(root.Incs??root.incs??root.Match?.Incs);
+ const root=object(detail?.data??detail),incidents=object(root.Incs??root.incs??root.Event?.Incs??root.Event?.incs??root.event?.Incs??root.event?.incs??root.Match?.Incs);
  const rows=[];
  for(const [side,items] of Object.entries(incidents)){
   const team=side==='1'?'home':side==='2'?'away':null;
@@ -303,10 +303,9 @@ export function normalizeTriggeredIncidentPayload(provider,fixture,detail,statis
   scoreMatch?.[2]);
  const phase=phaseOf(first(detail?.phase,detail?.period,detail?.Eps,detail?.status,detail?.event?.status));
  const completeKinds=[];
- const cardTotals=stats.cards??(stats.yellow&&stats.red?{
-  home:Number(stats.yellow.home)+Number(stats.red.home),
-  away:Number(stats.yellow.away)+Number(stats.red.away)
- }:null);
+ // Yellow/red aggregates do not always equal total booking events (second-yellow
+ // dismissals differ by provider). Only an explicit total-card counter certifies it.
+ const cardTotals=stats.cards??null;
  for(const kind of ['goal','corner','card']){
   const totals=kind==='goal'
    ?{home:scoreHome==null?null:Number(scoreHome),away:scoreAway==null?null:Number(scoreAway)}
