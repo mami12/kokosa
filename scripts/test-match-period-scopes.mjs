@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import {buildMatchPeriodScopes,projectRegularTimeResult} from '../server/ledger/match-period-scopes.mjs';
+import {parsePeriodGoalTotal,gradePeriodGoalTotal} from '../server/ledger/period-goal-totals.mjs';
+import {statisticMarketContract,hasStatisticEvidence,gradeStatisticLine} from '../server/ledger/statistic-markets.mjs';
+
+const snapshots=[
+ {id:1,phase:'second_half',observedClockMinute:90,observedClockSecond:0,
+  observedAt:'2026-12-02T10:00:00.000Z',finished:false,
+  score:{home:2,away:1},corners:{home:5,away:4},
+  yellow:{home:1,away:1},red:{home:0,away:0},fouls:{home:8,away:7}},
+ {id:2,phase:'extra_time_1',observedClockMinute:105,observedClockSecond:0,
+  observedAt:'2026-12-02T10:08:00.000Z',finished:false,
+  score:{home:3,away:1},corners:{home:6,away:5},
+  yellow:{home:2,away:1},red:{home:0,away:0},fouls:{home:10,away:8}},
+ {id:3,phase:'extra_time_2',observedClockMinute:120,observedClockSecond:0,
+  observedAt:'2026-12-02T10:16:00.000Z',finished:true,
+  score:{home:3,away:2},corners:{home:7,away:6},
+  yellow:{home:2,away:2},red:{home:0,away:0},fouls:{home:12,away:10}},
+ // The penalty phase is deliberately a later snapshot. Its presence must not
+ // move goals, corners, cards or fouls into the extra-time aggregate.
+ {id:4,phase:'penalties',observedClockMinute:120,observedClockSecond:0,
+  observedAt:'2026-12-02T10:20:00.000Z',finished:true,
+  score:{home:3,away:2},corners:{home:7,away:6},
+  yellow:{home:2,away:2},red:{home:0,away:0},fouls:{home:12,away:10}}
+];
+const scopes=buildMatchPeriodScopes({snapshots,events:[],observations:[]});
+assert.equal(scopes.extraTimeDetected,true);
+assert.equal(scopes.regulationSnapshot,1);
+assert.equal(scopes.extraTimeSnapshot,3);
+assert.equal(scopes.boundariesVerified,true);
+assert.deepEqual(scopes.regulation.score,{home:2,away:1});
+assert.deepEqual(scopes.regulation.corners,{home:5,away:4});
+assert.deepEqual(scopes.extraTime.score,{home:1,away:1});
+assert.deepEqual(scopes.extraTime.corners,{home:2,away:2});
+assert.deepEqual(scopes.extraTime.yellow,{home:1,away:1});
+
+const rawResult={
+ source:'ZIZOBET',home_team:'Home',away_team:'Away',
+ home_score:3,away_score:2,corners_home:7,corners_away:6,
+ cards_home:4,cards_away:4,fouls_home:12,fouls_away:10,
+ statistics:{yellow:{home:2,away:2},red:{home:0,away:0},
+  corners:{home:7,away:6},cards:{home:2,away:2},fouls:{home:12,away:10}}
+};
+const regular=projectRegularTimeResult(rawResult,scopes);
+assert.deepEqual([regular.home_score,regular.away_score],[2,1],
+ 'default score is the 90-minute score, not 120-minute score');
+assert.deepEqual([regular.corners_home,regular.corners_away],[5,4],
+ 'default corner totals exclude extra time');
+assert.deepEqual([regular.cards_home,regular.cards_away],[2,2],
+ 'default card totals exclude extra time');
+assert.deepEqual(regular.statistics.periods.extraTime.score,{home:1,away:1});
+assert.deepEqual(regular.statistics.periods.extraTime.corners,{home:2,away:2});
+assert.deepEqual(regular.statistics.periods.extraTime.cards,{home:1,away:1});
+
+const regularGoals={market_name:'Total Goals',outcome_name:'Under 3.5',line:'3.5'};
+const regularGoalContract=parsePeriodGoalTotal(regularGoals,regular);
+assert.equal(regularGoalContract.half,0);
+assert.equal(gradePeriodGoalTotal(regularGoalContract,regular),'WON',
+ 'ordinary full-time goal totals use only the 90-minute score');
+const extraGoals={market_name:'Extra Time Total Goals',outcome_name:'Over 1.5',line:'1.5'};
+const extraGoalContract=parsePeriodGoalTotal(extraGoals,regular);
+assert.equal(extraGoalContract.half,3);
+assert.equal(gradePeriodGoalTotal(extraGoalContract,regular),'WON',
+ 'explicit extra-time goal totals use only the ET delta');
+
+const normalCards={market_name:'Total Cards',outcome_name:'Under 2.5',line:'2.5'};
+assert.equal(statisticMarketContract(normalCards).period,0);
+assert.equal(hasStatisticEvidence(normalCards,regular),true);
+assert.equal(gradeStatisticLine(normalCards,regular),'WON',
+ 'ordinary cards use the verified 90-minute count');
+const extraCards={market_name:'Extra Time Total Cards',outcome_name:'Over 1.5',line:'1.5'};
+assert.equal(statisticMarketContract(extraCards).period,3);
+assert.equal(hasStatisticEvidence(extraCards,regular),true);
+assert.equal(gradeStatisticLine(extraCards,regular),'WON',
+ 'extra-time cards use the extra-time delta only');
+const extraCorners={market_name:'Extra Time Total Corners',outcome_name:'Over 3.5',line:'3.5'};
+assert.equal(statisticMarketContract(extraCorners).stat,'corners');
+assert.equal(statisticMarketContract(extraCorners).period,3);
+assert.equal(hasStatisticEvidence(extraCorners,regular),true);
+assert.equal(gradeStatisticLine(extraCorners,regular),'WON',
+ 'extra-time corners use the extra-time delta only');
+
+const noBoundary=buildMatchPeriodScopes({
+ snapshots:[
+  {...snapshots[0],id:10,observedAt:'2026-12-02T11:00:00.000Z'},
+  {...snapshots[0],id:11,observedClockMinute:119,observedAt:'2026-12-02T11:10:00.000Z'}
+ ],
+ events:[{phase:'extra_time_1',observedAt:'2026-12-02T11:05:00.000Z'}],
+ observations:[]
+});
+assert.equal(noBoundary.extraTimeDetected,true);
+assert.equal(noBoundary.regulationSnapshot,10,
+ 'a later stale normal-phase snapshot after the ET signal cannot become the 90-minute boundary');
+assert.equal(noBoundary.extraTime,null,
+ 'missing ET-end evidence must not be invented');
+const held=projectRegularTimeResult(rawResult,noBoundary);
+assert.deepEqual([held.home_score,held.away_score],[2,1]);
+assert.equal(held.statistics.periods.extraTime._evidence.confirmed,false);
+
+const missing90=buildMatchPeriodScopes({
+ snapshots:[snapshots[2]],
+ events:[{phase:'extra_time_2',observedAt:'2026-12-02T10:16:00.000Z'}],
+ observations:[]
+});
+const unsafe=projectRegularTimeResult(rawResult,missing90);
+assert.equal(unsafe.home_score,null,
+ 'without a verified 90-minute boundary ordinary markets must remain pending');
+assert.equal(unsafe.corners_home,null,
+ 'without a verified 90-minute boundary ordinary corners must remain pending');
+
+console.log('PASS regulation, extra-time and missing-boundary statistic isolation');
