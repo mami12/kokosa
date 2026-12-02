@@ -73,9 +73,7 @@ try{
   'a retry cannot debit the wallet twice');
  assert.equal(Number((await runQuery('select balance from app_user where id=$1',[player.id])).rows[0].balance),300);
 
- const changedPayload=await place({user:player,stake:200,selections});
- assert.equal(changedPayload.placed.length,0);
- assert.equal(changedPayload.skipped.length,3,
+ await assert.rejects(()=>place({user:player,stake:200,selections}),/Identifikuesi i kontrollit është përdorur me një kuotë tjetër/,
   'a request ID cannot be reused with another stake amount');
  console.log('PASS settlement-check bulk placement, per-quote skip, batched wallet ledger, accepted-contract archive and idempotent retries');
 }finally{
