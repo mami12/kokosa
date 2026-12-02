@@ -8,8 +8,11 @@ const periodOf=line=>{
  if(/\b(?:extra\s*time|overtime|aet)\b/.test(name))return 3;
  if(/\b(?:first|1st)\s*half\b|\b1h\b/.test(name))return 1;
  if(/\b(?:second|2nd)\s*half\b|\b2h\b/.test(name))return 2;
+ // Provider period metadata alone must never turn an ordinary market into ET.
+ // Unknown or stale period codes default to regulation time unless the title
+ // explicitly names an extra-time scope.
  const raw=Number(line?.period??line?.accepted_contract?.providerPeriod??0);
- return Number.isInteger(raw)&&[0,1,2,3].includes(raw)?raw:null;
+ return Number.isInteger(raw)&&[1,2].includes(raw)?raw:0;
 };
 export function isStatisticMarket(line){
  const name=nameOf(line),hasLine=number(line?.line??line?.specifier)!==null;
