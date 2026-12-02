@@ -46,6 +46,24 @@ for(const [title,selection,mode,field,expected] of [
   'Partial chronology cannot settle '+title);
 }
 
+// Zizobet also offers Most Cards separately for the first and second half.
+const firstHalfMost=liveContract({market_name:'1st half - Most cards',outcome_name:'1'});
+assert.deepEqual([firstHalfMost?.kind,firstHalfMost?.mode,firstHalfMost?.half],
+ ['card-comparison','most-team',1]);
+assert.equal(gradeCardComparisonFacts(firstHalfMost,cards,{complete:true}),'WON',
+ 'The 45+2 card remains in the first-half Most Cards comparison');
+const secondHalfMost=liveContract({market_name:'2nd half - Most cards',outcome_name:'2'});
+assert.deepEqual([secondHalfMost?.kind,secondHalfMost?.mode,secondHalfMost?.half],
+ ['card-comparison','most-team',2]);
+assert.equal(gradeCardComparisonFacts(secondHalfMost,cards,{complete:true}),'LOST',
+ 'Second-half Most Cards uses only second-half card facts');
+assert.equal(eventMarketRequirement({market_name:'1st half - Most cards'}),'EVENT_SEQUENCE_DATA_REQUIRED');
+const firstHalfRequirement=marketEvidenceRequirement({
+ market_name:'1st half - Most cards',live_contract:firstHalfMost
+});
+assert.equal(firstHalfRequirement.type,'event-sequence');
+assert.equal(firstHalfRequirement.scope,'first_half');
+
 // A tie refunds a two-way "Most Cards" quote. A quoted Draw changes it to a
 // real third outcome instead of a refund.
 const tieCards=[
