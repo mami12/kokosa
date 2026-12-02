@@ -117,11 +117,15 @@ function fakeDatabase(){
     if(row){row.active=false;row.observed_at=observedAt;}
     return {rowCount:row?1:0,rows:[]};
    }
-   if(sql.startsWith('update app_match_event_fact set minute=$2')){
+   if(sql.startsWith('update app_match_event_fact f set')){
     const [observationId,minute,seconds,phase,player,observedAt,canonicalEventId]=args;
     const row=facts.find(item=>item.dashboard_observation_id===Number(observationId));
-    if(row)Object.assign(row,{minute,seconds:seconds??row.seconds,phase:phase??row.phase,
-     player_name:player??row.player_name,minute_source:'zizobet_timeline',
+    const observation=observations.find(item=>item.id===Number(observationId));
+    if(row)Object.assign(row,{
+     minute:observation?.event_minute??observation?.display_minute??minute,
+     seconds:observation?.event_seconds??seconds??row.seconds,
+     phase:row.phase??phase,player_name:player??row.player_name,
+     minute_source:observation?.minute_source??row.minute_source??'zizobet_timeline',
      canonical_event_id:canonicalEventId??row.canonical_event_id,
      active:true,observed_at:observedAt});
     return {rowCount:row?1:0,rows:[]};
@@ -209,8 +213,15 @@ function fakeDatabase(){
        Date.parse(b.observed_at)-Date.parse(a.observed_at))[0];
      if(row){
       row.status='timeline-confirmed';
-      row.confirmation_source='ZIZOBET_TIMELINE';row.primary_source='zizobet-timeline';row.event_minute=minute;
-      row.event_seconds=seconds;row.display_minute=minute;row.minute_source='zizobet_timeline';
+      row.confirmation_source='ZIZOBET_TIMELINE';row.primary_source='zizobet-timeline';
+      row.event_minute=row.event_minute??row.display_minute??row.observed_clock_minute??minute;
+       row.event_seconds=row.event_seconds??(row.observed_clock_second==null
+        ?seconds:Number(row.display_minute??row.observed_clock_minute??minute)*60+Number(row.observed_clock_second));
+       row.display_minute=row.display_minute??minute;
+       row.minute_source=row.minute_source??'zizobet_dashboard';
+       row.payload={...(row.payload??{}),timelineConfirmation:{
+        providerEventId:eventId,minute,seconds,playerName:player,phase,confirmedAt:updatedAt
+       }};
       row.phase=phase??row.phase;row.provider_event_id=eventId;row.player_name=player;row.updated_at=updatedAt;
      }
      return {rowCount:row?1:0,rows:row?[{status:row.status}]:[]};
@@ -375,9 +386,13 @@ assert.equal(goal.status,'timeline-confirmed');
 assert.equal(goal.canonical_event_id,'zizobet:8801:goal:home:none:1');
 assert.equal(goal.primary_source,'zizobet-timeline');
 assert.equal(goal.event_minute,12);
-assert.equal(goal.event_seconds,18);
+assert.equal(goal.event_seconds,12*60+5,
+ 'Timeline confirmation preserves the occurrence seconds supplied by Dashboard');
 assert.equal(goal.display_minute,12);
-assert.equal(goal.minute_source,'zizobet_timeline');
+assert.equal(goal.minute_source,'zizobet_dashboard',
+ 'Dashboard remains the primary source of the occurrence clock');
+assert.equal(goal.payload.timelineConfirmation.seconds,18,
+ 'The Timeline clock remains available as separate enrichment evidence');
 assert.equal(goal.provider_event_id,'provider-goal-12');
 assert.equal(goal.player_name,'Player From Timeline');
 assert.equal(db.observations.filter(row=>row.match_id===8801&&row.kind==='goal').length,1);
