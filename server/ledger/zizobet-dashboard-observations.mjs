@@ -959,6 +959,7 @@ const dashboardScorePair=value=>{
  }
  return validPair(value)?{home:Number(value.home),away:Number(value.away)}:null;
 };
+const isAwaitingPenaltyStatus=value=>/await(?:ing)?\s+penalt(?:y|ies)/i.test(String(value??''));
 const parsePayload=value=>{
  if(typeof value==='string'){try{return JSON.parse(value);}catch{return null;}}
  return value&&typeof value==='object'?value:null;
@@ -972,6 +973,7 @@ export function dashboardPenaltyResultCandidate(snapshot,finalResult=null){
     String(snapshot.phase??'').toLowerCase()!=='penalties')return null;
  const payload=parsePayload(snapshot.payload);
  if(!payload||payload.finished!==true||String(payload.phase??'').toLowerCase()!=='penalties')return null;
+ if(isAwaitingPenaltyStatus(payload.feedStatus??payload.dashboardStatus))return null;
  const shootout=dashboardScorePair(payload.penaltyScore);
  const baseline=dashboardScorePair(payload.penaltyBaseScore);
  if(!shootout||!baseline||shootout.home===shootout.away||
@@ -1021,6 +1023,7 @@ export function dashboardPenaltyResultFromConfirmedObservations(snapshot,placeme
  if(baselines.some(value=>!value))return null;
  const baseline=baselines[0];
  if(baselines.some(value=>value.home!==baseline.home||value.away!==baseline.away))return null;
+ if(isAwaitingPenaltyStatus(payload.feedStatus??payload.dashboardStatus))return null;
  const finalScore=dashboardScorePair(payload.score);
  if(!finalScore||finalScore.home<baseline.home||finalScore.away<baseline.away)return null;
  const shootout={home:finalScore.home-baseline.home,away:finalScore.away-baseline.away};
