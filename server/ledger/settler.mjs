@@ -15,7 +15,7 @@ import {createHash} from 'node:crypto';
 import {isPlayerOfferMarket} from '../market-policy.mjs';
 import {gradeEventLine,needsEvents,gradeClosedCornerWindow,loadEventEvidence} from './event-evidence.mjs';
 import { getMatchById } from '../matches.mjs';
-import { getResult, getPenaltyShootoutResult, captureFinishedMatches, unsettledMatchIds } from './results.mjs';
+import { captureFinishedMatches, unsettledMatchIds } from './results.mjs';
 import {getCanonicalMatchState} from './canonical-match-state.mjs';
 import {captureHalfTimeResults,captureDashboardHalfTimeResults} from './halftime-results.mjs';
 import { chargeManagerCommission, refundManagerCommission } from './manager-finance.mjs';
