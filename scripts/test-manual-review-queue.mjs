@@ -108,13 +108,13 @@ const runQuery=async(sql,params)=>{
  }
  if(sql.includes('from app_supplemental_match_incident')){
  return {rows:[
-  {match_id:123,provider_event_id:'cloudbet-goal-12',kind:'goal',team:'home',minute:12,
+  {match_id:123,provider:'cloudbet',provider_event_id:'cloudbet-goal-12',kind:'goal',team:'home',minute:12,
    added_minute:0,seconds:720,player_name:'Cloudbet Scorer',card_color:null,raw:{ownGoal:false}},
-  {match_id:123,provider_event_id:'cloudbet-corner-31-duplicate',kind:'corner',team:'away',minute:31,
+  {match_id:123,provider:'cloudbet',provider_event_id:'cloudbet-corner-31-duplicate',kind:'corner',team:'away',minute:31,
    added_minute:0,seconds:1872,player_name:null,card_color:null,raw:{}},
-  {match_id:123,provider_event_id:'cloudbet-card-40-duplicate',kind:'card',team:'home',minute:40,
+  {match_id:123,provider:'cloudbet',provider_event_id:'cloudbet-card-40-duplicate',kind:'card',team:'home',minute:40,
    added_minute:0,seconds:2409,player_name:'Booked Player',card_color:'yellow',raw:{}},
-  {match_id:123,provider_event_id:'cloudbet-corner-33',kind:'corner',team:'away',minute:33,
+  {match_id:123,provider:'cloudbet',provider_event_id:'cloudbet-corner-33',kind:'corner',team:'away',minute:33,
    added_minute:0,seconds:1980,player_name:null,card_color:null,raw:{}}
  ]};
 }
