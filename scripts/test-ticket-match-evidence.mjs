@@ -6,6 +6,11 @@ const dashboardA=[{observationType:'aggregate_dashboard_correction',kind:'goal',
 const coverageA=[{provider:'zizobet-dashboard',kind:'goal',complete:false}];
 const timelineB=[{provider:'fotmob',kind:'corner',minute:66}];
 const dashboardB=[{observationType:'event',kind:'card',team:'away'}];
+const supplementalStatsA=[{
+  provider:'livescore',fixtureId:'ls-9001',observedAt:'2026-12-02T12:00:00Z',
+  statistics:{corners:{home:5,away:4},yellow:{home:1,away:2}},
+  score:{home:2,away:1},eventCount:3
+}];
 
 const tickets=[
   {id:'ticket-dashboard',lines:[
@@ -36,7 +41,8 @@ attachTicketMatchEvidence(tickets,{
   penaltyByMatch:new Map([['8001',{
     home_team:'CE Europa',away_team:'Rayo Vallecano',home_score:4,away_score:3,
     base_home_score:4,base_away_score:4,source:'ZIZOBET',recorded_at:'2026-12-02T10:00:00Z'
-  }]])
+  }]]),
+  supplementalStatisticsByMatch:new Map([['8001',supplementalStatsA]])
 });
 
 // Both tickets for the same fixture must expose the identical shared proof.
@@ -51,6 +57,14 @@ for(const ticket of [tickets[0],tickets[1],tickets[2]]){
   assert.equal(canonical.match_id,'8001');
   assert.equal(canonical.evidence.dashboardObservations.length,dashboardA.length);
   assert.deepEqual(canonical.evidence.timeline,timelineA);
+  assert.deepEqual(canonical.evidence.supplementalStatistics[0],{
+    provider:'livescore',fixtureId:'ls-9001',observedAt:'2026-12-02T12:00:00Z',
+    scope:'provider_reported_match_total',
+    statistics:{corners:{home:5,away:4},yellow:{home:1,away:2}},
+    score:{home:2,away:1},phase:null,eventCount:3,settlementAuthority:false
+  },'secondary aggregate stats remain source-labelled and non-authoritative');
+  assert.equal(canonical.counters.corners_home,null,
+    'secondary provider corner totals never overwrite primary canonical counters');
   assert.deepEqual(ticket.lines[0].penaltyShootoutResult,{
     homeTeam:'CE Europa',awayTeam:'Rayo Vallecano',homeScore:4,awayScore:3,
     baseHomeScore:4,baseAwayScore:4,source:'ZIZOBET',recordedAt:'2026-12-02T10:00:00Z'
