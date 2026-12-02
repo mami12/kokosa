@@ -61,7 +61,7 @@ assert.equal(incidentFixtureMatches({...kokosaRow,category_name:'Spain'},fixture
 const cloudbet=cloudbetFixtures({data:{events:[{
  id:'cb-202',homeTeam:{name:'Inter FC'},awayTeam:{name:'AC Milan'},
  startTime:kickoff,competition:{name:'Serie A'},country:{name:'Italy'}
-}]}}});
+}]}});
 assert.equal(cloudbet.length,1,'Cloudbet nested event fixture is parsed');
 assert.equal(incidentFixtureMatches(kokosaRow,cloudbet[0]),true,
  'Cloudbet aliases resolve to the same Kokosa match');
