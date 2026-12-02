@@ -16,7 +16,7 @@ import {mergeFotMobCornerTimelines} from './fotmob-corner-timeline-merge.mjs';
 import {liveScoreFixtures,cloudbetFixtures,worldCupScoreboardFixtures,worldCupMetaIsFresh,worldCupLeagueIsAvailable,
  normalizeTriggeredIncidentPayload,incidentFixtureMatches} from './triggered-live-incidents.mjs';
 const query=async(...a)=>(await import('../db.mjs')).query(...a);
-const specs={bsd:{base:'https://sports.bzzoiro.com/api/v2',env:'BSD_API_KEY',header:'Authorization',prefix:'Token ',day:1000,month:14000},worldcup26:{base:'https://worldcup26.ir',day:500,month:10000,incidentOnly:true},livescore:{base:'https://prod-cdn-public-api.lsmedia1.com',day:500,month:6000,incidentOnly:true},cloudbet:{base:'https://www.cloudbet.com/sports-api/c/v6/sports',day:500,month:6000,incidentOnly:true},sportapi:{base:'https://sportapi.ai/api',env:'SPORTAPI_API_KEY',header:'X-Api-Key',day:2000,month:14000},goalapi:{base:'https://api.goal-api.com/v1',env:'GOALAPI_API_KEY',header:'Authorization',prefix:'Bearer ',day:1000,month:31000},apifootball:{base:'https://v3.football.api-sports.io',env:'APIFOOTBALL_API_KEY',header:'x-apisports-key',day:100,month:3100}};
+const specs={bsd:{base:'https://sports.bzzoiro.com/api/v2',env:'BSD_API_KEY',header:'Authorization',prefix:'Token ',day:1000,month:14000},worldcup26:{base:'https://worldcup26.ir',day:500,month:10000,incidentOnly:true},livescore:{base:'https://prod-cdn-public-api.lsmedia1.com',day:500,month:6000,incidentOnly:true},cloudbet:{base:'https://www.cloudbet.com/sports-api/c/v6/sports',env:'CLOUDBET_API_KEY',header:'X-API-Key',optionalEnv:true,day:500,month:6000,incidentOnly:true},sportapi:{base:'https://sportapi.ai/api',env:'SPORTAPI_API_KEY',header:'X-Api-Key',day:2000,month:14000},goalapi:{base:'https://api.goal-api.com/v1',env:'GOALAPI_API_KEY',header:'Authorization',prefix:'Bearer ',day:1000,month:31000},apifootball:{base:'https://v3.football.api-sports.io',env:'APIFOOTBALL_API_KEY',header:'x-apisports-key',day:100,month:3100}};
 const refreshMs=10*60*1000;
 // Zizobet owns the bookmaker offers, prices, live status, score and goal chronology.
 // FotMob supplies independently fixture-matched corner and card chronology
@@ -160,12 +160,17 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const id=encodeURIComponent(String(fixture.id));
    const settled=await Promise.allSettled([
     api('livescore','/v1/api/app/scoreboard/soccer/'+id+'?locale=en',0),
+    api('livescore','/v1/api/app/incidents/soccer/'+id+'?locale=en',0),
     api('livescore','/v1/api/app/statistics/soccer/'+id,0)
    ]);
-   const [scoreboard,statistics]=settled.map(item=>item.status==='fulfilled'?item.value:null);
-   if(!scoreboard&&!statistics)throw Error('LIVESCORE_DETAILS_UNAVAILABLE');
+   const [scoreboard,incidents,statistics]=settled.map(item=>item.status==='fulfilled'?item.value:null);
+   if(!scoreboard&&!incidents&&!statistics)throw Error('LIVESCORE_DETAILS_UNAVAILABLE');
    const board=scoreboard?.Event??scoreboard?.event??scoreboard?.data?.Event??scoreboard?.data??scoreboard;
-   const detail=board&&typeof board==='object'?board:{};
+   const incident=incidents?.data??incidents;
+   const detail={...(board&&typeof board==='object'?board:{}),
+    Incs:incident?.Incs??incident?.incs??incident?.Event?.Incs??incident?.event?.Incs??
+      board?.Incs??board?.incs??board?.Event?.Incs??board?.event?.Incs,
+    incidentPayload:incident,scoreboardPayload:scoreboard};
    const detailCandidates=board?liveScoreFixtures({Stages:[{Events:[board]}]}):[];
    if(detailCandidates.length){
     const matched=uniqueIncidentFixture(row,detailCandidates);
@@ -175,7 +180,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    }
    const evidence=normalizeTriggeredIncidentPayload('livescore',fixture,detail,statistics);
    evidence.payload.requestErrors=settled.map((item,index)=>item.status==='rejected'
-    ?['scoreboard','statistics'][index]+':'+String(item.reason?.message??'unavailable'):null).filter(Boolean);
+    ?['scoreboard','incidents','statistics'][index]+':'+String(item.reason?.message??'unavailable'):null).filter(Boolean);
    evidence.payload.trigger={matchId:Number(row.match_id),observedAt:new Date(now()).toISOString()};
    await rememberIncidentSource(row.match_id,'livescore',fixture,evidence);
    return evidence;
@@ -359,7 +364,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   const flight=performApi(provider,path,ttl).finally(()=>httpFlights.delete(key));httpFlights.set(key,flight);return flight;
  }
  async function performApi(provider,path,ttl=0){
-  const s=specs[provider];if(s.env&&!env[s.env])throw Error('STATS_NOT_CONFIGURED');
+  const s=specs[provider];if(s.env&&!s.optionalEnv&&!env[s.env])throw Error('STATS_NOT_CONFIGURED');
   const key='http:'+provider+':'+path,cached=ttl?await read(key):null;
   if(cached&&now()-cached.at<ttl)return cached.data;
   const blocked=await read('blocked:'+provider);if(blocked?.until>now())throw Error('STATS_PAUSED');
@@ -374,7 +379,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   if(exhausted.length){await write('blocked:'+provider,{until:Math.max(...exhausted.map(x=>x.until))});throw Error('STATS_QUOTA');}
   // Reserve before sending: errors/timeouts count too, including after restarts.
   for(const limit of limits){try{await reserve(provider,limit.period,limit.limit);}catch(e){if(e.message==='STATS_QUOTA')await write('blocked:'+provider,{until:limit.until});throw e;}}
-  const headers=s.header?{[s.header]:(s.prefix??'')+env[s.env]}:{};
+  const headers=s.header&&env[s.env]?{[s.header]:(s.prefix??'')+env[s.env]}:{};
   health.providers[provider]={...(health.providers[provider]??{}),lastRequestAt:new Date(now()).toISOString()};
   const url=/^https?:\\/\\//i.test(String(path))?String(path):s.base+path;
   const r=await request(url,{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0 KokosaStats/1.0',...headers},signal:AbortSignal.timeout(12000)});
