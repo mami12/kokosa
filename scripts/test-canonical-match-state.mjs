@@ -82,4 +82,5 @@ assert.equal(pending.final_result.status,'unavailable');
 assert.equal(pending.per_market_readiness.fullTimeScore,false);
 assert.equal(pending.penalties,null);
 
+assert.equal(unconfirmedHalf.evidence.halfTime,null);
 console.log('PASS canonical match state keeps score, periods, counter proof, chronology and shootout evidence distinct');
