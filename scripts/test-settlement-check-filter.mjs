@@ -71,8 +71,10 @@ console.log('PASS settlement-check bulk quote freshness and active-status filter
 // The admin settlement-check path must request each selected fixture's full
 // market snapshot, then serialize all stored offers (not the homepage subset).
 const adminSource=fs.readFileSync(new URL('../server/ledger/admin.mjs',import.meta.url),'utf8');
-assert.match(adminSource,/await refreshAll\?\.\(ids\)/,
- 'the settlement check must await a full-detail refresh for the selected fixtures');
+assert.match(adminSource,/Promise\.all\(ids\.map\(async id/,
+ 'the settlement check must isolate refresh work per selected fixture');
+assert.match(adminSource,/await refreshAll\?\.\(\[id\]\)/,
+ 'each selected fixture must receive an awaited full-detail refresh');
 assert.match(adminSource,/withOdds\(rows,\s*Date\.now\(\),\s*\{\s*board:\s*false\s*\}\)/,
  'the settlement check must serialize all available markets, not the board projection');
 assert.match(adminSource,/loadMatchDetailsFully\s*\?\?/,
