@@ -1849,9 +1849,14 @@ export async function settleVerifiedHalftimes({
  for(const line of rows){
   const status=gradeAtVerifiedHalfTime(line,line);
   if(!status){held++;continue;}
+  const auditResult={...line,source:'ZIZOBET',
+   _halfTimeEvidenceSource:String(line.halftime_source??'ZIZOBET'),
+   _halfTimeEvidenceFirstSeenAt:line.first_seen_at??null,
+   _halfTimeEvidenceConfirmedAt:line.confirmed_at??null,
+   _halfTimeEvidence:line.halftime_evidence??null};
   proposals.push({lineId:line.id,ticketId:line.ticket_id,status,
-   settledOdds:settledOddsFor(line,line,status),line,result:line,
-   audit:settlementAuditForLine(line,line,status)});
+   settledOdds:settledOddsFor(line,line,status),line,result:auditResult,
+   audit:settlementAuditForLine(line,auditResult,status)});
  }
  const changed=await applyLineUpdates(proposals,{update});
  const tickets=new Set(changed.map(row=>row.ticket_id));
@@ -1882,7 +1887,8 @@ function settlementAuditForLine(line,result,status){
  const eventKind=String(line?.live_contract?.event??'');
  const eventSources=eventKind?(result?._settlementEventSources?.[eventKind]??[]):[];
  const penaltySource=String(result?.penaltyShootout?.source??'').toUpperCase();
- const sources=new Set([primarySource==='FEED'?'ZIZOBET':primarySource,...eventSources,penaltySource]);
+ const halfTimeSource=String(result?._halfTimeEvidenceSource??'').toUpperCase();
+ const sources=new Set([primarySource==='FEED'?'ZIZOBET':primarySource,...eventSources,penaltySource,halfTimeSource]);
  for(const field of fields){
   const stat=result?.statistics?.[field]??(field==='corners'?{home:result?.corners_home,away:result?.corners_away}:field==='cards'?{home:result?.cards_home,away:result?.cards_away}:null);
   const providerFacts=result?._settlementSources?.[field]??[];
@@ -1903,6 +1909,12 @@ function settlementAuditForLine(line,result,status){
   statistics,statisticsReview:{status:review.status??null,checkedAt:review.checkedAt??null,
    conflicts:Object.fromEntries(fields.filter(field=>review.conflicts?.[field]).map(field=>[field,review.conflicts[field]]))},
   ...(result?.penaltyShootout?{penaltyShootout:result.penaltyShootout}:{}),
+  ...(halfTimeSource?{halfTimeEvidence:{
+   source:halfTimeSource,
+   firstSeenAt:result?._halfTimeEvidenceFirstSeenAt??null,
+   confirmedAt:result?._halfTimeEvidenceConfirmedAt??null,
+   proof:result?._halfTimeEvidence??null
+  }}:{}),
   events:eventKind?{
    kind:eventKind,source:eventSources.length===1?eventSources[0]:eventSources.length?eventSources.join('+'):null,
    providers:eventSources,
@@ -2132,7 +2144,10 @@ export async function settleMatch(matchId) {
          (result.half_home_score==null||Number(result.half_home_score)===half.home)&&
          (result.half_away_score==null||Number(result.half_away_score)===half.away)){
         result={...result,half_home_score:half.home,half_away_score:half.away,
-          _halfTimeEvidenceSource:half.source};
+          _halfTimeEvidenceSource:half.source,
+          _halfTimeEvidenceFirstSeenAt:half.firstSeenAt??null,
+          _halfTimeEvidenceConfirmedAt:half.confirmedAt??null,
+          _halfTimeEvidence:half.evidence??null};
       }
     }catch(error){
       console.warn('[settle] verified halftime reconstruction failed for',matchId,error?.message);
@@ -2203,6 +2218,21 @@ export async function settleMatch(matchId) {
     const settlementLine=recoveredEventContract?
       {...line,live_contract:recoveredEventContract,
        accepted_contract:{...accepted,settlementHold:null}}:line;
+    const dashboardHalfHandled=result?._halfTimeEvidenceSource==='ZIZOBET_DASHBOARD'&&
+      firstHalfScoreOnly(settlementLine);
+    if(dashboardHalfHandled){
+      status=gradeAtVerifiedHalfTime(settlementLine,{
+        home_team:result.home_team,away_team:result.away_team,
+        half_home_score:result.half_home_score,half_away_score:result.half_away_score,
+        confirmed_at:result._halfTimeEvidenceConfirmedAt,
+        first_seen_at:result._halfTimeEvidenceFirstSeenAt,
+        statistics:result.statistics??{}
+      });
+      if(!['WON','LOST','VOID'].includes(status)){
+        unresolved.push({line,result});
+        continue;
+      }
+    }
     // A frozen event contract is graded against PostgreSQL provider facts,
     // never parsed from a translated/displayed name at settlement time.
     // Simple full-time corner Over/Under quotes use the final aggregate
