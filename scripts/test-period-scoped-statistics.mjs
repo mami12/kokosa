@@ -170,6 +170,11 @@ assert.equal(gradeStatisticLine(extraCards,extra),'WON');
 assert.equal(gradeStatisticLine(penaltyCards,penalties),'WON');
 
 assert.deepEqual(cornerTotalContract({market_name:'Total Corners'}),{scope:'total',line:null,period:0});
+assert.deepEqual(cornerTotalContract({market_name:'Total Corners awayteam',line:'3.5',period:0}),
+ {scope:'away',line:null,period:0});
+const awayCorners={market_name:'Total Corners awayteam',outcome_name:'Under',outcome_key:'Under',line:'3.5',period:0};
+assert.equal(gradeLine(awayCorners,{source:'ZIZOBET',home_score:3,away_score:3,corners_home:7,corners_away:4}),'LOST');
+
 assert.equal(cornerTotalContract({market_name:'Extra Time - Total Corners'}).period,3);
 assert.equal(cornerTotalContract({market_name:'Penalty Shootout - Total Corners'}).period,4);
 assert.equal(cornerTotalContract({market_name:'After Extra Time - Total Corners'}).period,0);
