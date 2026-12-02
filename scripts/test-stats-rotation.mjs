@@ -212,7 +212,7 @@ try{
  // Opening a detail without an active ticket must not spend provider quota.
  {const h=await harness();h.service.warm(row());await h.service.warmStatistics(row());assert.equal(h.calls.length,0,'unbet detail views do not trigger supplemental APIs');h.advance(tenMinutes);h.service.warm(row());await h.service.warmStatistics(row());assert.equal(h.calls.length,0,'unbet detail views remain excluded');h.verify();}
  // An active ticket authorizes provider recovery; an unbet detail does not.
- {const h=await harness();await h.bet(101);await h.service.update(row(),true);assert.ok(h.calls.length>0,'an active ticket enables supplemental provider recovery');h.verify();}
+ {const h=await harness({env:{BSD_API_KEY:'test-key'}});await h.bet(101);await h.service.update(row(),true);assert.ok(h.calls.length>0,'an active ticket with a configured alternative provider enables recovery');h.verify();}
  // Unbet fixtures never fan out, even when several details are opened concurrently.
  {const rows=[row(),row(102),row(103)],h=await harness({rows});for(const r of rows)h.service.warm(r);await Promise.all(rows.map(r=>h.service.warmStatistics(r)));assert.equal(h.calls.length,0,'unbet detail views are not provider-watch subscriptions');h.verify();}
  {const r=row(101,{service:'PREMATCH'}),h=await harness({rows:[r]});h.service.warm(r);await h.service.warmStatistics(r);assert.equal(h.calls.length,0,'unbet prematch detail does not start enrichment');const count=h.calls.length;h.advance(12*60000+1);await h.service.tick();assert.equal(h.calls.length,count,'unbet prematch remains excluded');h.verify();}
