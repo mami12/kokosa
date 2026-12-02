@@ -291,20 +291,25 @@ export function buildCanonicalMatchState(matchId,data={}) {
  * Get the current match state once for a settlement decision. Admin list APIs
  * can pass the same preloaded evidence into buildCanonicalMatchState above.
  */
-export async function getCanonicalMatchState(matchId,{execute=query,preloaded=null}={}) {
+export async function getCanonicalMatchState(matchId,{
+ execute=query,preloaded=null,includeEvidence=true,includePenalty=true
+}={}) {
  const id=Number(matchId);
  if(!Number.isSafeInteger(id)||id<=0)return null;
  if(preloaded)return buildCanonicalMatchState(id,preloaded);
  const result=await getResult(id,{execute});
  if(!result)return null;
- const [penalties,halfTime,coverageRows,observationRows,snapshotRows,eventRows]=await Promise.all([
-  getPenaltyShootoutResult(id,{execute}).catch(()=>null),
+ const penaltyPromise=includePenalty
+  ?getPenaltyShootoutResult(id,{execute}).catch(()=>null):Promise.resolve(null);
+ const evidencePromise=includeEvidence?Promise.all([
   execute("select match_id,home_team,away_team,half_home_score,half_away_score,source,first_seen_at,confirmed_at,statistics,evidence from app_match_half_result where match_id=$1 and confirmed_at is not null",[id]).then(r=>r.rows[0]??null).catch(()=>null),
   execute("select provider,kind,through_minute,complete,confirmed_at,count_home,count_away,card_colors_verified,dashboard_count_home,dashboard_count_away,dashboard_yellow_home,dashboard_yellow_away,dashboard_red_home,dashboard_red_away,dashboard_count_complete,dashboard_count_confirmed_at from app_match_event_coverage where match_id=$1",[id]).then(r=>r.rows).catch(()=>[]),
-  execute("select id,observation_type,kind,team,card_color,observed_at,observed_clock_minute,observed_clock_second,before_count,after_count,counter_ordinal,phase,display_minute,event_minute,event_seconds,provider_event_id,player_name,status,confirmation_source,final_confirmation,final_confirmed_at,retracted_at,retraction_reason from app_zizobet_dashboard_observation where match_id=$1 order by observed_at,id",[id]).then(r=>r.rows).catch(()=>[]),
+  execute("select id,observation_type,kind,team,card_color,observed_at,observed_clock_minute,observed_clock_second,before_count,after_count,counter_ordinal,phase,display_minute,event_minute,event_seconds,provider_event_id,player_name,minute_source,supplemental_player_name,supplemental_verified,supplemental_own_goal,supplemental_penalty,status,confirmation_source,final_confirmation,final_confirmed_at,retracted_at,retraction_reason,canonical_event_id from app_zizobet_dashboard_observation where match_id=$1 order by observed_at,id",[id]).then(r=>r.rows).catch(()=>[]),
   execute("select id,observed_at,phase,finished,observed_clock_minute,observed_clock_second,score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away,fouls_home,fouls_away from app_zizobet_dashboard_snapshot where match_id=$1 order by observed_at,id",[id]).then(r=>r.rows).catch(()=>[]),
-  execute("select f.provider,f.provider_event_id,f.kind,f.team,f.minute,f.seconds,f.player_name,f.player_id,f.card_color,f.own_goal,f.phase,f.active,c.confirmed_at as coverage_confirmed_at from app_match_event_fact f left join app_match_event_coverage c on c.match_id=f.match_id and c.provider=f.provider and c.kind=f.kind where f.match_id=$1 and f.active=true order by f.minute,f.seconds nulls last,f.provider_event_id",[id]).then(r=>r.rows).catch(()=>[])
- ]);
+  execute("select f.provider,f.provider_event_id,f.kind,f.team,f.minute,f.seconds,f.player_name,f.player_id,f.card_color,f.own_goal,f.phase,f.active,f.canonical_event_id,f.dashboard_observation_id,c.confirmed_at as coverage_confirmed_at from app_match_event_fact f left join app_match_event_coverage c on c.match_id=f.match_id and c.provider=f.provider and c.kind=f.kind where f.match_id=$1 and f.active=true order by f.minute,f.seconds nulls last,f.provider_event_id",[id]).then(r=>r.rows).catch(()=>[])
+ ]):Promise.resolve([null,[],[],[],[]]);
+ const [penalties,evidence]=await Promise.all([penaltyPromise,evidencePromise]);
+ const [halfTime,coverageRows,observationRows,snapshotRows,eventRows]=evidence;
  return buildCanonicalMatchState(id,{
   result,penalties,halfTime,coverage:coverageRows,observations:observationRows,
   snapshots:snapshotRows,eventFacts:eventRows
