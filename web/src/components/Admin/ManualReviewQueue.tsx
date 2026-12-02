@@ -136,6 +136,7 @@ type ReviewItem = {
   eventCoverage?: EventCoverage[];
   dashboardObservations?: DashboardObservation[];
   eventTimelineSource?: string;
+  canonicalMatchState?: Record<string, any> | null;
 };
 type Decision = { status: string; reason: string; source: string };
 
@@ -353,11 +354,14 @@ function PlacementEvidence({ item }: { item: ReviewItem }) {
   );
 }
 
-function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTeamName' | 'awayTeamName' | 'eventTimeline' | 'eventCoverage' | 'dashboardObservations' | 'penaltyShootoutResult' | 'placementSnapshot' | 'liveContract'> }) {
-  const events = item.eventTimeline ?? [];
+function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTeamName' | 'awayTeamName' | 'eventTimeline' | 'eventCoverage' | 'dashboardObservations' | 'penaltyShootoutResult' | 'placementSnapshot' | 'liveContract' | 'canonicalMatchState'> }) {
+  const canonicalEvidence = item.canonicalMatchState?.evidence;
+  const events = canonicalEvidence?.timeline ?? item.eventTimeline ?? [];
   const snapshot = item.placementSnapshot ?? (item.liveContract?.acceptedLiveSnapshot as PlacementSnapshot | undefined) ?? null;
-  const coverage = item.eventCoverage ?? [];
-  const dashboardObservations = item.dashboardObservations ?? [];
+  const coverage = canonicalEvidence?.eventCoverage
+    ? Object.values(canonicalEvidence.eventCoverage) as EventCoverage[]
+    : item.eventCoverage ?? [];
+  const dashboardObservations = canonicalEvidence?.dashboardObservations ?? item.dashboardObservations ?? [];
   const coverageLabels: Record<string, string> = { goal: 'Gola', corner: 'Kornera', card: 'Kartona', foul: 'Faulle' };
   const providerLabels: Record<string, string> = {
     zizobet: 'ZIZOBET · burimi kryesor',
