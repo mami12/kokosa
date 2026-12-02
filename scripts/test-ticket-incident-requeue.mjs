@@ -94,6 +94,16 @@ while(scoreboardCalls<1&&Date.now()<until)await new Promise(resolve=>setTimeout(
 assert.equal(scoreboardCalls,1,'the first coalesced request was completed');
 assert.equal(incidentCalls,1);
 assert.equal(statisticsCalls,1);
+const persistedUntil=Date.now()+5000;
+let persisted=0;
+while(persisted<1&&Date.now()<persistedUntil){
+ persisted=Number((await database.query(
+  'select count(*)::int as count from app_supplemental_match_snapshot where match_id=9001'
+ )).rows[0]?.count??0);
+ if(persisted<1)await new Promise(resolve=>setTimeout(resolve,10));
+}
+assert.equal(persisted,1,'the first provider snapshot was stored before the queued recheck');
+await new Promise(resolve=>setTimeout(resolve,0));
 
 scheduled[2].fired=true;
 scheduled[2].fn();
