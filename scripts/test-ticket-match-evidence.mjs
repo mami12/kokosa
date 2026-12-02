@@ -11,10 +11,18 @@ const tickets=[
   {id:'ticket-dashboard',lines:[
     {id:'line-a1',matchId:'8001',marketName:'Full Time Result'},
     {id:'line-a2',matchId:'8001',marketName:'Total Goals'},
+    {id:'line-a3',matchId:'8001',marketName:'Correct Score'},
+    {id:'line-a12',matchId:'8001',marketName:'Home Team Total Goals'},
+    {id:'line-a5',matchId:'8001',marketName:'1st Half Odd/Even'},
+    {id:'line-a6',matchId:'8001',marketName:'Half-Time / Full-Time'},
+    {id:'line-a7',matchId:'8001',marketName:'Goal Interval'},
+    {id:'line-a8',matchId:'8001',marketName:'Race to 5 Corners'},
+    {id:'line-a9',matchId:'8001',marketName:'Total Cards'},
+    {id:'line-a10',matchId:'8001',marketName:'Goals + Corners Combo'},
     {id:'line-b1',matchId:'8002',marketName:'Corners'}
   ]},
   {id:'ticket-timeline',lines:[
-    {id:'line-a3',matchId:'8001',marketName:'1st Half Odd/Even'}
+    {id:'line-a11',matchId:'8001',marketName:'Asian Handicap'}
   ]},
   {id:'ticket-other-user',lines:[
     {id:'line-a4',matchId:'8001',marketName:'Both Teams To Score'}
@@ -39,7 +47,8 @@ for(const ticket of [tickets[0],tickets[1],tickets[2]]){
 
 // Every market line links to the same fixture record, even when a ticket has
 // multiple markets for the same match. This avoids duplicating long timelines.
-assert.equal(tickets[0].lines[0].matchEvidenceKey,tickets[0].lines[1].matchEvidenceKey);
+assert.ok(tickets[0].lines.every(line=>line.matchEvidenceKey==='8001'||line.matchId==='8002'),
+  'all market families link to the match-level evidence record');
 assert.equal(tickets[0].lines[0].eventTimeline.length,1,
   'legacy first-line evidence is retained');
 assert.equal(tickets[0].lines[1].eventTimeline,undefined,
