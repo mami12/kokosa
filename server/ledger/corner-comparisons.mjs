@@ -51,6 +51,17 @@ export function parseCornerComparison(line){
   return team?{version:1,kind:'corner-comparison',event:'corner',
    mode:'wins-both',side:team}:null;
  }
+ // The catalogue's "Cornerbet" family is the provider's 1/X/2 most-corners
+ // result. A half-prefixed quote must use that half's verified chronology.
+ const cornerBet=title.match(/^(1st|first|2nd|second) half cornerbet$/);
+ if(cornerBet){
+  const half=/^(?:1st|first)$/.test(cornerBet[1])?1:2;
+  if(explicit!==0&&explicit!==half)return null;
+  const team=side(raw);
+  if(!team)return null;
+  return {version:1,kind:'corner-comparison',event:'corner',
+   mode:'period-result',half,side:team,drawOffered:true};
+ }
  if(scope)return null;
  if(/^most corners?$/.test(title)){
   const team=side(raw);
