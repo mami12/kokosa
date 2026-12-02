@@ -47,7 +47,7 @@ export function primaryLiveDecision(contract,frame){
  if(frame.source!=='zizobet'&&!dashboard)return null;
  // Dashboard counters have no chronological incidents. They can originate
  // only frozen counter-based sequence/race contracts, never other markets.
- if(dashboard&&!['sequence','race','half-race','half-next-event','window','window-total','nth-time','over','under','atLeast','exact','range','team-total-goals'].includes(contract.kind))return null;
+ if(dashboard&&!['sequence','race','half-race','half-next-event','window','window-total','nth-time','half-total','period-goal-total','over','under','atLeast','exact','range','team-total-goals'].includes(contract.kind))return null;
  const timed=['window','window-total','nth-time'].includes(contract.kind)&&contract.entryBaseline!=null;
  const timeline=timed||dashboard?null:gradeLiveContract(contract,frame,{ended:frame.ended===true});
  const delta=gradeFromAcceptedCounters(contract,frame);
