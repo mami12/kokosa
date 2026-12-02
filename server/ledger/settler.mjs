@@ -1785,9 +1785,9 @@ export function firstHalfScoreOnly(line){
  const statContract=statisticMarketContract(line);
  const halfMarketName=name.replace(/^(?:(?:first|1st|second|2nd)\s*half|1h|2h)\s*[-: ]*/i,'');
  const halfTeamCorner=parseTeamCountMarket({...line,market_name:halfMarketName,period:0});
- const saved=line.live_contract;
- const halfCounterContract=saved?.kind==='half-total'&&saved.half===1&&
-  ['goal','corner','card','foul'].includes(saved.event);
+ const halfSaved=line.live_contract;
+ const halfCounterContract=halfSaved?.kind==='half-total'&&halfSaved.half===1&&
+  ['goal','corner','card','foul'].includes(halfSaved.event);
  const aggregateHalfStatistic=(isStatisticMarket(line)&&statContract?.supported)||
   fullTimeAggregateCornerContract(line)?.period===1||halfTeamCorner?.event==='corner';
  const firstHalfGoalParity=line.live_contract?.kind==='half-parity'&&
