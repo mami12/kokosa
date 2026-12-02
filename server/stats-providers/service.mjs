@@ -147,22 +147,31 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   let fixture=await providerStoredFixture(row.match_id,'livescore');
   if(fixture&&incidentFixtureMatches(row,fixture))return fixture;
   const liveUrl='https://prod-cdn-mev-api.lsmedia1.com/api/v2/live/soccer/1?direction=down&locale=en';
-  let payload=await api('livescore',liveUrl,10000);
-  fixture=uniqueIncidentFixture(row,liveScoreFixtures(payload));
+  let payload=null;
+  try{payload=await api('livescore',liveUrl,10000);}catch{}
+  fixture=payload?uniqueIncidentFixture(row,liveScoreFixtures(payload)):null;
   if(fixture)return fixture;
   // Current public LiveScore app endpoint. Keep the user-provided lsmedia1
   // endpoint first, then fall back to the documented app/live route.
   payload=await api('livescore','https://prod-cdn-mev-api.livescore.com/v1/api/app/live/soccer/0?locale=en',10000);
   return uniqueIncidentFixture(row,liveScoreFixtures(payload));
  };
+ const liveScoreDetail=async path=>{
+  try{return await api('livescore',path,0);}
+  catch(primaryError){
+   // The lsmedia1 host is tried first (the supplied integration URL); the
+   // current public API host is a documented fallback for the same path.
+   return api('livescore','https://prod-cdn-public-api.livescore.com'+path,0);
+  }
+ };
  const collectLiveScoreIncident=async row=>{
   try{
    const fixture=await liveScoreFixtureFor(row);if(!fixture)return null;
    const id=encodeURIComponent(String(fixture.id));
    const settled=await Promise.allSettled([
-    api('livescore','/v1/api/app/scoreboard/soccer/'+id+'?locale=en',0),
-    api('livescore','/v1/api/app/incidents/soccer/'+id+'?locale=en',0),
-    api('livescore','/v1/api/app/statistics/soccer/'+id,0)
+    liveScoreDetail('/v1/api/app/scoreboard/soccer/'+id+'?locale=en'),
+    liveScoreDetail('/v1/api/app/incidents/soccer/'+id+'?locale=en'),
+    liveScoreDetail('/v1/api/app/statistics/soccer/'+id)
    ]);
    const [scoreboard,incidents,statistics]=settled.map(item=>item.status==='fulfilled'?item.value:null);
    if(!scoreboard&&!incidents&&!statistics)throw Error('LIVESCORE_DETAILS_UNAVAILABLE');
