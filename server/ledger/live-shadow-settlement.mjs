@@ -32,7 +32,7 @@ export async function createLiveSettlementPreviews({
   // no synthetic event list and cannot be used for arbitrary market grading.
   const dashboardCounterFrame=frame?.source==='zizobet-dashboard'&&
    frame.dashboardObservation===true&&
-   ['half-total','period-goal-total','over','under','atLeast','exact','range','team-total-goals'].includes(contract?.kind);
+   ['sequence','race','half-race','half-next-event','half-total','period-goal-total','over','under','atLeast','exact','range','team-total-goals'].includes(contract?.kind);
   if(!frame||(frame.source!=='zizobet'&&!dashboardCounterFrame)){
    await clear(row.line_id);held++;continue;
   }
