@@ -31,7 +31,7 @@ for (const b of blocks) {
   if (isNaN(orderNum)) continue;
 
   const titleLine = lines[1] || '';
-  const statusLine = [...lines].reverse().find(l => /^(?:Enabled|Hidden)$/.test(l)) ?? lines[lines.length - 1];
+  const statusLine = [...lines].reverse().map(l => l.match(/^(Enabled|Hidden)(?:\\s|$)/)?.[1]).find(Boolean) ?? lines[lines.length - 1];
 
   let cleanTitle = titleLine.replace(/^(?:Live|Pre-match)\s*·\s*/i, '').trim();
 
