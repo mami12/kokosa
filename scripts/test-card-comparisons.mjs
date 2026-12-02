@@ -164,8 +164,8 @@ assert.equal(gradeCardComparisonFacts(secondHalfMost,cards,{complete:true}),'WON
 const redHalfComparison=liveContract({market_name:'Highest scoring halve in red cards',outcome_name:'Draw'});
 assert.equal(gradeCardComparisonFacts(redHalfComparison,cards,{complete:true,cardColorsVerified:true}),'WON',
  'A tie in verified red-card counts between halves selects Draw');
-assert.equal(eventMarketRequirement({market_name:'Most Red Cards'}),'EVENT_SEQUENCE_DATA_REQUIRED');
-assert.equal(eventMarketRequirement({market_name:'1st half - Most cards'}),'EVENT_SEQUENCE_DATA_REQUIRED');
+assert.equal(eventMarketRequirement({market_name:'Most Red Cards'}),null);
+assert.equal(eventMarketRequirement({market_name:'1st half - Most cards'}),null);
 const firstHalfRequirement=marketEvidenceRequirement({
  market_name:'1st half - Most cards',live_contract:firstHalfMost
 });
