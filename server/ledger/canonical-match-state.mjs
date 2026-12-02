@@ -17,20 +17,24 @@ const normalizePhase=value=>{
  const token=String(value??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
  if(['1','1h','h1','first','firsthalf','1sthalf','half1','period1','ht'].includes(token))return 'first_half';
  if(['2','2h','h2','second','secondhalf','2ndhalf','half2','period2'].includes(token))return 'second_half';
+ if(['et','extratime','aet','overtime'].includes(token))return 'extra_time';
  if(['et1','extra1','extratime1','firstextratime','extra1sthalf'].includes(token))return 'extra_time_1';
  if(['et2','extra2','extratime2','secondextratime','extra2ndhalf'].includes(token))return 'extra_time_2';
  if(['penalties','penalty','shootout','penaltyshootout','penaltyshootoutphase'].includes(token))return 'penalties';
  return null;
 };
 const phaseOrder=value=>({
- first_half:0,second_half:1,extra_time_1:2,extra_time_2:3,penalties:4
+ first_half:0,second_half:1,extra_time:2,extra_time_1:2,extra_time_2:3,penalties:4
 })[normalizePhase(value)]??99;
 const eventTime=event=>{
- if(event?.seconds!=null&&Number.isFinite(Number(event.seconds)))return Number(event.seconds);
- if(event?.minute!=null&&Number.isFinite(Number(event.minute)))return Number(event.minute)*60;
- if(event?.observedClockMinute!=null&&Number.isFinite(Number(event.observedClockMinute)))
-  return Number(event.observedClockMinute)*60+Number(event.observedClockSecond??0);
- const observed=new Date(event?.observedAt??0).getTime();
+ // Provider seconds are elapsed match seconds; Dashboard clock is converted
+ // from its exact minute:second match time, never from wall-clock poll time.
+ if(event?.seconds!=null&&Number.isFinite(Number(event.seconds))&&Number(event.seconds)>=0)
+  return Number(event.seconds);
+ const minute=event?.minute??event?.observedClockMinute;
+ if(minute!=null&&Number.isFinite(Number(minute))&&Number(minute)>=0)
+  return Number(minute)*60+Math.max(0,Math.min(59,Number(event?.observedClockSecond??0)||0));
+ const observed=event?.observedAt?new Date(event.observedAt).getTime():NaN;
  return Number.isFinite(observed)?observed/1000:Number.MAX_SAFE_INTEGER;
 };
 const sortEvents=events=>[...(events??[])].sort((a,b)=>
@@ -117,6 +121,7 @@ function canonicalEvent(row) {
   kind:String(row.kind??''),
   team:row.team??null,minute:count(row.minute),seconds:row.seconds==null?null:Number(row.seconds),
   phase:normalizePhase(row.phase),phaseOrder:phaseOrder(row.phase),
+  minuteSource:row.minute_source??row.minuteSource??null,
   observedAt:row.observed_at??row.observedAt??null,
   observedClockMinute:count(row.observed_clock_minute??row.observedClockMinute),
   observedClockSecond:count(row.observed_clock_second??row.observedClockSecond),
@@ -202,16 +207,22 @@ export function buildCanonicalMatchState(matchId,data={}) {
   ['confirmed-by-stable-dashboard','confirmed-by-final-result','timeline-confirmed'].includes(row.status)&&
   !row.retractedAt&&['goal','corner','card','foul'].includes(row.kind)&&
   ['home','away'].includes(String(row.team))&&row.counterOrdinal!=null
- ).map(row=>({
-  id:'zizobet-dashboard:'+row.id,provider:'zizobet-dashboard',kind:row.kind,team:row.team,
-  minute:row.eventMinute,seconds:row.eventSeconds,phase:row.phase,
-  player:row.supplementalVerified?row.supplementalPlayerName:row.playerName,
-  cardColor:row.cardColor,ownGoal:row.supplementalOwnGoal,
-  status:'confirmed',confirmed:true,observedAt:row.observedAt,
-  observedClockMinute:row.observedClockMinute,observedClockSecond:row.observedClockSecond,
-  counterOrdinal:row.counterOrdinal,canonicalEventId:row.canonicalEventId??null,
-  minuteSource:row.minuteSource??'zizobet_dashboard'
- }));
+ ).map(row=>{
+  const eventMinute=row.eventMinute??row.displayMinute??row.observedClockMinute;
+  const eventSeconds=row.eventSeconds??(eventMinute==null?null:
+   Number(eventMinute)*60+Number(row.observedClockSecond??0));
+  return {
+   id:'zizobet-dashboard:'+row.id,provider:'zizobet-dashboard',kind:row.kind,team:row.team,
+   // Dashboard match clock is the event time; retain its source and exact seconds.
+   minute:eventMinute,seconds:eventSeconds,phase:row.phase,
+   player:row.supplementalVerified?row.supplementalPlayerName:row.playerName,
+   cardColor:row.cardColor,ownGoal:row.supplementalOwnGoal,
+   status:'confirmed',confirmed:true,observedAt:row.observedAt,
+   observedClockMinute:row.observedClockMinute,observedClockSecond:row.observedClockSecond,
+   counterOrdinal:row.counterOrdinal,canonicalEventId:row.canonicalEventId??null,
+   minuteSource:row.minuteSource??'zizobet_dashboard'
+  };
+ });
  const combinedEvents=[...eventFacts,...timelineEvents,...dashboardEvents];
  const byIdentity=new Map();
  for(const event of combinedEvents){
