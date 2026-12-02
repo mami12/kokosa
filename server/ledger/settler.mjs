@@ -696,7 +696,7 @@ const isSecondHalfLine = (marketName = '') =>
  * totals when its period is 1H/2H.
  */
 export function scorePeriodOf(line={}) {
- const market=String(line.market_name??line.marketName??'').toLowerCase();
+ const market=String(line.market_name??line.marketName??'').toLowerCase().replace(/^\s*\*+\s*/,'').trim();
  if(/\bafter\s+(?:the\s+)?extra\s+time\b|\bincluding\s+extra\s+time\b/.test(market))return 0;
  if(/\b(?:penalt(?:y|ies)\s*(?:shoot\s*out|time|kicks?)|shootout)\b/.test(market))return 4;
  if(/\b(?:extra\s+time|overtime|aet)\b/.test(market))return 3;
@@ -729,6 +729,7 @@ function gradeFinalTeamCornerMarket(line,result){
  const period=scorePeriodOf(line);
  if(period===null)return undefined;
  const marketName=String(line?.market_name??line?.marketName??'')
+  .replace(/^\s*\*+\s*/,'')
   .replace(/^(?:(?:first|1st|second|2nd)\s*half|1h|2h|extra\s+time|overtime|aet|penalt(?:y|ies)\s*(?:shoot\s*out|time|kicks?)|shootout)\s*[-: ]*/i,'');
  const contract=parseTeamCountMarket({...line,market_name:marketName,period:0});
  if(!contract||contract.event!=='corner')return undefined;
@@ -930,13 +931,13 @@ export function isAggregateStatisticSettlement(line,result){
 
 export function hasRequiredSettlementEvidence(line, result) {
   line=withFrozenPeriod(line);
-  line={...line,market_name:String(line.market_name??'').replace(/^\s*\*+\s*/,'').trim()};
   result=projectSettlementResult(line,result);
   if(String(result?.source??'').toUpperCase()==='FEED'&&settlementStatisticFields(line).length&&!result?._zizobetVerified)return false;
-  // A native quote awaiting rule review must never be graded by a
-  // coincidentally similar legacy market-name fallback.
+  // Compare held tickets against their exact accepted provider title first.
+  // Display markers such as "*" are stripped only after immutable identity checks.
   if(line?.accepted_contract?.settlementHold)
     return (gradeHeldNativeCombo(line,result)??gradeVerifiedHeldNativeFinalRule(line,result))!==null;
+  line={...line,market_name:String(line.market_name??'').replace(/^\s*\*+\s*/,'').trim()};
   const aggregateCornerStatus=gradeFinalAggregateCornerTotal(line,result);
   if(aggregateCornerStatus!==undefined)
     return ['WON','LOST','VOID'].includes(aggregateCornerStatus);
@@ -1097,11 +1098,11 @@ export function gradeVerifiedHeldNativeFinalRule(line,result){
 
 export function gradeLine(line, result) {
   line=withFrozenPeriod(line);
-  line={...line,market_name:String(line.market_name??'').replace(/^\s*\*+\s*/,'').trim()};
   result=projectSettlementResult(line,result);
   if(String(result?.source??'').toUpperCase()==='FEED'&&settlementStatisticFields(line).length&&!result?._zizobetVerified)return null;
   if(line?.accepted_contract?.settlementHold)
     return gradeHeldNativeCombo(line,result)??gradeVerifiedHeldNativeFinalRule(line,result);
+  line={...line,market_name:String(line.market_name??'').replace(/^\s*\*+\s*/,'').trim()};
   if(isBookingBetMarket(line))return gradeBookingBet(line,result);
   const aggregateCornerStatus=gradeFinalAggregateCornerTotal(line,result);
   if(aggregateCornerStatus!==undefined)return aggregateCornerStatus;
