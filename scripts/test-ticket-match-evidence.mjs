@@ -32,7 +32,11 @@ const tickets=[
 attachTicketMatchEvidence(tickets,{
   coverageByMatch:new Map([['8001',coverageA],['8002',[]]]),
   timelineByMatch:new Map([['8001',timelineA],['8002',timelineB]]),
-  dashboardByMatch:new Map([['8001',dashboardA],['8002',dashboardB]])
+  dashboardByMatch:new Map([['8001',dashboardA],['8002',dashboardB]]),
+  penaltyByMatch:new Map([['8001',{
+    home_team:'CE Europa',away_team:'Rayo Vallecano',home_score:4,away_score:3,
+    base_home_score:4,base_away_score:4,source:'ZIZOBET',recorded_at:'2026-12-02T10:00:00Z'
+  }]])
 });
 
 // Both tickets for the same fixture must expose the identical shared proof.
@@ -47,6 +51,10 @@ for(const ticket of [tickets[0],tickets[1],tickets[2]]){
   assert.equal(canonical.match_id,'8001');
   assert.equal(canonical.evidence.dashboardObservations.length,dashboardA.length);
   assert.deepEqual(canonical.evidence.timeline,timelineA);
+  assert.deepEqual(ticket.lines[0].penaltyShootoutResult,{
+    homeTeam:'CE Europa',awayTeam:'Rayo Vallecano',homeScore:4,awayScore:3,
+    baseHomeScore:4,baseAwayScore:4,source:'ZIZOBET',recordedAt:'2026-12-02T10:00:00Z'
+  });
   assert.equal(ticket.lines[0].matchEvidenceKey,'8001');
 }
 
@@ -64,4 +72,4 @@ assert.deepEqual(
   'one ticket can carry separate proof for multiple fixtures'
 );
 
-console.log('PASS ticket match evidence: shared across tickets, users and all market lines');
+console.log('PASS ticket match evidence: shared across tickets, users, markets and separate shootout result');
