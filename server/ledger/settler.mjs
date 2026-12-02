@@ -702,7 +702,7 @@ export function scorePeriodOf(line={}) {
  // ET-labelled markets use their own period evidence path. Every other
  // market defaults to regulation time even when the provider's numeric period
  // field is stale or uses an unknown code such as 3 for a non-ET market.
- if(/\b(?:extra\s*time|overtime|aet|penalt(?:y|ies)\s+shootout)\b/i.test(market))return null;
+ if(/\b(?:extra[\s-]*time|overtime|aet|et|penalt(?:y|ies)\s+shootout)\b/i.test(market))return null;
  const raw=line.period??line.accepted_contract?.providerPeriod??0;
  const value=Number(raw),period=Number.isInteger(value)&&[1,2].includes(value)?value:0;
  const first=isFirstHalfLine(market),second=isSecondHalfLine(market);
