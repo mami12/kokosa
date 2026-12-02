@@ -306,7 +306,10 @@ assert.ok(adminQueueUi.includes('Numëruesi final i konfirmuar') &&
 assert.ok(adminQueueUi.includes("{ kind: 'corner', label: 'Kornera' }") &&
  adminQueueUi.includes("{ kind: 'card', label: 'Kartona' }"),
  'the grouped audit verifies corners and cards as separate categories');
-assert.ok(adminRoutesSource.includes('line.eventCoverage=byMatch.get(String(line.matchId))??[]'),
- 'the all-ticket endpoint attaches event coverage to settled as well as pending tickets');
+assert.ok(adminRoutesSource.includes('attachTicketMatchEvidence(tickets,'),
+ 'the all-ticket endpoint attaches shared match evidence to settled as well as pending tickets');
+const matchEvidenceSource=readFileSync(new URL('../server/ledger/ticket-match-evidence.mjs',import.meta.url),'utf8');
+assert.ok(matchEvidenceSource.includes('matchEvidenceById'),
+ 'each ticket receives a canonical match evidence map independent of the first ticket in the result list');
 
 console.log('PASS manual review queue and selection-specific audited decisions; no real wallet writes');
