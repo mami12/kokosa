@@ -2105,31 +2105,30 @@ export async function settleMatch(matchId) {
   let result=canonicalState?.result??null;
   if (!result) return { matchId: String(matchId), settled: 0, reason: 'no result stored yet' };
 
-  if (result.home_score != null && result.away_score != null) {
-    if (!result.first_team_to_score || !result.last_team_to_score) {
-      try {
-        const facts = (await query(`
-          select team, coalesce(seconds, minute*60) as sec
-          from app_match_event_fact
-          where match_id = $1 and kind = 'goal' and active
-          order by sec asc
-        `, [Number(matchId)])).rows;
-        if (facts.length) {
-          result.first_team_to_score = facts[0].team;
-          result.last_team_to_score = facts[facts.length - 1].team;
-        } else {
-          const zizo = (await query(`
-            select team, minute
-            from app_zizobet_match_incident
-            where match_id = $1 and kind = 'goal' and active
-            order by minute asc
-          `, [Number(matchId)])).rows;
-          if (zizo.length) {
-            result.first_team_to_score = zizo[0].team;
-            result.last_team_to_score = zizo[zizo.length - 1].team;
-          }
-        }
-      } catch (_) {}
+  if (result.home_score != null && result.away_score != null &&
+      (!result.first_team_to_score || !result.last_team_to_score)) {
+    // First/last-goal fields are derived only from one complete, confirmed
+    // chronology that reconciles exactly to the final per-team goal totals.
+    // A partial Dashboard delta list or an aggregate 0->2 correction cannot
+    // establish the first/last individual goal.
+    const coverage=canonicalState?.evidence?.eventCoverage??{};
+    const completeGoalProviders=Object.values(coverage)
+      .filter(row=>row.kind==='goal'&&row.complete===true&&row.confirmed===true)
+      .map(row=>String(row.provider??'').toLowerCase())
+      .sort((a,b)=>(['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(a)<0?99:['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(a))-
+        (['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(b)<0?99:['zizobet','zizobet-dashboard','bsd','fotmob'].indexOf(b)));
+    for(const provider of completeGoalProviders){
+      const goals=(canonicalState?.events??[]).filter(event=>
+        String(event.provider??'').toLowerCase()===provider&&event.kind==='goal'&&
+        ['home','away'].includes(event.team)&&event.confirmed===true&&
+        event.minute!=null&&event.seconds!=null);
+      const home=goals.filter(event=>event.team==='home').length;
+      const away=goals.filter(event=>event.team==='away').length;
+      if(goals.length!==Number(result.home_score)+Number(result.away_score)||
+         home!==Number(result.home_score)||away!==Number(result.away_score))continue;
+      if(!result.first_team_to_score)result.first_team_to_score=goals[0].team;
+      if(!result.last_team_to_score)result.last_team_to_score=goals[goals.length-1].team;
+      break;
     }
   }
 
