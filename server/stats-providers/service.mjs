@@ -13,7 +13,7 @@ import {apiFootballTimedIncidents,bsdTimedIncidents,sportApiTimedIncidents,goalA
 import {supplementalRefreshMs,fixtureLive,prematchSoon,sportingFingerprint} from './realtime-policy.mjs';
 import {historicalTimedEventCounters} from './historical-timed-event-counters.mjs';
 import {mergeFotMobCornerTimelines} from './fotmob-corner-timeline-merge.mjs';
-import {liveScoreFixtures,cloudbetFixtures,worldCupScoreboardFixtures,worldCupMetaIsFresh,
+import {liveScoreFixtures,cloudbetFixtures,worldCupScoreboardFixtures,worldCupMetaIsFresh,worldCupLeagueIsAvailable,
  normalizeTriggeredIncidentPayload,incidentFixtureMatches} from './triggered-live-incidents.mjs';
 const query=async(...a)=>(await import('../db.mjs')).query(...a);
 const specs={bsd:{base:'https://sports.bzzoiro.com/api/v2',env:'BSD_API_KEY',header:'Authorization',prefix:'Token ',day:1000,month:14000},worldcup26:{base:'https://worldcup26.ir',day:500,month:10000,incidentOnly:true},livescore:{base:'https://prod-cdn-public-api.lsmedia1.com',day:500,month:6000,incidentOnly:true},cloudbet:{base:'https://www.cloudbet.com/sports-api/c/v6/sports',day:500,month:6000,incidentOnly:true},sportapi:{base:'https://sportapi.ai/api',env:'SPORTAPI_API_KEY',header:'X-Api-Key',day:2000,month:14000},goalapi:{base:'https://api.goal-api.com/v1',env:'GOALAPI_API_KEY',header:'Authorization',prefix:'Bearer ',day:1000,month:31000},apifootball:{base:'https://v3.football.api-sports.io',env:'APIFOOTBALL_API_KEY',header:'x-apisports-key',day:100,month:3100}};
@@ -88,7 +88,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   const supplied=(Array.isArray(payload?.changes)?payload.changes:[]).filter(change=>
    ['goal','corner','card'].includes(String(change?.kind??'').toLowerCase())&&
    Number.isSafeInteger(Number(change?.beforeCount))&&Number.isSafeInteger(Number(change?.afterCount))&&
-   Number(change.afterCount)!==Number(change.beforeCount));
+   Number(change.afterCount)>Number(change.beforeCount));
   if(supplied.length)return supplied;
   const id=Number(payload?.matchId);
   if(!Number.isSafeInteger(id)||id<=0)return [];
@@ -157,24 +157,22 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const id=encodeURIComponent(String(fixture.id));
    const settled=await Promise.allSettled([
     api('livescore','/v1/api/app/scoreboard/soccer/'+id+'?locale=en',0),
-    api('livescore','/v1/api/app/incidents/soccer/'+id+'?locale=en',0),
     api('livescore','/v1/api/app/statistics/soccer/'+id,0)
    ]);
-   const [scoreboard,incidents,statistics]=settled.map(item=>item.status==='fulfilled'?item.value:null);
-   if(!scoreboard&&!incidents&&!statistics)throw Error('LIVESCORE_DETAILS_UNAVAILABLE');
+   const [scoreboard,statistics]=settled.map(item=>item.status==='fulfilled'?item.value:null);
+   if(!scoreboard&&!statistics)throw Error('LIVESCORE_DETAILS_UNAVAILABLE');
    const board=scoreboard?.Event??scoreboard?.event??scoreboard?.data?.Event??scoreboard?.data??scoreboard;
-   const incident=incidents?.data??incidents;
-   const detail={...(board&&typeof board==='object'?board:{}),
-    Incs:incident?.Incs??incident?.incs??board?.Incs??board?.incs,
-    incidentPayload:incident,scoreboardPayload:scoreboard};
+   const detail=board&&typeof board==='object'?board:{};
    const detailCandidates=board?liveScoreFixtures({Stages:[{Events:[board]}]}):[];
    if(detailCandidates.length){
     const matched=uniqueIncidentFixture(row,detailCandidates);
     if(!matched||String(matched.id)!==String(fixture.id))throw Error('LIVESCORE_DETAIL_IDENTITY_MISMATCH');
+   }else if(String(board?.Eid??board?.id??'')&&String(board?.Eid??board?.id??'')!==String(fixture.id)){
+    throw Error('LIVESCORE_DETAIL_ID_MISMATCH');
    }
    const evidence=normalizeTriggeredIncidentPayload('livescore',fixture,detail,statistics);
    evidence.payload.requestErrors=settled.map((item,index)=>item.status==='rejected'
-    ?['scoreboard','incidents','statistics'][index]+':'+String(item.reason?.message??'unavailable'):null).filter(Boolean);
+    ?['scoreboard','statistics'][index]+':'+String(item.reason?.message??'unavailable'):null).filter(Boolean);
    evidence.payload.trigger={matchId:Number(row.match_id),observedAt:new Date(now()).toISOString()};
    await rememberIncidentSource(row.match_id,'livescore',fixture,evidence);
    return evidence;
@@ -235,7 +233,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   try{
    const league=worldCupLeagueForRow(row);if(!league)return null;
    const meta=await api('worldcup26','/get/soccer/meta',60000);
-   if(!worldCupMetaIsFresh(meta,now(),5*60*1000)){
+   if(!worldCupMetaIsFresh(meta,now(),5*60*1000)||!worldCupLeagueIsAvailable(meta,league)){
     health.providers.worldcup26={...(health.providers.worldcup26??{}),lastError:'WORLDCUP26_META_STALE_OR_UNVERIFIED'};
     return null;
    }
