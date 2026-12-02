@@ -340,7 +340,7 @@ let first=await snapshot(8801,0,0,{home:0,away:0},{
 });
 assert.equal(first.snapshots,1);
 assert.equal(first.frames,0);
-const second=await snapshot(8801,720,12,{home:1,away:0},{
+const second=await snapshot(8801,725,12,{home:1,away:0},{
  corner:{home:1,away:0},yellow:{home:1,away:0},red:{home:0,away:0}
 });
 assert.equal(second.snapshots,1);
@@ -351,7 +351,9 @@ assert.equal(goal.status,'provisional');
 assert.equal(goal.canonical_event_id,'zizobet:8801:goal:home:none:1');
 assert.equal(goal.primary_source,'zizobet-dashboard');
 assert.equal(goal.display_minute,12);
-assert.equal(goal.event_minute,null,'Dashboard observation clock must not be mislabeled as official event minute');
+assert.equal(goal.event_minute,12,'Dashboard-supplied event minute is stored in the canonical event-time field');
+assert.equal(goal.event_seconds,12*60+5,'Dashboard match-clock seconds are stored as elapsed event seconds');
+assert.equal(goal.minute_source,'zizobet_dashboard');
 
 // 2. Two corners observed during the same match minute remain distinct,
 // because their counter ordinal and their observation records differ.
@@ -363,8 +365,8 @@ assert.equal(corners.length,2);
 assert.deepEqual(corners.map(row=>row.counter_ordinal),[1,2]);
 assert.equal(corners[0].observed_clock_minute,corners[1].observed_clock_minute);
 
-// 3. Timeline arrives later: it replaces the Dashboard display minute, keeps
-// the original Dashboard observation clock for audit, and doesn't add a second event.
+// 3. Timeline enriches the same Dashboard event with provider event details;
+// the original Dashboard match clock remains preserved in the observation audit.
 const timeline=await confirmZizobetDashboardObservationsFromTimeline(8801,[{
  id:'provider-goal-12',type:'goal',team:'home',minute:12,seconds:18,player:'Player From Timeline',phase:'first'
 }],{database:db,now:()=>new Date(at(750))});
