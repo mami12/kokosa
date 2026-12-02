@@ -641,8 +641,23 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
    const result=await client.query(`update app_zizobet_dashboard_observation
     set status='timeline-confirmed',confirmation_source='ZIZOBET_TIMELINE',
      primary_source='zizobet-timeline',
-     event_minute=$6,event_seconds=$7,display_minute=$6,minute_source='zizobet_timeline',
-     phase=coalesce($10,phase),provider_event_id=$8,player_name=$9,updated_at=$11
+     -- Preserve the event clock delivered by the primary Dashboard. Timeline
+     -- confirms the same incident and contributes actor/provider metadata.
+     event_minute=coalesce(event_minute,display_minute,observed_clock_minute,$6),
+     event_seconds=coalesce(event_seconds,
+      case when observed_clock_second is not null
+       then coalesce(display_minute,observed_clock_minute,$6)*60+observed_clock_second
+       else $7 end),
+     display_minute=coalesce(display_minute,$6),
+     minute_source=case
+      when coalesce(event_minute,display_minute,observed_clock_minute) is not null
+       then coalesce(minute_source,'zizobet_dashboard')
+      else 'zizobet_timeline' end,
+     phase=coalesce(phase,$10),provider_event_id=$8,player_name=$9,
+     payload=coalesce(payload,'{}'::jsonb)||jsonb_build_object('timelineConfirmation',
+      jsonb_build_object('providerEventId',$8,'minute',$6,'seconds',$7,
+       'playerName',$9,'phase',$10,'confirmedAt',$11)),
+     updated_at=$11
     where id=(select id from app_zizobet_dashboard_observation
      where match_id=$1 and observation_type='event' and kind=$2 and team=$3
       and coalesce(card_color,'')=coalesce($4,'') and counter_ordinal=$5
@@ -655,13 +670,22 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
    for(const row of result.rows){
     confirmed++;
     await client.query(
-     `update app_match_event_fact set minute=$2,seconds=coalesce($3,seconds),
-       phase=coalesce($4,phase),player_name=coalesce($5,player_name),
-       minute_source='zizobet_timeline',canonical_event_id=coalesce(canonical_event_id,$7),
+     `update app_match_event_fact f set
+       minute=coalesce(o.event_minute,o.display_minute,o.observed_clock_minute,$2),
+       seconds=coalesce(o.event_seconds,
+        case when o.observed_clock_second is not null
+         then coalesce(o.display_minute,o.observed_clock_minute,$2)*60+o.observed_clock_second
+         else $3 end,f.seconds),
+       phase=coalesce(f.phase,$4),
+       player_name=coalesce($5,f.player_name),
+       minute_source=coalesce(o.minute_source,f.minute_source,'zizobet_timeline'),
+       canonical_event_id=coalesce(f.canonical_event_id,$7),
        active=true,observed_at=$6
-      where dashboard_observation_id=$1`,
+      from app_zizobet_dashboard_observation o
+      where f.dashboard_observation_id=o.id and o.id=$1`,
      [row.id,event.minute,event.seconds,event.phase,event.player,now(),
       canonicalZizobetEventId(id,event.kind,event.team,event.color,event.ordinal)]);
+   }
    }
   }
 
