@@ -286,4 +286,43 @@ assert.equal(deriveDashboardHalfTimeCandidate({
  snapshots:dashboardSnapshots,observedAt:'2026-12-01T22:40:00Z'
 }),null,'Extra-time goals cannot be folded into regular-time HT reconstruction');
 
-console.log('PASS HT-only grades verified native evidence and reconstructs Dashboard HT only from complete phase-bound counter proof');
+
+const dashboardHalftimeLine=pick('1st half - Odd/Even','Odd',{
+ placed_at:'2026-12-01T21:15:00Z'
+});
+const dashboardHalftimeRecord={
+ ...dashboardHalf,home_team:'Cordobes FC II',away_team:'Ajolotes Lerma FC',
+ half_home_score:dashboardHalf.home,half_away_score:dashboardHalf.away,
+ confirmed_at:'2026-12-01T22:40:06Z',first_seen_at:dashboardHalf.firstSeenAt
+};
+assert.equal(gradeAtVerifiedHalfTime(dashboardHalftimeLine,dashboardHalftimeRecord),'LOST',
+ 'Cordobes 2–0 HT is even, so the first-half Odd selection loses from Dashboard-derived evidence');
+assert.equal(gradeAtVerifiedHalfTime({...dashboardHalftimeLine,
+ placed_at:'2026-12-01T21:45:00Z'},dashboardHalftimeRecord),null,
+ 'A ticket at/after the conservative Dashboard HT cutoff cannot use the reconstructed result');
+const dashboardDb=new PGlite();
+try{
+ await dashboardDb.exec(HALFTIME_RESULT_SQL);
+ const persistDashboard=candidate=>persistHalfTimeCandidate(candidate,{
+  execute:(query,params)=>dashboardDb.query(query,params)
+ });
+ const initial=await persistDashboard(dashboardHalf);
+ assert.equal(initial.stored,true);
+ assert.equal(initial.confirmed,false);
+ const repeat=await persistDashboard({...dashboardHalf,
+  observedAt:new Date(Date.parse(dashboardHalf.observedAt)+6000).toISOString()});
+ assert.equal(repeat.confirmed,true,
+  'The same Dashboard proof must be seen again before it becomes financial HT evidence');
+ const storedDashboard=(await dashboardDb.query(
+  'select source,half_home_score,half_away_score,first_seen_at,confirmed_at,evidence from app_match_half_result where match_id=$1',
+  [dashboardHalf.matchId])).rows[0];
+ assert.equal(storedDashboard.source,'ZIZOBET_DASHBOARD');
+ assert.deepEqual([storedDashboard.half_home_score,storedDashboard.half_away_score],[2,0]);
+ assert.equal(new Date(storedDashboard.first_seen_at).toISOString(),dashboardHalf.firstSeenAt,
+  'Repeated confirmation must not move the original conservative HT cutoff');
+ assert.equal(storedDashboard.evidence.source,'zizobet-dashboard');
+}finally{
+ await dashboardDb.close();
+}
+
+console.log('PASS HT-only native and Dashboard evidence, Cordobes odd/even, cutoff and stable persistence');
