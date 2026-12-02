@@ -105,6 +105,7 @@ assert.match(collectorSource,/if\(!isAllowedTotalLine\(o\)\|\|o\.price==null&&o\
 
 console.log('PASS only half-step Over/Under totals survive for goals, corners, cards and fouls on board and settlement reads');
 console.log('PASS settlement-check fetches full markets for both selected fixtures');
+const serverSource=fs.readFileSync(new URL('../server/index.mjs',import.meta.url),'utf8');
 assert.match(serverSource,/scheduleLiveMilestoneSettlement\(payload\?\.matchId\)/,
  'a durable Zizobet Dashboard update immediately triggers match-scoped milestone grading');
 assert.match(serverSource,/scheduleLiveMilestoneSettlement\(info\.matchId\)/,
