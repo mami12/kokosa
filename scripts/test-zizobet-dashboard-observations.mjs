@@ -758,6 +758,12 @@ assert.deepEqual(penaltyCandidate,{
  homeTeam:'CE Europa',awayTeam:'Rayo Vallecano',homeScore:4,awayScore:3,
  baseHomeScore:4,baseAwayScore:4,source:'ZIZOBET',recovery:'explicit-penalty-phase',recordedAt:at(840)
 });
+assert.ok(dashboardPenaltyResultCandidate(penaltySnapshot,{
+ ...penaltyBase,home_score:8,away_score:7
+ }), 'an unverified stored 8-7 shootout scoreboard may be corrected to the 4-4 regular baseline');
+assert.equal(dashboardPenaltyResultCandidate(penaltySnapshot,{
+ ...penaltyBase,home_score:3,away_score:1
+ }),null,'an unrelated stored match result must not be overwritten by shootout recovery');
 assert.equal(dashboardPenaltyResultCandidate(penaltySnapshot,{...penaltyBase,home_score:3}),null,
  'a shootout snapshot must match the independently archived regular score');
 assert.equal(dashboardPenaltyResultCandidate({...penaltySnapshot,finished:false},penaltyBase),null,
