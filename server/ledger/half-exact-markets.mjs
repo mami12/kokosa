@@ -3,7 +3,7 @@
  * Booking points are deliberately excluded: they use a different point scale.
  */
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
-  .toLowerCase().replace(/^\s*\*+\s*/,'').replace(/\s+/g,' ').trim();
+  .toLowerCase().replace(/^\s*\*+\s*/,'').replace(/\b(home|away)team\b/g,'$1 team').replace(/\s+/g,' ').trim();
 const phase1=new Set(['1','h1','1h','1sthalf','firsthalf','half1','firstperiod','1stperiod','period1']);
 const phase2=new Set(['2','h2','2h','2ndhalf','secondhalf','half2','secondperiod','2ndperiod','period2']);
 const sideText=v=>/^(?:home(?: team)?|team 1)$/.test(v)?'home':
