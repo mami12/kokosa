@@ -73,8 +73,6 @@ function fakeDatabase(){
     observations.push(row);
     return {rowCount:1,rows:[{id:row.id}]};
    }
-    return {rowCount:1,rows:[{id:row.id}]};
-   }
    if(sql.startsWith('select id,kind,card_color,observed_at')||sql.startsWith('select id,kind,team,card_color,observed_at')){
     const [matchId,kind]=args;
     const rows=observations.filter(row=>row.match_id===Number(matchId)&&row.kind===kind&&
