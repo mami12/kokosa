@@ -27,11 +27,11 @@ export function normalizeMatchPeriod(value){
  const token=normalize(value);
  if(['1','h1','1h','first','firsthalf','1sthalf','half1','period1','ht'].includes(token))return 'firstHalf';
  if(['2','h2','2h','second','secondhalf','2ndhalf','half2','period2'].includes(token))return 'secondHalf';
- if(['et','aet','extratime','extratime1','et1','1sthalfofextratime','firsthalfofextratime',
+ if(['3','et','aet','extratime','extratime1','et1','1sthalfofextratime','firsthalfofextratime',
   'extra1','extra1sthalf','extratimefirsthalf'].includes(token))return 'extraTime';
  if(['extratime2','et2','2ndhalfofextratime','secondhalfofextratime','extra2','extra2ndhalf',
   'extratimesecondhalf'].includes(token))return 'extraTime';
- if(['penalty','penalties','shootout','penaltyshootout','penaltyshootoutphase',
+ if(['4','penalty','penalties','shootout','penaltyshootout','penaltyshootoutphase',
   'awaitingpenalty','awaitingpenalties','afterpenalty','afterpenalties'].includes(token))return 'penalties';
  return null;
 }
