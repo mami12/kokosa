@@ -130,6 +130,13 @@ export function deriveDashboardHalfTimeCandidate({
   ordinals[side].set(ordinal,{phase,evidenceId});
   return true;
  };
+ const baselineUncertain=observations.some(row=>{
+  if(row?.kind!=='goal'||row.observation_type!=='aggregate_dashboard_correction')return false;
+  let payload=row.payload;
+  if(typeof payload==='string'){try{payload=JSON.parse(payload);}catch{payload={};}}
+  return String(payload?.reason??'').includes('baseline_missing');
+ });
+ if(baselineUncertain)return null;
  const accepted=observations.filter(row=>row?.kind==='goal'&&
   ['home','away'].includes(String(row.team))&&
   DASHBOARD_HALF_TIME_ACCEPTED.has(String(row.status)));
@@ -266,7 +273,7 @@ export async function captureDashboardHalfTimeResults({runQuery=query,now=()=>ne
  if(!matchIds.length)return {examined:0,recorded:0,confirmed:0};
  const [results,observations,snapshots]=await Promise.all([
   runQuery("select match_id,home_team,away_team,home_score,away_score from app_match_result where source='ZIZOBET' and match_id=any($1::bigint[])",[matchIds]),
-  runQuery("select match_id,id,observation_type,kind,team,before_count,after_count,counter_ordinal,phase,status from app_zizobet_dashboard_observation where match_id=any($1::bigint[]) and kind='goal' order by match_id,observed_at,id",[matchIds]),
+  runQuery("select match_id,id,observation_type,kind,team,before_count,after_count,counter_ordinal,phase,status,payload from app_zizobet_dashboard_observation where match_id=any($1::bigint[]) and kind='goal' order by match_id,observed_at,id",[matchIds]),
   runQuery("select match_id,id,observed_at,observed_clock_minute,phase,finished,score_home,score_away from app_zizobet_dashboard_snapshot where match_id=any($1::bigint[]) order by match_id,observed_at,id",[matchIds])
  ]);
  const observationsByMatch=new Map(),snapshotsByMatch=new Map();
