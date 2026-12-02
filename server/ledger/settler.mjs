@@ -55,7 +55,10 @@ import {isWinningMethodMarket,gradeWinningMethod} from './winning-method.mjs';
 import {isBookingBetMarket,gradeBookingBet} from './bookingbet.mjs';
 import {verifyAutomaticSettlementBatch,AUTO_SETTLEMENT_HOLD_MS,AUTO_SETTLEMENT_RECHECK_MS,AUTO_SETTLEMENT_MAX_GAP_MS} from './auto-settlement-verification.mjs';
 import {reconcileZizobetDashboardFinalObservations,reconcileZizobetDashboardPenaltyResults} from './zizobet-dashboard-observations.mjs';
-import {isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin} from './penalty-shootout.mjs';
+import {
+ isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin,
+ isPenaltyShootoutTotalGoalsMarket,gradePenaltyShootoutTotalGoals
+} from './penalty-shootout.mjs';
 import {marketEvidenceRequirement,pendingEvidenceReason as resolvePendingEvidenceReason} from './market-evidence-requirements.mjs';
 
 const legacyHandicapResult=(line,result)=>{
@@ -2102,11 +2105,13 @@ export async function settleMatch(matchId) {
      and not exists(select 1 from app_settlement_override o where o.line_id=l.id)`,
     [Number(matchId)])).rows;
   if(!lines.length)return {matchId:String(matchId),settled:0};
-  const needsPenaltyResult=lines.some(isPenaltyShootoutWinningMarginMarket);
+  const needsPenaltyResult=lines.some(line=>
+    isPenaltyShootoutWinningMarginMarket(line)||isPenaltyShootoutTotalGoalsMarket(line));
   const canonicalState=await getCanonicalMatchState(matchId,{
     includeEvidence:true,includePenalty:needsPenaltyResult
   });
-  let result=canonicalState?.result??null;
+  const originalResult=canonicalState?.result??null;
+  let result=canonicalState?.settlementResult??originalResult;
   if (!result) return { matchId: String(matchId), settled: 0, reason: 'no result stored yet' };
 
   if (result.home_score != null && result.away_score != null &&
@@ -2165,14 +2170,19 @@ export async function settleMatch(matchId) {
   for (const line of lines) {
     // Shootout markets consume only the separately persisted, decisive shootout
     // score. They must never use the regular 90/120-minute result or timeline goals.
-    if(isPenaltyShootoutWinningMarginMarket(line)){
+    if(isPenaltyShootoutWinningMarginMarket(line)||isPenaltyShootoutTotalGoalsMarket(line)){
       const source=String(penaltyShootout?.source??'').toUpperCase();
+      // The saved baseline is the score immediately before the shootout (which
+      // may be after 120 minutes). Validate it against the untouched provider
+      // result, never the projected 90-minute settlement score.
       const baselineMatches=source!=='ZIZOBET'||
         (penaltyShootout?.base_home_score!=null&&penaltyShootout?.base_away_score!=null&&
-         Number(penaltyShootout.base_home_score)===Number(result.home_score)&&
-         Number(penaltyShootout.base_away_score)===Number(result.away_score));
+         Number(penaltyShootout.base_home_score)===Number(originalResult?.home_score)&&
+         Number(penaltyShootout.base_away_score)===Number(originalResult?.away_score));
       const status=['ZIZOBET','ADMIN'].includes(source)&&baselineMatches
-        ?gradePenaltyShootoutWinningMargin(line,penaltyShootout):null;
+        ?(isPenaltyShootoutWinningMarginMarket(line)
+          ?gradePenaltyShootoutWinningMargin(line,penaltyShootout)
+          :gradePenaltyShootoutTotalGoals(line,penaltyShootout)):null;
       if(!['WON','LOST'].includes(status)){
         unresolved.push({line,result});
         continue;
