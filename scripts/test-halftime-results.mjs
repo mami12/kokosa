@@ -346,6 +346,12 @@ const dashboardHalftimeRecord={
 };
 assert.equal(gradeAtVerifiedHalfTime(dashboardHalftimeLine,dashboardHalftimeRecord),'LOST',
  'Cordobes 2–0 HT is even, so the first-half Odd selection loses from Dashboard-derived evidence');
+const contractDashboardHalftimeLine={...dashboardHalftimeLine,period:1,
+ live_contract:{kind:'half-parity',event:'goal',half:'1st Half',choice:'odd'}};
+assert.equal(firstHalfScoreOnly(contractDashboardHalftimeLine),true,
+ 'A first-half goal parity contract needs HT score, not event chronology');
+assert.equal(gradeAtVerifiedHalfTime(contractDashboardHalftimeLine,dashboardHalftimeRecord),'LOST',
+ 'A frozen half-parity goal contract grades directly from the confirmed Dashboard HT score');
 assert.equal(gradeAtVerifiedHalfTime({...dashboardHalftimeLine,
  placed_at:'2026-12-01T21:45:00Z'},dashboardHalftimeRecord),null,
  'A ticket at/after the conservative Dashboard HT cutoff cannot use the reconstructed result');
