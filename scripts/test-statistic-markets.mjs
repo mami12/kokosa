@@ -309,14 +309,14 @@ try{
  // Explicit extra-time aggregates read a different period bucket. A standard
  // Total Cards line remains on the regular-time bucket.
  const phaseTotals={statistics:{
-  cards:{home:2,away:2},yellow:{home:2,away:2},red:{home:0,away:0},
+  cards:{home:1,away:1},yellow:{home:1,away:1},red:{home:0,away:0},
   periods:{extraTime:{
    corners:{home:2,away:2},cards:{home:1,away:1},
    yellow:{home:1,away:1},red:{home:0,away:0},
    _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:true}
   }}
  }};
- const standardCards={market_name:'Total Cards',line:'3.5',outcome_name:'Under 3.5'};
+ const standardCards={market_name:'Total Cards',line:'2.5',outcome_name:'Under 2.5'};
  const extraTimeCards={market_name:'Extra Time Total Cards',line:'1.5',outcome_name:'Over 1.5'};
  const extraTimeCorners={market_name:'Extra Time Total Corners',line:'3.5',outcome_name:'Over 3.5'};
  assert.equal(statisticMarketContract(standardCards).period,0);
