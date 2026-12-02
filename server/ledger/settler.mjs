@@ -880,7 +880,7 @@ function fullTimeAggregateCornerContract(line={}){
   .toLowerCase().replace(/[():.,_-]+/g,' ').replace(/\s+/g,' ').trim();
  const rawSelection=String(line?.outcome_name??line?.outcome_key??'');
  const selection=rawSelection.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
-  .toLowerCase().replace(/[():.,_-]+/g,' ').replace(/\s+/g,' ').trim();
+  .toLowerCase().replace(/[_:,()]+/g,' ').replace(/\s+/g,' ').trim();
  const rawLine=num(line?.line)??num(line?.specifier);
  // Exact total-corner bands are decided from the final Zizobet counters,
  // never from an incomplete incident list.
