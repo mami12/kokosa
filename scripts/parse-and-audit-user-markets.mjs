@@ -17,7 +17,9 @@ import { goalTotalContract } from '../server/ledger/goal-total-contract.mjs';
 import { cornerTotalContract } from '../server/ledger/corner-total-contract.mjs';
 import { SUPPORTED_FACT_KINDS } from '../server/ledger/match-event-facts.mjs';
 
-const raw = fs.readFileSync('scripts/user-raw-input.txt', 'utf8');
+const raw = fs.readFileSync('scripts/user-raw-input.txt', 'utf8')
+  .replace(/^\\s*<USER_REQUEST>\\s*/i,'')
+  .replace(/\\s*<\\/USER_REQUEST>[\\s\\S]*$/i,'');
 
 const blocks = raw.split(/\bOrder\s*\n/);
 const items = [];
@@ -29,7 +31,7 @@ for (const b of blocks) {
   if (isNaN(orderNum)) continue;
 
   const titleLine = lines[1] || '';
-  const statusLine = lines[lines.length - 1]; // Enabled or Hidden
+  const statusLine = [...lines].reverse().find(l => /^(?:Enabled|Hidden)$/.test(l)) ?? lines[lines.length - 1];
 
   let cleanTitle = titleLine.replace(/^(?:Live|Pre-match)\s*·\s*/i, '').trim();
 
