@@ -11,7 +11,7 @@ const sameMinuteTimeline=dedupeSupplementalTimelineAgainstPrimary([
  {id:'z-corner-1',provider:'zizobet',kind:'corner',team:'home',minute:12,seconds:720},
  {id:'z-corner-2',provider:'zizobet',kind:'corner',team:'home',minute:12,seconds:742},
  {id:'cb-corner-1',provider:'cloudbet',kind:'corner',team:'home',minute:12,seconds:721},
- {id:'fm-corner-2',provider:'cloudbet',kind:'corner',team:'home',minute:12,seconds:743},
+ {id:'cb-corner-2',provider:'cloudbet',kind:'corner',team:'home',minute:12,seconds:743},
 ]);
 assert.equal(sameMinuteTimeline.length,2,
  'Two distinct corners in one minute remain two incidents after cross-provider deduplication');
