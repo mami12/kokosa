@@ -209,11 +209,13 @@ try{
  }
  // Provider recovery is enabled by default for watched tickets; operators can still disable it explicitly.
  {const h=await harness({env:{STATS_PROVIDERS_ENABLED:'false',BSD_API_KEY:'test-key'}});await h.bet(101);await h.service.tick();assert.equal(h.calls.length,0,'Explicit false disables supplementary providers');h.verify();}
- // Opening a single detail opts that match into shared enrichment without a bet.
- {const h=await harness();h.service.warm(row());await h.service.warmStatistics(row());assert.ok(h.calls.length>0);const count=h.calls.length;h.service.warm(row());await h.service.warmStatistics(row());assert.equal(h.calls.length,count,'repeat viewers share the ten-minute cache');h.advance(tenMinutes);h.service.warm(row());await h.service.warmStatistics(row());assert.ok(h.calls.length>count,'viewed fixture refreshes after ten minutes');h.verify();}
- // Three concurrent viewed fixtures are queued, never silently dropped by the two-job limit.
- {const rows=[row(),row(102),row(103)],h=await harness({rows});for(const r of rows)h.service.warm(r);await Promise.all(rows.map(r=>h.service.warmStatistics(r)));for(const r of rows)assert.equal(h.stats(h.service,r).home.fouls,7);assert.equal(h.calls.filter(c=>c.path.endsWith('/plays')).length,0,'No auxiliary goal-minute API calls for viewed LIVE fixtures');h.verify();}
- {const r=row(101,{service:'PREMATCH'}),h=await harness({rows:[r]});h.service.warm(r);await h.service.warmStatistics(r);assert.ok(h.calls.length>0,'opening prematch also starts enrichment');const count=h.calls.length;h.advance(12*60000+1);await h.service.tick();assert.equal(h.calls.length,count,'closed unbet view stops background polling after interest expires');h.verify();}
+ // Opening a detail without an active ticket must not spend provider quota.
+ {const h=await harness();h.service.warm(row());await h.service.warmStatistics(row());assert.equal(h.calls.length,0,'unbet detail views do not trigger supplemental APIs');h.advance(tenMinutes);h.service.warm(row());await h.service.warmStatistics(row());assert.equal(h.calls.length,0,'unbet detail views remain excluded');h.verify();}
+ // Active tickets, not opened views, authorize the shared provider refresh.
+ {const h=await harness();await h.bet(101);h.service.warm(row());await h.service.warmStatistics(row());assert.ok(h.calls.length>0,'an active ticket enables supplemental enrichment');const count=h.calls.length;h.service.warm(row());await h.service.warmStatistics(row());assert.equal(h.calls.length,count,'active-ticket viewers share the ten-minute cache');h.advance(tenMinutes);h.service.warm(row());await h.service.warmStatistics(row());assert.ok(h.calls.length>count,'active ticket refreshes after ten minutes');h.verify();}
+ // Unbet fixtures never fan out, even when several details are opened concurrently.
+ {const rows=[row(),row(102),row(103)],h=await harness({rows});for(const r of rows)h.service.warm(r);await Promise.all(rows.map(r=>h.service.warmStatistics(r)));assert.equal(h.calls.length,0,'unbet detail views are not provider-watch subscriptions');h.verify();}
+ {const r=row(101,{service:'PREMATCH'}),h=await harness({rows:[r]});h.service.warm(r);await h.service.warmStatistics(r);assert.equal(h.calls.length,0,'unbet prematch detail does not start enrichment');const count=h.calls.length;h.advance(12*60000+1);await h.service.tick();assert.equal(h.calls.length,count,'unbet prematch remains excluded');h.verify();}
  // A non-viewed detail, a prematch bet, a closed parent and a settled line spend nothing.
  {
   const h=await harness({env:{BSD_API_KEY:'test-key'},rows:[row(),row(102,{service:'PREMATCH'}),row(103),row(104)]});
