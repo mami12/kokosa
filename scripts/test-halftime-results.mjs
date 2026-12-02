@@ -286,6 +286,14 @@ assert.equal(deriveDashboardHalfTimeCandidate({
  snapshots:dashboardSnapshots,observedAt:'2026-12-01T22:40:00Z'
 }),null,'Extra-time goals cannot be folded into regular-time HT reconstruction');
 
+assert.equal(deriveDashboardHalfTimeCandidate({
+ matchId:8000079216911,homeTeam:'Cordobes FC II',awayTeam:'Ajolotes Lerma FC',
+ finalHome:2,finalAway:1,
+ observations:[...dashboardObservations.slice(0,1).map(row=>({...row,payload:{reason:'dashboard_score_baseline_missing'}})),dashboardObservations[1]],
+ snapshots:dashboardSnapshots,observedAt:'2026-12-01T22:40:00Z'
+}),null,'A missing Dashboard baseline cannot assign old goals to a phase');
+
+
 
 const dashboardHalftimeLine=pick('1st half - Odd/Even','Odd',{
  placed_at:'2026-12-01T21:15:00Z'
