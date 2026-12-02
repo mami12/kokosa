@@ -547,9 +547,11 @@ const listTickets = (scoped) =>
     if(matchIds.length){
       try{
         const coverage=(await query(
-          "select match_id,provider,kind,through_minute,complete,confirmed_at,count_home,count_away,card_colors_verified "+
+          "select match_id,provider,kind,through_minute,complete,confirmed_at,count_home,count_away,card_colors_verified,"+
+          "dashboard_count_home,dashboard_count_away,dashboard_yellow_home,dashboard_yellow_away,"+
+          "dashboard_red_home,dashboard_red_away,dashboard_count_complete,dashboard_count_confirmed_at "+
           "from app_match_event_coverage where match_id=any($1::bigint[]) "+
-          "and provider in ('zizobet','fotmob') and kind in ('goal','corner','card','foul') "+
+          "and provider in ('zizobet','zizobet-dashboard','fotmob') and kind in ('goal','corner','card','foul') "+
           "order by match_id,kind,provider",[matchIds])).rows;
         const byMatch=new Map(),eventsByMatch=new Map();
         for(const row of coverage){
@@ -560,7 +562,15 @@ const listTickets = (scoped) =>
             throughMinute:Number(row.through_minute),complete:row.complete===true,
             confirmed:row.confirmed_at!=null,confirmedAt:row.confirmed_at??null,
             countHome:Number(row.count_home),countAway:Number(row.count_away),
-            cardColorsVerified:row.card_colors_verified===true
+            cardColorsVerified:row.card_colors_verified===true,
+            dashboardCountHome:row.dashboard_count_home==null?null:Number(row.dashboard_count_home),
+            dashboardCountAway:row.dashboard_count_away==null?null:Number(row.dashboard_count_away),
+            dashboardYellowHome:row.dashboard_yellow_home==null?null:Number(row.dashboard_yellow_home),
+            dashboardYellowAway:row.dashboard_yellow_away==null?null:Number(row.dashboard_yellow_away),
+            dashboardRedHome:row.dashboard_red_home==null?null:Number(row.dashboard_red_home),
+            dashboardRedAway:row.dashboard_red_away==null?null:Number(row.dashboard_red_away),
+            dashboardCountComplete:row.dashboard_count_complete===true,
+            dashboardCountConfirmedAt:row.dashboard_count_confirmed_at??null
           });
         }
         // Attach one shared match chronology per match to keep the ticket response compact.
