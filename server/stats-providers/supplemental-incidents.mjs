@@ -1,8 +1,7 @@
 /**
- * Source-labelled event archive for opened/watched fixtures. Never use these
- * partial secondary timelines as automatic settlement evidence.
- * Primary Zizobet goals/corners/cards/fouls remain in app_match_event_fact.
- * FotMob contributes separately sourced timed corners and cards. Goal rows are display-only.
+ * Source-labelled event archive for active-ticket fixtures. Partial timelines
+ * remain advisory; only complete, independently reconciled evidence is promoted
+ * to the settlement ledger. Zizobet remains the primary event source.
  */
 import {createHash} from 'node:crypto';
 import {teamsMatch} from './adapters.mjs';
@@ -45,7 +44,7 @@ create table if not exists app_supplemental_match_snapshot (
 );
 `;
 const kinds=new Set(['goal','corner','card','foul','shot']);
-const providers=new Set(['fotmob','aiscore','apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet']);
+const providers=new Set(['aiscore','apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet']);
 const count=v=>v!==null&&v!==undefined&&v!==''&&Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):null;
 const nameOf=v=>typeof v==='string'&&v.trim()?v.trim().slice(0,200):null;
 const minutes=value=>{
