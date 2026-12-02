@@ -186,7 +186,18 @@ function pairText(pair?: Pair | null) {
   const home = asNumber(pair?.home), away = asNumber(pair?.away);
   return home === null || away === null ? null : `${home} – ${away}`;
 }
+function eventPhaseLabel(phase?: string | null) {
+  const labels: Record<string, string> = {
+    first: 'Pjesa e parë', first_half: 'Pjesa e parë',
+    second: 'Pjesa e dytë', second_half: 'Pjesa e dytë',
+    extra_time: 'Koha shtesë', extra_time_1: 'Pjesa e parë e kohës shtesë',
+    extra_time_2: 'Pjesa e dytë e kohës shtesë', penalties: 'Gjuajtjet e penalltive',
+  };
+  return phase ? labels[String(phase).toLowerCase()] ?? phase : null;
+}
 function eventTitle(event: TimelineEvent, ordinal?: number) {
+  if (event.kind === 'goal' && String(event.phase ?? '').toLowerCase() === 'penalties')
+    return ordinal ? `Gjuajtja e penalltive #${ordinal}` : 'Gjuajtje penalltish';
   if (event.kind === 'goal') return ordinal ? `Goli #${ordinal}` : event.ownGoal ? 'Autogol' : 'Gol';
   if (event.kind === 'corner') return ordinal ? `Korneri #${ordinal}` : 'Korner';
   if (event.kind === 'card') {
@@ -361,7 +372,9 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
   const coverage = canonicalEvidence?.eventCoverage
     ? Object.values(canonicalEvidence.eventCoverage) as EventCoverage[]
     : item.eventCoverage ?? [];
-  const dashboardObservations = canonicalEvidence?.dashboardObservations ?? item.dashboardObservations ?? [];
+  const canonicalDashboardObservations = canonicalEvidence?.dashboardObservations;
+  const dashboardObservations = Array.isArray(canonicalDashboardObservations) && canonicalDashboardObservations.length > 0
+    ? canonicalDashboardObservations : item.dashboardObservations ?? [];
   const coverageLabels: Record<string, string> = { goal: 'Gola', corner: 'Kornera', card: 'Kartona', foul: 'Faulle' };
   const providerLabels: Record<string, string> = {
     zizobet: 'ZIZOBET · burimi kryesor',
@@ -467,7 +480,7 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                           )}
                           {event.playerName && <span className="font-medium text-white">{event.playerName}</span>}
                           {event.cardColor && <span>{event.cardColor === 'red' ? 'I kuq' : 'I verdhë'}</span>}
-                          {event.phase && <span>· {event.phase}</span>}
+                          {event.phase && <span>· {eventPhaseLabel(event.phase)}</span>}
                           {relation && (
                             <span className={relation === 'Pas bastit' ? 'font-semibold text-emerald-300' : 'text-sky-300'}>
                               · {relation}
@@ -570,14 +583,14 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
                     <span className={statusClass}>{labels[status] ?? status}</span>
                     <span className="text-text-secondary">Vërejtur: {formatDateTime(observation.observedAt)}</span>
-                    {eventTime && <span className="text-emerald-200">Minuta nga Timeline: {eventTime}</span>}
+                    {eventTime && <span className="text-emerald-200">Koha e ngjarjes: {eventTime}</span>}
                     {aggregateCorrection && (
                       <span className="text-amber-200">
                         Numëruesi: {observation.beforeCount ?? '—'} → {observation.afterCount ?? '—'}.
                         Ngjarjet individuale nuk u hamendësuan.
                       </span>
                     )}
-                    {observation.phase && <span className="text-text-secondary">Faza: {observation.phase}</span>}
+                    {observation.phase && <span className="text-text-secondary">Faza: {eventPhaseLabel(observation.phase)}</span>}
                     {observation.retractionReason && (
                       <span className="text-rose-200">Korrigjimi: {observation.retractionReason}</span>
                     )}
@@ -746,6 +759,29 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
     return [...groups.entries()].map(([key, group]) => ({ key, ...group }))
       .sort((a, b) => a.matchName.localeCompare(b.matchName));
   }, [allTickets, search]);
+
+  const sharedMatchEvidenceByMatch = useMemo(() => {
+    const result = new Map<string, { dashboardObservations: DashboardObservation[]; penaltyShootoutResult: PenaltyShootoutResult | null }>();
+    for (const ticket of allTickets) {
+      for (const line of ticket.lines ?? []) {
+        const matchId = String(line.matchId ?? '');
+        if (!matchId) continue;
+        const direct = Array.isArray(line.dashboardObservations) ? line.dashboardObservations : [];
+        const canonical = line.canonicalMatchState?.evidence?.dashboardObservations;
+        const observations = direct.length > 0 ? direct : Array.isArray(canonical) ? canonical : [];
+        const previous = result.get(matchId);
+        if (!previous || (!previous.dashboardObservations.length && observations.length)) {
+          result.set(matchId, {
+            dashboardObservations: observations,
+            penaltyShootoutResult: line.penaltyShootoutResult ?? previous?.penaltyShootoutResult ?? null,
+          });
+        } else if (!previous.penaltyShootoutResult && line.penaltyShootoutResult) {
+          result.set(matchId, { ...previous, penaltyShootoutResult: line.penaltyShootoutResult });
+        }
+      }
+    }
+    return result;
+  }, [allTickets]);
 
   const change = (id: string, key: keyof Decision, value: string) => setDecisions(prev => ({
     ...prev,
@@ -956,6 +992,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                             eventTimeline: matchLine.eventTimeline ?? [],
                             eventCoverage: matchLine.eventCoverage ?? [],
                             dashboardObservations: matchLine.dashboardObservations ?? [],
+                            penaltyShootoutResult: matchLine.penaltyShootoutResult ?? null,
                             canonicalMatchState: matchLine.canonicalMatchState ?? null,
                           }} />
                         ) : null;
@@ -1112,7 +1149,14 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                 {evidenceExpanded && (
                   <div className="space-y-3">
                     <PlacementEvidence item={item} />
-                    <MatchTimeline item={item} />
+                    <MatchTimeline item={{
+                       ...item,
+                       dashboardObservations: item.dashboardObservations?.length
+                         ? item.dashboardObservations
+                         : sharedMatchEvidenceByMatch.get(item.matchId)?.dashboardObservations ?? [],
+                       penaltyShootoutResult: item.penaltyShootoutResult ??
+                         sharedMatchEvidenceByMatch.get(item.matchId)?.penaltyShootoutResult ?? null,
+                     }} />
                   </div>
                 )}
 
