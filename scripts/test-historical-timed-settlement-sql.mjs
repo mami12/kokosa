@@ -18,7 +18,7 @@ const liveScoreTimedIncidents=rawEvents=>{
   return {id:String(event.id??event.eventId??'ls-'+index),type:kind,team:event.team??(event.isHome===true?'home':event.isHome===false?'away':null),
    minute:Number(match[1]),injury:Number(match[2]??0),phase:event.phase??null,
    cardColor:kind==='card'?(cardText.includes('red')?'red':'yellow'):null,
-   playerId:event.playerId??event.player?.id??null,
+   playerId:(event.playerId??event.player?.id)==null?null:String(event.playerId??event.player?.id),
    playerName:event.playerName??event.player?.name??null};
  }).filter(Boolean);
  return {cornerEvents:events.filter(event=>event.type==='corner'),
