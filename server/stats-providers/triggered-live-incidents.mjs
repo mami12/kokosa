@@ -8,7 +8,8 @@ const canonical=value=>text(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'
 const name=value=>{
  if(typeof value==='string'||typeof value==='number')return text(value)||null;
  const v=object(value);
- return first(v.name,v.Name,v.Nm,v.displayName,v.display_name,v.shortName,v.short_name,v.Abr,v.abbr,v.teamName,v.team_name)??null;
+ return first(v.name,v.Name,v.Nm,v.displayName,v.display_name,v.shortName,v.short_name,v.Abr,v.abbr,
+  v.teamName,v.team_name,name(v.team),name(v.competitor),name(v.participant))??null;
 };
 const epoch=value=>{
  if(value==null||value==='')return null;
@@ -74,6 +75,31 @@ export function liveScoreFixtures(payload){
  });
  return uniqueCandidates(result);
 }
+export function worldCupScoreboardFixtures(payload,league){
+ const root=object(payload).data??payload,result=[];
+ for(const event of list(root?.events??root?.Events)){
+  const competition=list(event?.competitions??event?.competition)[0]??{};
+  const competitors=list(competition?.competitors??event?.competitors);
+  const item=candidate({...event,competitors,competition:competition.name??competition.shortName,
+   country:competition?.area?.name??event?.country??event?.region}, {}, 'worldcup26');
+  if(item){item.league=league;result.push(item);}
+ }
+ return uniqueCandidates(result);
+}
+export function worldCupMetaIsFresh(payload,now=Date.now(),maxAgeMs=5*60*1000){
+ const stamps=[];
+ walk(payload,value=>{
+  for(const [key,raw] of Object.entries(value)){
+   if(!/^(?:lastSyncedAt|last_synced_at|lastSyncAt|last_sync_at|syncedAt|synced_at|updatedAt|updated_at)$/i.test(key))continue;
+   const parsed=typeof raw==='number'?raw:(/^\d{10,13}$/.test(String(raw??''))?Number(raw):Date.parse(String(raw??'')));
+   const ms=typeof parsed==='number'?(String(Math.trunc(parsed)).length<=10?parsed*1000:parsed):NaN;
+   if(Number.isFinite(ms))stamps.push(ms);
+  }
+ });
+ if(!stamps.length)return false;
+ const latest=Math.max(...stamps),age=now-latest;
+ return age>=-30000&&age<=maxAgeMs;
+}
 export function cloudbetFixtures(payload){
  const root=object(payload).data??payload,result=[];
  walk(root,v=>{
@@ -111,7 +137,7 @@ const explicitBoolean=(...values)=>{
  return null;
 };
 function eventArrays(payload){
- const rows=[],seen=new Set(),keys=new Set(['events','Events','event','incidents','Incidents','incident','plays','Plays','timeline','Timeline','commentary','Commentary','matchEvents','match_events','Evs','E']);
+ const rows=[],seen=new Set(),keys=new Set(['events','Events','event','incidents','Incidents','incident','plays','Plays','items','Items','timeline','Timeline','commentary','Commentary','matchEvents','match_events','Evs','E']);
  walk(payload,value=>{
   for(const [key,child] of Object.entries(value)){
    if(!keys.has(key)||!Array.isArray(child))continue;
