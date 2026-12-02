@@ -32,6 +32,17 @@ export function attachTicketMatchEvidence(tickets, {
         eventTimeline: timelineByMatch.get(matchId) ?? [],
         dashboardObservations: dashboardByMatch.get(matchId) ?? [],
       };
+      const penaltyRow=penaltyByMatch.get(matchId)??null;
+      line.penaltyShootoutResult=penaltyRow?{
+        homeTeam:penaltyRow.home_team??penaltyRow.homeTeam??null,
+        awayTeam:penaltyRow.away_team??penaltyRow.awayTeam??null,
+        homeScore:Number(penaltyRow.home_score??penaltyRow.homeScore),
+        awayScore:Number(penaltyRow.away_score??penaltyRow.awayScore),
+        baseHomeScore:penaltyRow.base_home_score==null&&penaltyRow.baseHomeScore==null?null:Number(penaltyRow.base_home_score??penaltyRow.baseHomeScore),
+        baseAwayScore:penaltyRow.base_away_score==null&&penaltyRow.baseAwayScore==null?null:Number(penaltyRow.base_away_score??penaltyRow.baseAwayScore),
+        source:String(penaltyRow.source??''),
+        recordedAt:penaltyRow.recorded_at??penaltyRow.recordedAt??null,
+      }:null;
 
       matchEvidenceById[matchId] = evidence;
       const canonicalState=buildCanonicalMatchState(matchId,{
