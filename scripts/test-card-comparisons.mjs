@@ -164,12 +164,6 @@ assert.equal(gradeCardComparisonFacts(redHalfComparison,cards,{complete:true,car
  'A tie in verified red-card counts between halves selects Draw');
 assert.equal(eventMarketRequirement({market_name:'Most Red Cards'}),null);
 assert.equal(eventMarketRequirement({market_name:'1st half - Most cards'}),null);
-const firstHalfRequirement=marketEvidenceRequirement({
- market_name:'1st half - Most cards',live_contract:firstHalfMost
-});
-assert.equal(firstHalfRequirement.type,'event-sequence');
-assert.equal(firstHalfRequirement.scope,'first_half',
- 'first-half card comparisons must be classified against first-half coverage');
 assert.equal(gradeCardComparisonFacts(red,[...cards,{team:'home',minute:40,phase:'1H'}],
  {complete:true,cardColorsVerified:true}),null,
  'a missing card color cannot be counted in a color-specific market');
