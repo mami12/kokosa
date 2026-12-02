@@ -94,12 +94,23 @@ export function uniqueFixture(row,list){
  if(!Number.isFinite(time)||!teamsMatch(row?.home,row?.home)||
     !teamsMatch(row?.away,row?.away)||teamsMatch(row.home,row.away)||
     !Array.isArray(list))return null;
+ const expectedCompetition=row?.tournament_name??row?.competition??row?.league_name??null;
+ const expectedCountry=row?.category_name??row?.country_name??row?.region_name??null;
+ const normalizeContext=value=>canonical(value);
  const matches=new Map();
  for(const candidate of list){
   if(candidate?.id==null)continue;
   const kickoff=Date.parse(candidate.start??'');
-  if(!Number.isFinite(kickoff)||Math.abs(kickoff-time)>7200000)continue;
+  // A two-hour window could collide with another competition involving the
+  // same clubs. Keep provider fixtures tightly tied to the original kickoff.
+  if(!Number.isFinite(kickoff)||Math.abs(kickoff-time)>30*60*1000)continue;
   if(!teamsMatch(candidate.home,row.home)||!teamsMatch(candidate.away,row.away))continue;
+  const actualCompetition=candidate.competition??candidate.league??candidate.tournament??null;
+  const actualCountry=candidate.country??candidate.region??null;
+  if(expectedCompetition&&actualCompetition&&
+     normalizeContext(expectedCompetition)!==normalizeContext(actualCompetition))continue;
+  if(expectedCountry&&actualCountry&&
+     normalizeContext(expectedCountry)!==normalizeContext(actualCountry))continue;
   matches.set(String(candidate.id),candidate);
  }
  return matches.size===1?[...matches.values()][0]:null;
