@@ -239,6 +239,9 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  };
  const collectWorldCupIncident=async row=>{
   try{
+   // worldcup26 is a historical gap-recovery source only. Never mix its
+   // snapshots into an in-play comparison.
+   if(!finished(row))return null;
    const league=worldCupLeagueForRow(row);if(!league)return null;
    const meta=await api('worldcup26','/get/soccer/meta',60000);
    if(!worldCupMetaIsFresh(meta,now(),5*60*1000)||!worldCupLeagueIsAvailable(meta,league)){
@@ -286,11 +289,15 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  };
  const collectTicketTriggeredIncidentSources=async(row,job)=>{
   if(!(await activeTicketForMatch(row.match_id)))return {skipped:'NO_ACTIVE_TICKET'};
-  const results=await Promise.all([collectLiveScoreIncident(row),collectCloudbetIncident(row)]);
+  const kinds=new Set(job.kinds??[]);
+  const requests=[];
+  if(kinds.has('goal')||kinds.has('card'))requests.push(collectLiveScoreIncident(row));
+  if(kinds.has('corner')||kinds.has('card'))requests.push(collectCloudbetIncident(row));
+  const results=await Promise.all(requests);
   const complete=new Set(results.filter(Boolean).flatMap(evidence=>evidence.completeKinds??[]));
-  const missing=(job.kinds??[]).filter(kind=>!complete.has(kind));
-  if(missing.length)await collectWorldCupIncident(row);
-  return {sources:results.filter(Boolean).length,missing};
+  const missing=[...kinds].filter(kind=>!complete.has(kind));
+  const historical=missing.length&&finished(row)?await collectWorldCupIncident(row):null;
+  return {sources:results.filter(Boolean).length+(historical?1:0),missing};
  };
  const dispatchIncidentJob=async id=>{
   const job=incidentPending.get(id);if(!job)return;
