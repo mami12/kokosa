@@ -1039,3 +1039,18 @@ assert.equal(db.snapshots.find(row=>row.match_id===8820)?.phase,'extra_time_1',
  'Dashboard snapshots retain the explicitly reported first extra-time phase');
 
 console.log('PASS Zizobet Dashboard kickoff snapshots, safe deltas, Timeline reconciliation, VAR audit and FT confirmation');
+
+// Dashboard counters may arrive in nested Statistics arrays rather than flat Team1/Team2 fields.
+const dashboardCounterInfo=infoOf({match_id:8898,service:'LIVE'}, {
+ EventStatus:20,MatchTime:39,Score:'1:0',Statistics:[
+  {Name:'Corners',Team1:4,Team2:2},
+  {Name:'Yellow Cards',Team1:1,Team2:0},
+  {Name:'Red Cards',Team1:0,Team2:1},
+ ]
+},{statuses:new Map()});
+assert.deepEqual({home:dashboardCounterInfo.stats.home.corners,away:dashboardCounterInfo.stats.away.corners},{home:4,away:2},
+ 'Zizobet Dashboard corner counters are normalized from nested Statistics');
+assert.deepEqual({home:dashboardCounterInfo.stats.home.yellow,away:dashboardCounterInfo.stats.away.yellow},{home:1,away:0},
+ 'Zizobet Dashboard yellow cards retain their color-specific team counts');
+assert.deepEqual({home:dashboardCounterInfo.stats.home.red,away:dashboardCounterInfo.stats.away.red},{home:0,away:1},
+ 'Zizobet Dashboard red cards retain their color-specific team counts');

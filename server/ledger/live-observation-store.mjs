@@ -28,7 +28,7 @@ export function normalizeLiveFrame(data){
  const clock=finished?130:asClock(game),goals=score(game);
  const resultHalfCorners=providerResultPair(game,'RESULT_CORNERHT');
  const resultFullCorners=providerResultPair(game,'RESULT_CORNERFT');
- const runningCorners=providerResultPair(game,'Corners')??{
+ const runningCorners=providerResultPair(game,'Corners')??providerResultPair(game,'Corner')??providerResultPair(game,'CornerKicks')??{
   home:whole(game.CornersTeam1),away:whole(game.CornersTeam2)
  };
  // Reconcile the two native pairs against the canonical incident list.
@@ -50,10 +50,10 @@ export function normalizeLiveFrame(data){
     secondHalf:{home:resultFullCorners.home-resultHalfCorners.home,
      away:resultFullCorners.away-resultHalfCorners.away},
     fullTime:resultFullCorners}:null;
- const fouls={home:whole(game.FoulsTeam1),away:whole(game.FoulsTeam2)};
+ const fouls=providerResultPair(game,'Fouls')??{home:whole(game.FoulsTeam1),away:whole(game.FoulsTeam2)};
  const offsides={home:whole(game.OffsidesTeam1??game.OffsideTeam1),away:whole(game.OffsidesTeam2??game.OffsideTeam2)};
- const yellows={home:whole(game.YellowCardsTeam1),away:whole(game.YellowCardsTeam2)};
- const reds={home:whole(game.RedCardsTeam1),away:whole(game.RedCardsTeam2)};
+ const yellows=providerResultPair(game,'YellowCards')??providerResultPair(game,'YellowCard')??providerResultPair(game,'Yellow')??{home:whole(game.YellowCardsTeam1),away:whole(game.YellowCardsTeam2)};
+ const reds=providerResultPair(game,'RedCards')??providerResultPair(game,'RedCard')??providerResultPair(game,'Red')??{home:whole(game.RedCardsTeam1),away:whole(game.RedCardsTeam2)};
  const cards=yellows.home==null||yellows.away==null||reds.home==null||reds.away==null?null:
    {home:yellows.home+reds.home,away:yellows.away+reds.away};
  const events=Array.isArray(timelineRows)?

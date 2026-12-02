@@ -25,9 +25,9 @@ export const DEFAULT_LIVE_RISK_SETTINGS = Object.freeze({
     { minute: 90, market: '1X2', score: 'ANY' },
   ],
   limits: {
-    maxLiveStake: 50000,
-    maxLivePayout: 500000,
-    maxMatchExposure: 500000,
+    maxLiveStake: null,
+    maxLivePayout: null,
+    maxMatchExposure: null,
   },
 });
 
@@ -105,11 +105,10 @@ export function validateLiveRiskSettings(value) {
   const caps = {};
   for (const field of ['maxLiveStake','maxLivePayout','maxMatchExposure']) {
     const raw = value.limits[field];
-    caps[field] = raw === null ? null : valueIn(raw,100,1000000000,field);
-  }
-  if (caps.maxLivePayout !== null && caps.maxLiveStake !== null &&
-      caps.maxLivePayout < caps.maxLiveStake) {
-    fail('Pagesa maksimale nuk mund të jetë më e vogël se shuma maksimale.');
+    if(raw!==null)valueIn(raw,100,1000000000,field);
+    // Financial caps are intentionally disabled. Keep the fields in the
+    // persisted contract for backward compatibility, but never enforce them.
+    caps[field] = null;
   }
   return { enabled:value.enabled, combosEnabled, leaderRules, lowOddsRules, marketClosureRules, limits:caps };
 }

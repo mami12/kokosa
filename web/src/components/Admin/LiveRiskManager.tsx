@@ -1,7 +1,7 @@
 import { useLanguage } from '../../context/LanguageContext';
 import { useEffect, useState } from 'react';
 import { apiClient } from '../../api/client';
-import { AlertTriangle, RotateCcw, Save, ShieldAlert, Plus, Trash2 } from 'lucide-react';
+import { RotateCcw, Save, ShieldAlert, Plus, Trash2 } from 'lucide-react';
 import {userError} from '../../utils/userError';
 
 type LeaderRule = { minute: number; goals: number; maxOdds: number };
@@ -34,12 +34,6 @@ const scoreChoices: { value: ScoreCondition; label: string }[] = [
   {value:'DRAW',label:'Vetëm kur është barazim'},
   {value:'LEADING',label:'Vetëm kur një ekip kryeson'},
 ];
-const moneyFields: { key: LimitKey; label: string; detail: string }[] = [
-  { key:'maxLiveStake',label:'Shuma maksimale drejtpërdrejt',detail:'Gjithsej për kërkesë, edhe kur ka shumë kolona' },
-  { key:'maxLivePayout',label:'Pagesa maksimale drejtpërdrejt',detail:'Shuma e pagesave të mundshme të kolonave drejtpërdrejt' },
-  { key:'maxMatchExposure',label:'Ekspozimi maksimal për ndeshje',detail:'Shuma konservative e pagesave të mundshme të biletave në pritje për të njëjtën ndeshje' },
-];
-
 export default function LiveRiskManager() {
   const { t } = useLanguage();
   const [value,setValue] = useState<RiskSettings | null>(null);
@@ -96,7 +90,7 @@ export default function LiveRiskManager() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-tertiary bg-secondary p-4">
         <div>
           <h3 className="font-bold text-white">{t("Menaxhimi i rrezikut")}</h3>
-          <p className="text-xs text-text-secondary">{t("Aktivizimi i përgjithshëm i rregullave automatike dhe kufijve financiarë")}</p>
+          <p className="text-xs text-text-secondary">{t("Aktivizimi i përgjithshëm i rregullave automatike")}</p>
         </div>
         <label className="flex cursor-pointer items-center gap-3 rounded bg-primary px-3 py-2 text-sm text-white">
           <input type="checkbox" checked={value.enabled} onChange={e=>setValue({...value,enabled:e.target.checked})}/>
@@ -231,26 +225,9 @@ export default function LiveRiskManager() {
           {t("Për të mbyllur vetëm një treg të një ndeshjeje të caktuar, përdor «Ndeshjet dhe kuotat» në administrim. Këto rregulla zbatohen automatikisht për të gjitha ndeshjet drejtpërdrejt.")}</p>
       </section>
 
-      <section className="space-y-3 rounded-xl border border-tertiary bg-secondary p-4">
-        <div className="flex items-center gap-2">
-          <AlertTriangle size={18} className="text-accent-yellow"/>
-          <h3 className="font-bold text-white">{t("Kufijtë financiarë për bastet drejtpërdrejt (Lek)")}</h3>
-        </div>
-        <p className="text-xs text-text-secondary">{t("Vlera bosh e çaktivizon vetëm atë kufi. Ekspozimi llogaritet me shumën bruto të të gjitha pagesave të mundshme të skedinave në pritje për çdo ndeshje, prandaj është kufi konservativ.")}</p>
-        <div className="grid gap-4 md:grid-cols-3">
-          {moneyFields.map(field=>(
-            <label key={field.key} className="space-y-1">
-              <span className="block text-sm font-bold text-white">{t(field.label)}</span>
-              <span className="block min-h-[30px] text-xs text-text-secondary">{t(field.detail)}</span>
-              <input className={inputClasses} type="number" step="100" min="100"
-                placeholder={t("Pa kufi")} value={value.limits[field.key] ?? ''}
-                onChange={e=>setValue({...value,limits:{
-                  ...value.limits,[field.key]:e.target.value === '' ? null : Number(e.target.value),
-                }})}/>
-            </label>
-          ))}
-        </div>
-      </section>
+      <p className="rounded-lg border border-tertiary bg-secondary p-3 text-xs text-text-secondary">
+        Kufijtë monetarë LIVE për shumën, pagesën dhe ekspozimin për ndeshje janë çaktivizuar. Bllokimet e kuotave të ulëta dhe mbylljet automatike të tregjeve mbeten rregulla të ndara.
+      </p>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button type="button" disabled={!defaults || saving} onClick={()=>defaults && setValue(clone(defaults))}
