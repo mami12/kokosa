@@ -251,7 +251,23 @@ assert.equal(gradeLine(timedFirst,finalCorners),null,
   assert.deepEqual({event:parsed?.event,side:parsed?.side,kind:parsed?.kind},
    {event,side,kind},market+' preserves the full contract after stripping the display star');
  }
- const starResult={...finalCorners};
+ // Native team corner-range titles in the catalogue are aliases of the
+// final Home/Away corner counters, not event-sequence propositions.
+for(const [market,outcome,side,expected] of [
+ ['Hometeam corner range','4-6','home','WON'],
+ ['Awayteam corner range','3-5','away','WON'],
+ ['Awayteam corner range','5-6','away','LOST']
+]){
+ const parsed=liveContract(line(market,outcome));
+ assert.deepEqual({kind:parsed?.kind,event:parsed?.event,side:parsed?.side,min:parsed?.min,max:parsed?.max},
+  {kind:'range',event:'corner',side,min:Number(outcome.split('-')[0]),max:Number(outcome.split('-')[1])},
+  market+' freezes a team-specific corner band');
+ const quote={...line(market,outcome),outcome_key:outcome,live_contract:parsed};
+ assert.equal(gradeLine(quote,finalCorners),expected,market+' '+outcome);
+ assert.equal(hasRequiredSettlementEvidence(quote,finalCorners),true);
+}
+
+const starResult={...finalCorners};
  const starredCorner={market_name:'* Total Corners',outcome_name:'Over',outcome_key:'Over',line:'8.5'};
  assert.equal(gradeLine(starredCorner,starResult),'WON','starred total corners uses confirmed final counters');
  assert.equal(hasRequiredSettlementEvidence(starredCorner,starResult),true);
@@ -293,4 +309,20 @@ for(const [market,outcome,amount,expected] of [
   'Verified final counters are enough for '+market+' '+outcome);
 }
 
-console.log('PASS scoped team goals/corners/cards/fouls parsing, counter-based final corner bands and interval safety');
+// Full-match aggregate corner ranges and the quoted three-way total menu
+// are settled only from verified final Zizobet counters.
+for(const [market,outcome,amount,expected] of [
+ ['Corner range','8-10','','WON'],
+ ['Corner range','10-12','','LOST'],
+ ['Total Corners (aggregated)','Over','8.5','WON'],
+ ['Total Corners (aggregated)','Under','8.5','LOST'],
+ ['Total Corners (Over-Exactly-Under)','Exactly','9','WON'],
+ ['Total Corners (Over-Exactly-Under)','Over','9','LOST'],
+ ['Total Corners (Over-Exactly-Under)','Under','9','LOST']
+]){
+ const quote={...line(market,outcome,amount),outcome_key:outcome};
+ assert.equal(gradeLine(quote,finalCorners),expected,market+' '+outcome+' '+amount);
+ assert.equal(hasRequiredSettlementEvidence(quote,finalCorners),true,
+  'Verified Zizobet counters are enough for '+market+' '+outcome);
+}
+console.log('PASS team corner ranges, aggregate ranges and over-exactly-under totals');
