@@ -68,6 +68,21 @@ assert.equal(gradeHalfExactFacts(corner('1st half - Away team exact cards','2'),
  cards,{complete:true}),'WON');
 assert.equal(gradeHalfExactFacts(corner('2nd half - Away team exact cards','1'),
  cards,{complete:true}),'WON');
+const stoppageFacts=[
+ {minute:47,seconds:47*60,team:'away',phase:'45+2',card_color:'red'},
+ {minute:58,seconds:58*60,team:'home',phase:'2H',card_color:'yellow'},
+ {minute:92,seconds:92*60,team:'away',phase:'90+2',card_color:'yellow'}
+];
+assert.equal(gradeHalfExactFacts(red,stoppageFacts,
+ {complete:true,cardColorsVerified:true}),'WON',
+ 'A red card at 45+2 belongs to first-half exact red-card markets');
+assert.equal(gradeHalfExactFacts(corner('2nd half - Away team red card','Yes'),
+ stoppageFacts,{complete:true,cardColorsVerified:true}),'WON',
+ 'A red card at 45+2 is not incorrectly reassigned to the second half');
+assert.equal(gradeHalfExactFacts(corner('2nd half - Away team exact cards','2'),
+ stoppageFacts,{complete:true}),'WON',
+ '90+2 belongs to second-half exact card markets');
+
 
 assert.equal(gradeHalfExactFacts(corner('2nd half - Corner range','1-1'),[
  {minute:60,team:'away',phase:null}
