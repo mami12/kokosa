@@ -351,7 +351,7 @@ export function parseEventWindow(line,clock=null) {
  const side=home?'home':away?'away':null;
  let start,end;
  const fixed=name.match(/\b(?:minutes?|mins?)\s*(\d{1,3})\s*[-–]\s*(\d{1,3})\b|\b(?:between|from)\s+(?:minutes?\s+)?(\d{1,3})\s*(?:and|to|[-–])\s*(\d{1,3})\b|\bfrom\s+(\d{1,3}):00\s+to\s+(\d{1,3})\s*min\b/);
- const first=name.match(/\b(?:first|opening)\s+(\d{1,3})\s+minutes?\b/);
+ const first=name.match(/\b(?:first|opening)\s+(\d{1,3})\s+(?:minutes?|mins?\.?)(?=\b|\s|\(|$)/);
  const by=name.match(/\b(?:by|before|until)\s+(?:the\s+)?(?:minute\s+)?(\d{1,3})(?:st|nd|rd|th)?(?:\s+minute)?\b/);
  const rolling=name.match(/\b(?:next|following)\s+(\d{1,2})\s+minutes?\b/);
  // Exact provider minute is preserved at ticket acceptance.
@@ -605,7 +605,7 @@ export function parseColorCardCount(line) {
  */
 export function parseHalfTotal(line){
  const name=norm(line.market_name??line.marketName??line.name);
- const match=name.match(/^(1st|first|2nd|second)\s+half\s*[-–:.]?\s*(?:total\s+)?(?:(home(?: team)?|away(?: team)?|team [12])\s+)?(?:total\s+)?(?:(yellow|red)\s+)?(corners?|cards?)\s*(?:(home(?: team)?|away(?: team)?|team [12]))?\s*(?:\((\d+(?:[.,]\d+)?)\))?$/);
+ const match=name.match(/^(1st|first|2nd|second)\s+half\s*[-–:.]?\s*(?:total\s+)?(?:(home(?: team)?|away(?: team)?|team [12])\s+)?(?:total\s+)?(?:(yellow|red)\s+)?(corners?|cards?)\s*(?:(home(?: team)?|away(?: team)?|team [12]))?\s*(?:\((\d+(?:[.,]\d+)?)\))?(?:\s+(?:aggregated|aggregate))?$/);
  if(!match)return null;
  const half=/^(?:1st|first)$/.test(match[1])?1:2;
  if(line.period!=null&&Number(line.period)!==0&&Number(line.period)!==half)return null;
@@ -750,6 +750,8 @@ export function parseTeamCountMarket(line){
  if(line.period!=null&&Number(line.period)!==0)return null;
  if(/\b(?:asian|handicap|half|minutes?|interval|player|scorer|penalty|both|each)\b|[&+]/.test(name))return null;
  name=name.replace(/^(?:full time|match)\s*[-–.:]?\s*/,'');
+ const cornerRangeTitle=name.match(/^(home|away) team corner range$/);
+ if(cornerRangeTitle)name='corners '+cornerRangeTitle[1]+' team';
  const m=name.match(/^(?:total\s+)?(home(?: team)?|away(?: team)?|team [12])\s+(?:total\s+)?(?:(yellow|red)\s+)?(goals?|corners?|cards?|fouls?)(?:\s+(?:total|over\s*\/\s*under))?(?:\s*\((\d+(?:[.,]\d+)?)\))?$/) ??
   name.match(/^(?:total\s+)?(?:(yellow|red)\s+)?(goals?|corners?|cards?|fouls?)\s+(home(?: team)?|away(?: team)?|team [12])(?:\s+(?:total|over\s*\/\s*under))?(?:\s*\((\d+(?:[.,]\d+)?)\))?$/) ??
   name.match(/^(?:total\s+)?(?:(yellow|red)\s+)?(goals?|corners?|cards?|fouls?)\s+(home(?: team)?|away(?: team)?|team [12])(?:\s+(?:total|over\s*\/\s*under))?\s+(\d+(?:[.,]\d+)?)$/);
@@ -786,9 +788,14 @@ export function parseTeamCountMarket(line){
  return null;
 }
 export function parseCountMarket(line) {
- const name=norm(line.market_name??line.marketName??line.name);
+ let name=norm(line.market_name??line.marketName??line.name);
  const event=typeOf(name);
  if(!event||/\b(?:next|first|last|race|interval|minutes?|fouls? won|player|scorer|penalty|handicap|asian|odd|even|both|each)\b|[&+]/.test(name))return null;
+ // "Aggregated" is a provider display suffix, not a different statistic.
+ name=name.replace(/\s+(?:aggregated|aggregate)$/,'').trim();
+ // Corner range is a final aggregate-count proposition, not an event-order market.
+ if(/^(?:(?:full time|match|total)\s+)?(?:total\s+)?corners? range$/.test(name))
+  name='total corners';
  // Only explicit full-match aggregate count markets, never a team or half.
  if(!/^(?:(?:full time|match|total)\s+)?(?:total\s+)?(?:goals?|corners?|cards?|fouls?)(?:\s+(?:total|over\/under))?(?:\s*\((?:exact|bands)\))?$/.test(name))return null;
  const rawLabel=norm(line.outcome_name??line.outcomeName??line.outcome_key);
@@ -804,12 +811,13 @@ export function parseCountMarket(line) {
  if(plus)return {version:1,kind:'atLeast',event,target:Number(plus[1])};
  return null;
 }
+
 export const liveContract=(line,{counts={},clock=null,teams={}}={})=>{
  const name=norm(line.market_name??line.marketName??line.name);
  const yellow=/\byellow\s+cards?\b/.test(name),red=/\bred\s+cards?\b/.test(name);
  const ambiguous=/\b(?:second\s+yellow|yellow\s+red)\b/.test(name);
  if((yellow&&red)||ambiguous)return null;
- const contract=parsePlayerOrdinalScorer(line)??parsePlayerGoalSpecial(line)??parsePlayerCardContract(line)??parsePlayerGoalContract(line)??parseLeadUpMarket(line)??parseWindowParity(line)??parseFirstCornerWindow(line)??parseIntervalHandicap(line)??parseSendingOffMarket(line)??parseNumberedGoalWindow(line)??parseOrdinalGoalTime(line,counts)??
+ const contract=parsePlayerOrdinalScorer(line)??parsePlayerGoalSpecial(line)??parsePlayerCardContract(line)??parsePlayerGoalContract(line)??parseLeadUpMarket(line)??parseWindowParity(line)??parseFirstCornerWindow(line)??parseIntervalHandicap(line)??( /\b(?:european|3\s*way|three\s*way|1\s*x\s*2)\b/.test(name)?parseHandicapContract(line,{teams,drawOffered:true}):null)??parseSendingOffMarket(line)??parseNumberedGoalWindow(line)??parseOrdinalGoalTime(line,counts)??
   parseTimedResultMarket(line)??parseIntervalLeader(line)??
   parseOpeningWindowTotal(line)??parseElapsedClockEvent(line)??parseClockWindowEvent(line)??parseEventWindow(line,clock)??parseIntervalCount(line)??parseElapsedClockTotal(line)??parseClockWindowTotal(line)??
   parseHalfExactMarket(line)??parseHalfTotal(line)??(parseParityMarket(line)?.kind==='half-parity'?parseParityMarket(line):null)??parseCardComparison(line,teams)??parseColorCardCount(line)??parseFirstHalfCorner(line)??parseHalfEventContract(line,counts)??parseLastEvent(line)??parseSequenceBet(line,counts)??
