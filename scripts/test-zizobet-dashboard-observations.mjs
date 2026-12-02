@@ -795,12 +795,17 @@ assert.equal(awaitingPenaltyInfo.penaltyShootoutScore,undefined);
 assert.equal(isAwaitingZizobetPenalty(awaitingPenaltyInfo.feedStatus),true);
 assert.equal(classifyZizobetPhase({phaseLabel:'Extra Time',clockMinute:117}),'extra_time',
  'Dashboard explicit Extra Time status is retained even at 117 minutes');
+assert.equal(classifyZizobetPhase({phaseLabel:'1st Half of Extra Time',clockMinute:103}),'extra_time_1',
+ 'the explicit first extra-time half remains a separate phase');
+assert.equal(classifyZizobetPhase({phaseLabel:'2nd Half of Extra Time',clockMinute:117}),'extra_time_2',
+ 'the explicit second extra-time half remains a separate phase');
 assert.equal(classifyZizobetPhase({phaseLabel:'Awaiting Penalty',clockMinute:117}),'penalties',
  'Awaiting Penalty phase takes precedence over the frozen 117-minute match clock');
 assert.equal(classifyZizobetPhase({phaseLabel:'Penalty Shootout',clockMinute:117}),'penalties',
  'Penalty Shootout is a separate phase from extra time');
 assert.equal(classifyZizobetPhase({clockMinute:117}),'second',
  'Minute alone does not guess extra time or penalties when provider phase is absent');
+assert.equal(classifyZizobetPhase({phaseLabel:'2nd Half of Extra Time',clockMinute:117,previousPhase:'second'}),'extra_time_2');
 assert.equal(isFinalZizobetMatch({EventStatus:40},awaitingPenaltyInfo.feedStatus),false,
  'Awaiting Penalty is an active transition, not a completed match');
 assert.equal(shouldProcessFinalHistoryDetail('ended',{EventStatus:40},awaitingPenaltyInfo.feedStatus),true,
@@ -1023,5 +1028,14 @@ assert.ok(reclassCalls.some(call=>call.sql.startsWith('update app_match_event_fa
 assert.ok(!reclassCalls.some(call=>call.sql.startsWith('insert into app_match_event_fact')),
  'shootout kicks are never reinserted as ordinary goal facts');
 console.log('PASS separate Dashboard penalty score: finished phase, exact regular-score baseline and decisive shootout result required');
+
+const extraTimeArchive=await archiveZizobetDashboardObservation({
+ matchId:8820,source:'zizobet-dashboard',observedAt:at(3000),
+ observedClock:{minute:108,second:17},phase:'extra_time_1',finished:false,
+ score:{home:2,away:2},counters:{corner:{home:4,away:3}}
+},{database:db});
+assert.equal(extraTimeArchive.snapshots,1);
+assert.equal(db.snapshots.find(row=>row.match_id===8820)?.phase,'extra_time_1',
+ 'Dashboard snapshots retain the explicitly reported first extra-time phase');
 
 console.log('PASS Zizobet Dashboard kickoff snapshots, safe deltas, Timeline reconciliation, VAR audit and FT confirmation');
