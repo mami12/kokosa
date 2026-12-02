@@ -236,7 +236,8 @@ function clockWindowBounds(title){
   if(m[4]!=='59')return null;
   to=Number(m[3]);
   if(from<45&&to<45)half=1;
-  else if(from>=45&&from<90&&to>=from&&to<=90)half=2;
+  else if(from===45&&to<60)half=null; // The bucket can contain 45+ from 1H and the start of 2H.
+  else if(from>45&&from<90&&to>=from&&to<=90)half=2;
   else return null;
  }
  if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<from)return null;
@@ -251,7 +252,7 @@ export function parseTimedResultMarket(line){
   return {version:1,kind:'interval-result',event:'goal',side,
    fromSeconds:clock.from*60,
    toExclusiveSeconds:clock.stoppageEnd?130*60:(clock.to+1)*60,
-   half:clock.half,phaseScoped:true,
+   ...(clock.half==null?{}:{half:clock.half,phaseScoped:true}),
    ...(clock.stoppageEnd?{from:clock.from,to:clock.to,stoppageEnd:true}:{})};
  }
  // "Match Result after N Minutes" is a score-at-time contract over the first N
@@ -468,7 +469,8 @@ export function parseClockWindowTotal(line){
   if(m[4]!=='59'||!Number.isSafeInteger(end)||end<from)return null;
   to=end;
   if(from<45&&to<45)half=1;
-  else if(from>=45&&from<90&&to>=from&&to<=90)half=2;
+  else if(from===45&&to<60)half=null; // The bucket can contain 45+ from 1H and the start of 2H.
+  else if(from>45&&from<90&&to>=from&&to<=90)half=2;
   else return null;
  }
  const side=m[6]??m[8],event=typeOf(m[7]);
@@ -484,7 +486,7 @@ export function parseClockWindowTotal(line){
  if(threshold===null||threshold<0||threshold>300||!Number.isInteger(threshold*2)||
     (inTitle!==null&&inTitle!==threshold))return null;
  return {version:1,kind:'window-total',event,...(side?{side}:{}),from,to,
-  choice:over?'over':'under',threshold,half,phaseScoped:true,
+  choice:over?'over':'under',threshold,...(half==null?{}:{half,phaseScoped:true}),
   ...(stoppageEnd?{stoppageEnd:true}:{})};
 }
 /** YES/NO clock windows such as "15:00 - 29:59 min. - Goal". */
@@ -503,14 +505,15 @@ export function parseClockWindowEvent(line){
   if(m[4]!=='59'||!Number.isSafeInteger(end)||end<from)return null;
   to=end;
   if(from<45&&to<45)half=1;
-  else if(from>=45&&from<90&&to>=from&&to<=90)half=2;
+  else if(from===45&&to<60)half=null; // The bucket can contain 45+ from 1H and the start of 2H.
+  else if(from>45&&from<90&&to>=from&&to<=90)half=2;
   else return null;
  }
  const event=typeOf(m[6]),label=norm(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
  const choice=yesNo(label);
  if(!event||!['goal','corner','card'].includes(event)||choice===null)return null;
- return {version:1,kind:'window',event,choice,from,to,half,phaseScoped:true,
-  normalTimeOnly:true,...(stoppageEnd?{stoppageEnd:true}:{})};
+ return {version:1,kind:'window',event,choice,from,to,
+  ...(half==null?{}:{half,phaseScoped:true}),normalTimeOnly:true,...(stoppageEnd?{stoppageEnd:true}:{})};
 }
 /** Explicit full-match yellow/red card totals. The two colors never share a
  * counter when freezing the wager or grading it in PostgreSQL. */
