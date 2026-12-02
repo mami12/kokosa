@@ -18,6 +18,8 @@ const iso=value=>{
 const eventTime=event=>{
  if(event?.seconds!=null&&Number.isFinite(Number(event.seconds)))return Number(event.seconds);
  if(event?.minute!=null&&Number.isFinite(Number(event.minute)))return Number(event.minute)*60;
+ if(event?.observedClockMinute!=null&&Number.isFinite(Number(event.observedClockMinute)))
+  return Number(event.observedClockMinute)*60+Number(event.observedClockSecond??0);
  const observed=new Date(event?.observedAt??0).getTime();
  return Number.isFinite(observed)?observed/1000:Number.MAX_SAFE_INTEGER;
 };
@@ -70,6 +72,13 @@ function canonicalObservation(row) {
   confirmationSource:row.confirmation_source??row.confirmationSource??null,
   finalConfirmation:row.final_confirmation??row.finalConfirmation??null,
   finalConfirmedAt:row.final_confirmed_at??row.finalConfirmedAt??null,
+  minuteSource:row.minute_source??row.minuteSource??null,
+  supplementalPlayerName:row.supplemental_player_name??row.supplementalPlayerName??null,
+  supplementalVerified:row.supplemental_verified===true||row.supplementalVerified===true,
+  supplementalOwnGoal:typeof (row.supplemental_own_goal??row.supplementalOwnGoal)==='boolean'
+    ?(row.supplemental_own_goal??row.supplementalOwnGoal):null,
+  supplementalPenalty:typeof (row.supplemental_penalty??row.supplementalPenalty)==='boolean'
+    ?(row.supplemental_penalty??row.supplementalPenalty):null,
   retractedAt:row.retracted_at??row.retractedAt??null,
   retractionReason:row.retraction_reason??row.retractionReason??null
  };
