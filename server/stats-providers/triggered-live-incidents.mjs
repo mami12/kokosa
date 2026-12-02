@@ -40,13 +40,13 @@ const candidate=(raw,section={},provider)=>{
  const comp=first(name(v.competition),name(v.league),name(v.tournament),v.competitionName,v.competition_name,
   v.leagueName,v.league_name,v.Cnm,v.Cn,v.stageName,name(s.competition),s.name,s.Cnm);
  const country=first(name(v.country),name(v.region),v.countryName,v.country_name,v.regionName,v.region_name,
-  v.Rnm,v.Ctry,name(s.country),name(s.region),s.countryName,s.Rnm);
+  v.Rnm,v.Ctry,name(s.country),name(s.region),s.countryName,s.Csnm,s.Cnm,s.Rnm);
  let start=first(v.start,v.startAt,v.start_at,v.startTime,v.start_time,v.kickoff,v.kickoffTime,
   v.kickoff_time,v.date,v.utcTime,v.utc_time,v.Esdt,v.Esd,s.start,s.date);
  start=provider==='livescore'?liveScorePacked(start):epoch(start);
  return {id:String(id),home:String(homeName),away:String(awayName),start,
   competition:comp==null?null:String(comp),country:country==null?null:String(country),
-  provider,raw:v};
+  provider,raw:{...v,_section:s}};
 };
 function walk(value,visit,seen=new Set()){
  if(!value||typeof value!=='object'||seen.has(value))return;
@@ -106,7 +106,7 @@ const explicitBoolean=(...values)=>{
  return null;
 };
 function eventArrays(payload){
- const rows=[],seen=new Set(),keys=new Set(['events','event','incidents','incident','plays','timeline','commentary','matchEvents','match_events','Evs','E']);
+ const rows=[],seen=new Set(),keys=new Set(['events','Events','event','incidents','Incidents','incident','plays','Plays','timeline','Timeline','commentary','Commentary','matchEvents','match_events','Evs','E']);
  walk(payload,value=>{
   for(const [key,child] of Object.entries(value)){
    if(!keys.has(key)||!Array.isArray(child))continue;
@@ -123,7 +123,7 @@ const labelOf=e=>String(first(e.type,e.eventType,e.event_type,e.incidentType,e.i
  .replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]+/g,' ').toLowerCase().trim();
 function kindOf(e){
  const label=labelOf(e),card=String(first(e.cardType,e.card_type,e.card,e.cardColor,e.card_color,'')??'').toLowerCase();
- if(/shoot ?out|penalt(?:y|ies)\s*(?:kick|scored|missed)|\bspot kick\b/.test(label))return null;
+ if(/shoot ?out|penalt(?:y|ies)\s*(?:kick|scored|missed)|\bspot kick\b|penalty shootout/.test(label))return null;
  if(/own goal|goal|score(?:d| change)?|penalty goal/.test(label))return 'goal';
  if(/corner/.test(label))return 'corner';
  if(/red card|second yellow|yellow card|booking|caution|sending off|dismissal/.test(label)||
@@ -182,8 +182,8 @@ function normalizedEvent(e,index,fixture){
  return {
   kind,team,minute,addedMinute,seconds,phase,
   playerName:player??null,playerId:playerId==null?null:String(playerId),
-  cardColor,ownGoal:kind==='goal'?explicitBoolean(e.ownGoal,e.own_goal,e.isOwnGoal,e.is_own_goal,/own goal/.test(label)):null,
-  penalty:kind==='goal'?explicitBoolean(e.penalty,e.isPenalty,e.is_penalty,e.fromPenalty,/penalty/.test(label)):null,
+  cardColor,ownGoal:kind==='goal'?(explicitBoolean(e.ownGoal,e.own_goal,e.isOwnGoal,e.is_own_goal)??(/own goal/.test(label)?true:null)):null,
+  penalty:kind==='goal'?(explicitBoolean(e.penalty,e.isPenalty,e.is_penalty,e.fromPenalty)??(/penalty/.test(label)?true:null)):null,
   providerEventId:rawId==null?String(fixture.provider)+':'+kind+':'+team+':'+minute+':'+addedMinute+':'+(seconds??index):String(rawId),
   sourceOrder:index,raw:e
  };
@@ -204,7 +204,7 @@ function statsPairs(payload){
  walk(payload,v=>{
   const rows=v.statistics??v.stats??v.Statistics??v.Stats;
   if(Array.isArray(rows))for(const row of rows){
-   const label=String(first(row.name,row.type,row.label,row.Name,row.Tp,''));
+   const label=String(first(row.name,row.type,row.label,row.Name,row.Nm,row.Tp,''));
    for(const [key,re] of Object.entries(aliases))if(re.test(label)){
     set(key,first(row.home,row.homeValue,row.valueHome,row.h,Array.isArray(row.values)?row.values[0]:null),
      first(row.away,row.awayValue,row.valueAway,row.a,Array.isArray(row.values)?row.values[1]:null));
@@ -219,8 +219,37 @@ function statsPairs(payload){
  });
  return results;
 }
+function liveScoreIncidents(detail){
+ const root=object(detail?.data??detail),incidents=object(root.Incs??root.incs??root.Match?.Incs);
+ const rows=[];
+ for(const [side,items] of Object.entries(incidents)){
+  const team=side==='1'?'home':side==='2'?'away':null;
+  if(!team||!Array.isArray(items))continue;
+  for(const item of items){
+   const code=String(item?.IT??item?.type??item?.Type??'').toUpperCase();
+   const type=({
+    G:'goal',GOAL:'goal',PG:'penalty goal',GOAL_PENALTY:'penalty goal',
+    OG:'own goal',OWN_GOAL:'own goal',YC:'yellow card',YELLOW_CARD:'yellow card',
+    RC:'red card',RED_CARD:'red card',Y2C:'second yellow red card',YELLOW_RED_CARD:'second yellow red card',
+    PSG:'penalty shootout goal',PSM:'penalty shootout miss',PSGOL:'penalty shootout goal',
+    PSMIS:'penalty shootout miss'
+   })[code];
+   if(!type)continue;
+   rows.push({type,team,minute:item.Min??item.minute??item.Mn,
+    addedMinute:item.AddedMin??item.addedMinute??item.InjuryTime??0,
+    player:{name:item.Pn??item.playerName??null,id:item.Aid??item.playerId??null},
+    eventId:item.Id??item.ID??item.EventId??(String(item.Sor??'')+'-'+code),
+    cardType:/yellow/.test(type)?'yellow':/red/.test(type)?'red':null,
+    ownGoal:type==='own goal',penalty:type==='penalty goal',
+    phase:/shootout/.test(type)?'penalties':item.Phase??item.phase??null,
+    sort:item.Sor??item.sort??null,raw:item});
+  }
+ }
+ return rows;
+}
 export function normalizeTriggeredIncidentPayload(provider,fixture,detail,statistics=null){
- const all=[...eventArrays(detail),...eventArrays(statistics)];
+ const all=[...eventArrays(detail),...eventArrays(statistics),
+  ...(provider==='livescore'?liveScoreIncidents(detail):[])];
  const seen=new Set(),events=[];
  for(const [index,event] of all.entries()){
   const normalized=normalizedEvent(event,index,fixture);if(!normalized)continue;
