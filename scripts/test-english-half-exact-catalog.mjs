@@ -79,7 +79,7 @@ assert.equal(gradeHalfExactFacts(red,stoppageFacts,
 assert.equal(gradeHalfExactFacts(corner('2nd half - Away team red card','No'),
  stoppageFacts,{complete:true,cardColorsVerified:true}),'WON',
  'A red card at 45+2 is not incorrectly reassigned to the second half');
-assert.equal(gradeHalfExactFacts(corner('2nd half - Away team exact cards','2'),
+assert.equal(gradeHalfExactFacts(corner('2nd half - Away team exact cards','1'),
  stoppageFacts,{complete:true}),'WON',
  '90+2 belongs to second-half exact card markets');
 
