@@ -141,7 +141,12 @@ function isSupportedInSettler(title) {
   if (cornerTotalContract(dummyLine)) return true;
 
   const fam = classify(normTitle);
-  if (['1X2', 'TOTAL', 'BTTS', 'DC', 'DNB', 'CORRECT_SCORE', 'ODD_EVEN', 'CLEAN_SHEET', 'BANDS_EXACT', 'ANY_TEAM_WIN', 'REST_OF_MATCH', 'TEAM_TO_SCORE_2ND_HALF'].includes(fam)) {
+  if (['1X2','TOTAL','BTTS','DC','DNB','CORRECT_SCORE','ODD_EVEN','CLEAN_SHEET','BANDS_EXACT',
+      'ANY_TEAM_WIN','WILL_TIE','REST_OF_MATCH','TEAM_TO_SCORE_2ND_HALF',
+      'HALF_RESULT_BTTS','DC_BTTS','DC_HALF_BTTS','HTFT_COMBO','WINNER_TOTAL',
+      'TEAM_NOT_TO_LOSE_TOTAL','BTTS_TOTAL_AND','RESULT_TOTAL','TOTAL_BTTS','RESULT_BTTS',
+      'WHICH_TEAM_TO_SCORE','WINNING_MARGIN','WINNING_METHOD','MULTISCORES',
+      'MATCHBET_FIRST_GOAL','TO_QUALIFY','CHANCE_MIX'].includes(fam)) {
     return true;
   }
 
