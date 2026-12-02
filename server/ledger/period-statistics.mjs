@@ -223,9 +223,9 @@ const lineText=line=>String(line?.market_name??line?.marketName??line?.name??'')
  .normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 const explicitPeriod=line=>{
  const contract=line?.live_contract??line?.accepted_contract??{};
- const raw=contract?.providerPeriod??contract?.period??line?.period;
- const n=Number(raw);
- return n===3?'extra_time':n===4?'penalties':null;
+ const raw=contract?.providerPeriod??contract?.period??contract?.phase??contract?.scope??line?.period;
+ const phase=normalizeMatchPeriod(raw);
+ return phase==='extraTime'?'extra_time':phase==='penalties'?'penalties':null;
 };
 export function settlementPeriodScope(line={}){
  const name=lineText(line);
