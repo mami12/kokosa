@@ -4,6 +4,7 @@ import {classifyZizobetPhase,isAwaitingZizobetPenalty,isFinalZizobetMatch,should
 import {enrichDashboardActors} from '../server/stats-providers/primary-actor-enrichment.mjs';
 import {backupIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
 import {infoOf} from '../server/zizobet/normalize.mjs';
+import {gradePenaltyShootoutWinningMargin} from '../server/ledger/penalty-shootout.mjs';
 import {
  archiveZizobetDashboardObservation,
  confirmZizobetDashboardObservationsFromTimeline,
@@ -813,6 +814,14 @@ const penaltySnapshot={
   penaltyBaseScore:{home:4,away:4},penaltyScore:{home:4,away:3}}
 };
 const penaltyCandidate=dashboardPenaltyResultCandidate(penaltySnapshot,penaltyBase);
+const awayByThreeLine={
+ market_name:'Soccer Penalty shootout - Winning Margin',
+ outcome_name:'Awayteam by 3+'
+};
+assert.equal(gradePenaltyShootoutWinningMargin(awayByThreeLine,{
+ home_team:'CE Europa',away_team:'Rayo Vallecano',home_score:4,away_score:3
+}),'LOST',
+ 'CE Europa 4–3 Rayo on penalties means Awayteam by 3+ loses; it must use the shootout score, not the 4–4 match score');
 assert.deepEqual(penaltyCandidate,{
  homeTeam:'CE Europa',awayTeam:'Rayo Vallecano',homeScore:4,awayScore:3,
  baseHomeScore:4,baseAwayScore:4,source:'ZIZOBET',recovery:'explicit-penalty-phase',recordedAt:at(840)
