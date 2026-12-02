@@ -191,6 +191,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
   counters,
   events,
   penalties,
+  penaltyResult:penaltyRow,
   final_result:finalResult,
   evidence:{
    source:source||null,eventCoverage:coverage,eventFacts,timeline,
