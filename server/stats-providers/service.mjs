@@ -165,7 +165,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const scoreboard=responses[0],incidents=responses[1],statistics=responses[2];
    const board=scoreboard?.Event??scoreboard?.event??scoreboard?.data?.Event??scoreboard?.data??scoreboard;
    const incident=incidents?.data??incidents;
-   const detail={...object(board),Incs:incident?.Incs??incident?.incs??board?.Incs??board?.incs,
+   const detail={...(board&&typeof board==='object'?board:{}),Incs:incident?.Incs??incident?.incs??board?.Incs??board?.incs,
     incidentPayload:incident,scoreboardPayload:scoreboard};
    const detailCandidates=liveScoreFixtures({Stages:[{Events:[board]}]});
    if(detailCandidates.length){
@@ -1221,7 +1221,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    }
   }catch{health.lastError='STATS_UNAVAILABLE';}finally{busy=false;}
  }
- return {warm,warmFinalPending,observeMatch,warmStatistics,displayStatistics,displayGoalIntervalStats,displayScorers,recoverHistoricalMatch,update,tick,enabled,health:()=>({...health,providers:{...health.providers,fotmob:{...health.providers.fotmob,transport:fotMobTransportStatus()}},enabled:enabled(),observedMatches:observed.size,urgentMatches:urgent.size,cachedMatches:offers.size,cachedStatistics:displayCache.size,refreshIntervalMs:realtime()?Number(env.STATS_LIVE_REFRESH_MS)||30000:refreshMs}),allows(id,market){
+ return {warm,warmFinalPending,observeMatch,observeDashboardIncident,warmStatistics,displayStatistics,displayGoalIntervalStats,displayScorers,recoverHistoricalMatch,update,tick,enabled,health:()=>({...health,providers:{...health.providers,fotmob:{...health.providers.fotmob,transport:fotMobTransportStatus()}},enabled:enabled(),observedMatches:observed.size,urgentMatches:urgent.size,cachedMatches:offers.size,cachedStatistics:displayCache.size,refreshIntervalMs:realtime()?Number(env.STATS_LIVE_REFRESH_MS)||30000:refreshMs}),allows(id,market){
   if(!enabled())return false;const s=offers.get(String(id));if(!s?.offer||s.expires<=now())return false;
   const name=String(market.market_name??market.name??'');
   if(!supportedContract(market)||!eventSelectionSupported(market))return false;
