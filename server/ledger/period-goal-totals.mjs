@@ -24,7 +24,7 @@ export function isPeriodGoalTotal(line){
  if(anyTeamToScoreTitle(name))return true;
  // Extra-time totals are a separate scope; they must never use the default
  // regulation-time score or the penalty-shootout tally.
- if(/\b(?:extra time|overtime|after extra time)\b/.test(name)&&
+ if(/\b(?:extra time|overtime|after extra time|including extra time)\b/.test(name)&&
     /\b(?:goals?|total|exact|over|under|multigoals?|number of)\b/.test(name))return true;
  // A correlated offer is never a simple goal total. Otherwise a native
  // Double Chance + Totals quote is held as "unmapped goal total" before
@@ -96,7 +96,7 @@ export function parsePeriodGoalTotal(line,teams={}){
  // period. A hidden/stale period 3 on an ordinary market still means 90 min.
  const explicit=Number.isInteger(rawPeriod)&&[1,2].includes(rawPeriod)?rawPeriod:0;
  if(explicitExtraTime&&explicit!==0)return null;
- if(half&&explicit&&explicit!==half)return null;
+ if(!explicitAfterExtraTime&&half&&explicit&&explicit!==half)return null;
  if(half===0)half=explicit;
  let side=null;
  const sorted=aliases(name,teams).sort((a,b)=>b[1].length-a[1].length);
