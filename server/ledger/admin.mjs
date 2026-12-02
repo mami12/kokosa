@@ -553,7 +553,7 @@ const listTickets = (scoped) =>
           "from app_match_event_coverage where match_id=any($1::bigint[]) "+
           "and provider in ('zizobet','zizobet-dashboard','fotmob') and kind in ('goal','corner','card','foul') "+
           "order by match_id,kind,provider",[matchIds])).rows;
-        const byMatch=new Map(),eventsByMatch=new Map();
+        const byMatch=new Map(),eventsByMatch=new Map(),supplementalStatisticsByMatch=new Map();
         const resultRows=(await query("select * from app_match_result where match_id=any($1::bigint[])",[matchIds])).rows;
         const resultByMatch=new Map(resultRows.map(row=>[String(row.match_id),row]));
         const penaltyRows=(await query("select match_id,home_team,away_team,home_score,away_score,base_home_score,base_away_score,source,recorded_at from app_match_penalty_result where match_id=any($1::bigint[])",[matchIds])).rows;
@@ -701,6 +701,28 @@ const listTickets = (scoped) =>
             finalConfirmation:row.final_confirmation??null,finalConfirmedAt:row.final_confirmed_at??null
           });
         }
+        // Keep provider aggregate statistics source-separated. These are
+        // audit references only and are never merged into Zizobet counters.
+        const statisticSnapshots=(await query(`select distinct on (match_id,provider)
+            match_id,provider,provider_fixture_id,payload,observed_at
+          from app_supplemental_match_snapshot
+          where match_id=any($1::bigint[])
+            and provider in ('fotmob','livescore','cloudbet','worldcup26')
+          order by match_id,provider,observed_at desc`,[matchIds])).rows;
+        for(const row of statisticSnapshots){
+          const id=String(row.match_id);
+          let payload=row.payload??{};
+          if(typeof payload==='string'){try{payload=JSON.parse(payload);}catch{payload={};}}
+          const statistics=payload?.statistics??payload?.stats??{};
+          if(!statistics||typeof statistics!=='object'||Array.isArray(statistics))continue;
+          if(!supplementalStatisticsByMatch.has(id))supplementalStatisticsByMatch.set(id,[]);
+          supplementalStatisticsByMatch.get(id).push({
+            provider:String(row.provider),fixtureId:String(row.provider_fixture_id??''),
+            observedAt:row.observed_at??null,statistics,
+            score:payload?.score??null,phase:payload?.phase??null,
+            eventCount:Array.isArray(payload?.events)?payload.events.length:0
+          });
+        }
         // Every ticket is a separate API object, but evidence belongs to the
         // fixture. Attach the same match-keyed evidence map to every ticket so
         // the ticket that was recorded from Dashboard and the ticket that was
@@ -711,7 +733,8 @@ const listTickets = (scoped) =>
           dashboardByMatch,
           resultByMatch,
           penaltyByMatch,
-          halfTimeByMatch
+          halfTimeByMatch,
+          supplementalStatisticsByMatch
         });
       }catch(error){
         console.warn('[admin tickets] event coverage lookup failed:',error?.message??error);
