@@ -948,8 +948,11 @@ export function dashboardPenaltyResultCandidate(snapshot,finalResult=null){
   const source=String(finalResult.source??'').toUpperCase();
   if(source==='ADMIN')return null;
   const regular={home:asInt(finalResult.home_score),away:asInt(finalResult.away_score)};
+  const combined={home:baseline.home+shootout.home,away:baseline.away+shootout.away};
+  const matchesBaseline=regular.home===baseline.home&&regular.away===baseline.away;
+  const matchesShootoutBoard=regular.home===combined.home&&regular.away===combined.away;
   if(regular.home==null||regular.away==null||
-     baseline.home!==regular.home||baseline.away!==regular.away)return null;
+     (!matchesBaseline&&!matchesShootoutBoard))return null;
  }
  const homeTeam=String(finalResult?.home_team??payload.homeTeam??'').trim();
  const awayTeam=String(finalResult?.away_team??payload.awayTeam??'').trim();
@@ -1066,8 +1069,7 @@ export async function reconcileZizobetDashboardPenaltyResults({database=pool}={}
    left join app_match_result r on r.match_id=s.match_id
    where s.finished=true
     and exists(select 1 from app_ticket_line l join app_ticket t on t.id=l.ticket_id
-      where l.match_id=s.match_id and l.status='PENDING' and t.status='PENDING'
-       and lower(l.market_name) like '%penalty shootout%')
+      where l.match_id=s.match_id and l.status='PENDING' and t.status='PENDING')
    order by s.match_id,s.observed_at desc,s.id desc`)).rows;
  let examined=0,stored=0,refused=0,regularResultsCreated=0,legacyRecovered=0;
  for(const row of rows){
