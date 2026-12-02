@@ -1,6 +1,6 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
-import {isAwaitingZizobetPenalty,isFinalZizobetMatch,shouldProcessFinalHistoryDetail} from '../server/zizobet/status.mjs';
+import {classifyZizobetPhase,isAwaitingZizobetPenalty,isFinalZizobetMatch,shouldProcessFinalHistoryDetail} from '../server/zizobet/status.mjs';
 import {enrichDashboardActors} from '../server/stats-providers/primary-actor-enrichment.mjs';
 import {backupIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
 import {infoOf} from '../server/zizobet/normalize.mjs';
@@ -784,6 +784,14 @@ assert.equal(awaitingPenaltyInfo.homeScore,4);
 assert.equal(awaitingPenaltyInfo.awayScore,4);
 assert.equal(awaitingPenaltyInfo.penaltyShootoutScore,undefined);
 assert.equal(isAwaitingZizobetPenalty(awaitingPenaltyInfo.feedStatus),true);
+assert.equal(classifyZizobetPhase({phaseLabel:'Extra Time',clockMinute:117}),'extra_time',
+ 'Dashboard explicit Extra Time status is retained even at 117 minutes');
+assert.equal(classifyZizobetPhase({phaseLabel:'Awaiting Penalty',clockMinute:117}),'penalties',
+ 'Awaiting Penalty phase takes precedence over the frozen 117-minute match clock');
+assert.equal(classifyZizobetPhase({phaseLabel:'Penalty Shootout',clockMinute:117}),'penalties',
+ 'Penalty Shootout is a separate phase from extra time');
+assert.equal(classifyZizobetPhase({clockMinute:117}),'second',
+ 'Minute alone does not guess extra time or penalties when provider phase is absent');
 assert.equal(isFinalZizobetMatch({EventStatus:40},awaitingPenaltyInfo.feedStatus),false,
  'Awaiting Penalty is an active transition, not a completed match');
 assert.equal(shouldProcessFinalHistoryDetail('ended',{EventStatus:40},awaitingPenaltyInfo.feedStatus),true,
