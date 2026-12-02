@@ -124,3 +124,15 @@ assert.equal(reconciledEventState.events[0].minuteSource,'zizobet_dashboard',
  'Dashboard event-time provenance remains explicit after Timeline enrichment');
 
 console.log('PASS canonical match state keeps score, periods, counter proof, chronology and shootout evidence distinct');
+
+const explicitPeriods=buildCanonicalMatchState(1300,{
+ result:{source:'ZIZOBET',home_score:2,away_score:1},
+ eventTimeline:[
+  {id:'et-one',provider:'zizobet',kind:'goal',team:'home',minute:100,phase:'1st half of extra time'},
+  {id:'et-two',provider:'zizobet',kind:'goal',team:'away',minute:117,phase:'2nd half of extra time'},
+  {id:'shootout-one',provider:'zizobet',kind:'goal',team:'home',minute:120,phase:'Penalty Shootout'}
+ ]
+});
+assert.deepEqual(explicitPeriods.events.map(event=>event.phase),
+ ['extra_time_1','extra_time_2','penalties'],
+ 'Timeline phase labels normalize both extra-time halves and penalty shootout separately');
