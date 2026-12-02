@@ -27,3 +27,13 @@ export function shouldProcessFinalHistoryDetail(entryStatus,match,phaseLabel='')
  const status=Number(raw);
  return !Number.isFinite(status)||status===40;
 }
+
+export function classifyZizobetPhase({phaseLabel='',feedStatus='',clockMinute=null,previousPhase=null}={}){
+ const label=`${String(phaseLabel??'')} ${String(feedStatus??'')}`.trim().toLowerCase();
+ if(previousPhase==='penalties'||/\b(?:await(?:ing)?\s+penalt(?:y|ies)|penalt(?:y|ies)(?:\s+shootout)?|shootout|after\s+penalt(?:y|ies))\b/i.test(label))
+  return 'penalties';
+ if(/\b(?:aet|after\s+extra\s+time|extra\s*time|after\s+et)\b/i.test(label))
+  return 'extra_time';
+ const minute=Number(clockMinute);
+ return Number.isFinite(minute)&&minute>=46?'second':'first';
+}
