@@ -45,7 +45,7 @@ import {isHalfComboFamily,parseHalfCombination,gradeHalfCombination} from './hal
 import {isPeriodGoalTotal,parsePeriodGoalTotal,gradePeriodGoalTotal} from './period-goal-totals.mjs';
 import {isHalfExactMarketFamily} from './half-exact-markets.mjs';
 import {cornerTotalContract} from './corner-total-contract.mjs';
-import {parseTeamCountMarket} from './live-contract-rules.mjs';
+import {parseTeamCountMarket,gradeFromAcceptedCounters} from './live-contract-rules.mjs';
 import {statisticsNeedReview,settlementStatisticFields} from './settlement-review.mjs';
 import {createLiveSettlementPreviews} from './live-shadow-settlement.mjs';
 import {gradeStoredEventContract,SUPPORTED_FACT_KINDS,loadVerifiedHalfTimeScore} from './match-event-facts.mjs';
@@ -1785,21 +1785,26 @@ export function firstHalfScoreOnly(line){
  const statContract=statisticMarketContract(line);
  const halfMarketName=name.replace(/^(?:(?:first|1st|second|2nd)\s*half|1h|2h)\s*[-: ]*/i,'');
  const halfTeamCorner=parseTeamCountMarket({...line,market_name:halfMarketName,period:0});
+ const saved=line.live_contract;
+ const halfCounterContract=saved?.kind==='half-total'&&saved.half===1&&
+  ['goal','corner','card','foul'].includes(saved.event);
  const aggregateHalfStatistic=(isStatisticMarket(line)&&statContract?.supported)||
   fullTimeAggregateCornerContract(line)?.period===1||halfTeamCorner?.event==='corner';
  const firstHalfGoalParity=line.live_contract?.kind==='half-parity'&&
   line.live_contract?.event==='goal'&&period===1;
- if(needsEvents(line)&&!aggregateHalfStatistic&&!firstHalfGoalParity)return false;
+ if(needsEvents(line)&&!aggregateHalfStatistic&&!firstHalfGoalParity&&!halfCounterContract)return false;
  if(/\b(?:both halves|either half|each half|second half|2nd half|full time|rest of match|extra time)\b/i.test(name)||
     /\b(?:ht\s*\/\s*ft|halftime\s*\/\s*fulltime|half.?time\s*\/\s*full.?time)\b/i.test(name))
   return false;
- if(/\b(?:corners?|kornera?|cards?|bookings?|kartona?|fouls?|faulle?|shots?|goditj|players?|lojtare?|offsides?)\b/i.test(name)&&!aggregateHalfStatistic)return false;
+ if(/\b(?:corners?|kornera?|cards?|bookings?|kartona?|fouls?|faulle?|shots?|goditj|players?|lojtare?|offsides?)\b/i.test(name)&&!aggregateHalfStatistic&&!halfCounterContract)return false;
  if(isHtFtMarket(name)||isHalfExactMarketFamily(line))return false;
  if(aggregateHalfStatistic)return true;
  const saved=line.live_contract;
  if(saved){
   if(saved.kind==='period-goal-total')
    return saved.half===1&&saved.event==='goal';
+  if(saved.kind==='half-total')
+   return saved.half===1&&['goal','corner','card','foul'].includes(saved.event);
   if(saved.kind==='half-parity')
    return saved.event==='goal'&&period===1;
   if(saved.kind==='half-combo')return saved.half===1;
@@ -1844,7 +1849,19 @@ export function gradeAtVerifiedHalfTime(line,half){
   status=gradeHalfCombination(line.live_contract,result);
  else if(line.live_contract?.kind==='score-handicap')
   status=gradeHandicapContract(line.live_contract,result);
- else status=gradeLine(line,result);
+ else if(line.live_contract?.kind==='half-total'){
+  const pair=value=>value&&value.home!=null&&value.away!=null?
+   {home:Number(value.home),away:Number(value.away)}:null;
+  const yellow=pair(halfStatistics.yellow),red=pair(halfStatistics.red);
+  const cards=pair(halfStatistics.cards)??(yellow&&red?
+   {home:yellow.home+red.home,away:yellow.away+red.away}:null);
+  const teams={goal:{home,away},corner:pair(halfStatistics.corners),
+   card:cards,yellowCard:yellow,redCard:red,foul:pair(halfStatistics.fouls)};
+  status=gradeFromAcceptedCounters(line.live_contract,{
+   source:'ZIZOBET',clock:45,phase:'halftime',halfTimeConfirmed:true,
+   teams,cardColorsVerified:Boolean(yellow&&red),ended:false
+  });
+ }else status=gradeLine(line,result);
  if(!['WON','LOST','VOID'].includes(status))return null;
  if(status==='VOID'&&!isProvenTwoWayTotalPush(line,result)&&
     !(line.live_contract?.kind==='score-handicap'&&
