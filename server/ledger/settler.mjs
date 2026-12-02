@@ -2183,7 +2183,7 @@ export async function settleMatch(matchId) {
         ?(isPenaltyShootoutWinningMarginMarket(line)
           ?gradePenaltyShootoutWinningMargin(line,penaltyShootout)
           :gradePenaltyShootoutTotalGoals(line,penaltyShootout)):null;
-      if(!['WON','LOST'].includes(status)){
+      if(!['WON','LOST','VOID'].includes(status)){
         unresolved.push({line,result});
         continue;
       }
