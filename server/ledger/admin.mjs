@@ -625,24 +625,33 @@ const listTickets = (scoped) =>
             canonicalEventId:detail.canonicalEventId??detail.canonical_event_id??null,verified:false
           });
         }
-        const supplemental=(await query(`select match_id,provider_event_id,kind,team,minute,added_minute,
-            seconds,player_name,card_color,raw
+        const supplemental=(await query(`select match_id,provider,provider_event_id,kind,team,minute,added_minute,
+            seconds,player_name,card_color,phase,own_goal,penalty,raw
           from app_supplemental_match_incident
-          where match_id=any($1::bigint[]) and provider='fotmob' and active=true
-            and kind in ('goal','corner','card') and team in ('home','away') and minute is not null
-          order by match_id,minute,added_minute nulls first,seconds nulls first,source_order`,[matchIds])).rows;
+          where match_id=any($1::bigint[])
+            and provider in ('fotmob','livescore','cloudbet','worldcup26')
+            and active=true and kind in ('goal','corner','card')
+            and team in ('home','away') and minute is not null
+          order by match_id,minute,added_minute nulls first,seconds nulls first,provider,source_order`,[matchIds])).rows;
         for(const row of supplemental){
           const id=String(row.match_id),eventId=String(row.provider_event_id);
           if(!eventsByMatch.has(id))eventsByMatch.set(id,[]);
           const events=eventsByMatch.get(id);
-          if(events.some(event=>event.provider==='fotmob'&&event.id===eventId))continue;
+          const provider=String(row.provider??'fotmob');
+          if(events.some(event=>event.provider===provider&&event.id===eventId))continue;
           let raw=row.raw??{};if(typeof raw==='string'){try{raw=JSON.parse(raw);}catch{raw={};}}
           const added=Number(row.added_minute)||0;
-          events.push({id:eventId,provider:'fotmob',kind:String(row.kind),team:String(row.team),
+          const ownGoal=typeof row.own_goal==='boolean'?row.own_goal:
+            typeof raw?.ownGoal==='boolean'?raw.ownGoal:
+            typeof raw?.isOwnGoal==='boolean'?raw.isOwnGoal:null;
+          const penalty=typeof row.penalty==='boolean'?row.penalty:
+            typeof raw?.penalty==='boolean'?raw.penalty:
+            typeof raw?.isPenalty==='boolean'?raw.isPenalty:null;
+          events.push({id:eventId,provider,kind:String(row.kind),team:String(row.team),
             minute:Number(row.minute),addedMinute:added,
             minuteLabel:added>0?`${Number(row.minute)}+${added}`:String(row.minute),
             seconds:row.seconds==null?null:Number(row.seconds),playerName:row.player_name??null,
-            cardColor:row.card_color??null,ownGoal:raw?.ownGoal===true||raw?.isOwnGoal===true,
+            cardColor:row.card_color??null,ownGoal,penalty,phase:row.phase??null,
             verified:false,displayOnly:true});
         }
         for(const [id,events] of eventsByMatch)
