@@ -5,6 +5,7 @@ import {enrichDashboardActors} from '../server/stats-providers/primary-actor-enr
 import {backupIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
 import {infoOf} from '../server/zizobet/normalize.mjs';
 import {gradePenaltyShootoutWinningMargin} from '../server/ledger/penalty-shootout.mjs';
+import {dashboardFinishedResultParameters} from '../server/ledger/results.mjs';
 import {
  archiveZizobetDashboardObservation,
  confirmZizobetDashboardObservationsFromTimeline,
@@ -1037,6 +1038,33 @@ const extraTimeArchive=await archiveZizobetDashboardObservation({
 assert.equal(extraTimeArchive.snapshots,1);
 assert.equal(db.snapshots.find(row=>row.match_id===8820)?.phase,'extra_time_1',
  'Dashboard snapshots retain the explicitly reported first extra-time phase');
+
+const dashboardFinalParams=dashboardFinishedResultParameters({
+ home:'Home FC',away:'Away FC'
+},{
+ match_id:8899,finished:true,observed_at:at(4000),phase:'second',
+ payload:{finished:true,phase:'second',score:{home:2,away:1},counters:{
+  corner:{home:5,away:3},yellow:{home:1,away:0},red:{home:0,away:1},foul:{home:8,away:11}
+ }}
+});
+assert.ok(dashboardFinalParams,'a finished regular-time Zizobet Dashboard snapshot can be archived as a final result');
+assert.deepEqual(dashboardFinalParams.slice(0,9),[8899,'Home FC','Away FC',2,1,5,3,1,1]);
+assert.deepEqual(JSON.parse(dashboardFinalParams[9]),{
+ corners:{home:5,away:3},yellow:{home:1,away:0},red:{home:0,away:1},
+ cards:{home:1,away:1},fouls:{home:8,away:11}
+});
+assert.equal(dashboardFinishedResultParameters({home:'Home FC',away:'Away FC'},{
+ match_id:8900,finished:true,observed_at:at(4001),phase:'extra_time_1',
+ payload:{finished:true,phase:'extra_time_1',score:{home:2,away:2}}
+}),null,'extra-time scoreboard is not archived as a regular-time final result');
+assert.equal(dashboardFinishedResultParameters({home:'Home FC',away:'Away FC'},{
+ match_id:8901,finished:true,observed_at:at(4002),phase:'penalties',
+ payload:{finished:true,phase:'penalties',score:{home:5,away:4}}
+}),null,'shootout score is never archived as a regular-time final result');
+assert.equal(dashboardFinishedResultParameters({home:'Home FC',away:'Away FC'},{
+ match_id:8902,finished:false,observed_at:at(4003),phase:'second',
+ payload:{finished:false,phase:'second',score:{home:1,away:0}}
+}),null,'a live Dashboard snapshot cannot be archived as final');
 
 console.log('PASS Zizobet Dashboard kickoff snapshots, safe deltas, Timeline reconciliation, VAR audit and FT confirmation');
 
