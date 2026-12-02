@@ -101,8 +101,11 @@ export function dedupeFotMobTimelineAgainstPrimary(events=[]){
  for(const backup of backups){
   const key=keyOf(backup);
   if(!key){kept.push({...backup,verified:false,displayOnly:true,sourceRefs:[sourceRef(backup)]});continue;}
+  const backupProvider=providerOf(backup);
   const candidates=kept.filter(event=>keyOf(event)===key&&
-   providerOf(event)!==providerOf(backup)&&compatible(event,backup));
+   providerOf(event)!==backupProvider&&
+   !(event.sourceRefs??[]).some(ref=>String(ref?.provider??'').toLowerCase()===backupProvider)&&
+   compatible(event,backup));
   let match=null;
   if(candidates.length===1)match=candidates[0];
   else if(candidates.length>1&&Number.isFinite(Number(backup.seconds))){
