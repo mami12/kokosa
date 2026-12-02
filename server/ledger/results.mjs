@@ -40,7 +40,7 @@ export const isFinished = (row) => {
    return false;
   // Collector expiry and kickoff extrapolation also set status='ended'!
   // Only a provider-delivered regulation/extra-time FT signal proves the score.
-  return /^(?:ft|full.?time|finished|ended|after match)(?:\b|$)/.test(feed);
+  return /^(?:ft|full.?time|finished|ended)(?:\b|$)/.test(feed);
 };
 
 const statNum = (v) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : null);
