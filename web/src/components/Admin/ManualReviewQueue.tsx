@@ -44,6 +44,14 @@ type EventCoverage = {
   countHome: number;
   countAway: number;
   cardColorsVerified?: boolean;
+  dashboardCountHome?: number | null;
+  dashboardCountAway?: number | null;
+  dashboardYellowHome?: number | null;
+  dashboardYellowAway?: number | null;
+  dashboardRedHome?: number | null;
+  dashboardRedAway?: number | null;
+  dashboardCountComplete?: boolean;
+  dashboardCountConfirmedAt?: string | null;
 };
 type DashboardObservation = {
   id: number;
@@ -830,24 +838,33 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                 { kind: 'card', label: 'Kartona' },
               ].map(({ kind, label }) => {
                 const rows = uniqueCoverage.filter((entry: any) => entry.kind === kind);
-                const confirmed = rows.filter((entry: any) =>
+                const dashboardCount = rows.find((entry: any) =>
+                  entry.provider === 'zizobet-dashboard' &&
+                  entry.dashboardCountComplete === true &&
+                  Boolean(entry.dashboardCountConfirmedAt));
+                const chronology = rows.find((entry: any) =>
                   entry.complete === true && entry.confirmed === true);
-                const providers = [...new Set(confirmed.map((entry: any) =>
-                  String(entry.provider).toLowerCase()))];
-                const providerNames = providers.map(provider =>
-                  provider === 'zizobet' ? 'Zizobet'
-                    : provider === 'fotmob' ? 'FotMob' : provider);
-                const preferred = confirmed.find((entry: any) => entry.provider === 'zizobet')
-                  ?? confirmed[0] ?? rows[0];
-                const counts = preferred && preferred.countHome != null && preferred.countAway != null
-                  ? String(preferred.countHome) + '–' + String(preferred.countAway) : null;
+                const countHome = dashboardCount?.dashboardCountHome
+                  ?? chronology?.countHome ?? null;
+                const countAway = dashboardCount?.dashboardCountAway
+                  ?? chronology?.countAway ?? null;
+                const counts = countHome != null && countAway != null
+                  ? String(countHome) + '–' + String(countAway) : null;
+                const countStatus = dashboardCount
+                  ? 'Numëruesi final: konfirmuar nga Dashboard + rezultati Zizobet'
+                  : chronology
+                    ? 'Numëruesi: konfirmuar nga kronologjia'
+                    : rows.length > 0 ? 'Numëruesi: ende i pakonfirmuar' : 'Numëruesi: pa të dhëna';
+                const chronologyStatus = chronology
+                  ? 'Kronologjia: e plotë dhe e konfirmuar'
+                  : rows.length > 0 ? 'Kronologjia: e paplotë' : 'Kronologjia: pa të dhëna';
+                const preferred = dashboardCount ?? chronology ?? rows[0];
                 return {
                   kind, label, counts,
                   throughMinute: preferred?.throughMinute ?? null,
-                  confirmed: providerNames.length > 0,
-                  status: providerNames.length > 0
-                    ? 'Konfirmuar nga ' + providerNames.join(' + ')
-                    : rows.length > 0 ? 'Pakonfirmuar' : 'Pa të dhëna',
+                  countConfirmed: Boolean(dashboardCount || chronology),
+                  countStatus,
+                  chronologyStatus,
                 };
               });
               return (
@@ -875,10 +892,15 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                           {matchEvidence.map(entry => (
                             <div key={entry.kind} className="rounded-md border border-tertiary bg-primary/60 p-2">
                               <div className="text-[10px] text-text-secondary">{entry.label}</div>
-                              <div className={entry.confirmed
+                              <div className={entry.countConfirmed
                                 ? 'mt-1 text-[11px] font-semibold text-emerald-300'
                                 : 'mt-1 text-[11px] font-semibold text-amber-300'}>
-                                {entry.status}
+                                {entry.countStatus}
+                              </div>
+                              <div className={entry.chronologyStatus.includes('e plotë')
+                                ? 'mt-1 text-[10px] font-semibold text-emerald-300'
+                                : 'mt-1 text-[10px] text-amber-200'}>
+                                {entry.chronologyStatus}
                               </div>
                               {entry.counts && (
                                 <div className="mt-1 text-[10px] text-text-secondary">
