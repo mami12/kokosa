@@ -306,5 +306,30 @@ try{
  await db.query('update app_match_result set settled_at=now() where match_id=900');
  await db.query(FINISHED_RESULT_INSERT,finishedResultParameters({...row,stats:{home:normalizeTeamStatistics({fouls:90},{observedAt:at})}}));
  stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];assert.equal(stored.statistics.fouls.home,9,'settledstats cannotbe silently rewritten');
- console.log('PASS explicit provider SOT/fouls normalization, missing vszero, teamIDs, partial timestamps, FTfreshness, total/team/result contracts, goal-separation, unsupportedscopes, durableSQLmerge/restart and settledresult freeze');
+ // Explicit extra-time aggregates read a different period bucket. A standard
+ // Total Cards line remains on the regular-time bucket.
+ const phaseTotals={statistics:{
+  cards:{home:2,away:2},yellow:{home:2,away:2},red:{home:0,away:0},
+  periods:{extraTime:{
+   corners:{home:2,away:2},cards:{home:1,away:1},
+   yellow:{home:1,away:1},red:{home:0,away:0},
+   _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:true}
+  }}
+ }};
+ const standardCards={market_name:'Total Cards',line:'3.5',outcome_name:'Under 3.5'};
+ const extraTimeCards={market_name:'Extra Time Total Cards',line:'1.5',outcome_name:'Over 1.5'};
+ const extraTimeCorners={market_name:'Extra Time Total Corners',line:'3.5',outcome_name:'Over 3.5'};
+ assert.equal(statisticMarketContract(standardCards).period,0);
+ assert.equal(gradeStatisticLine(standardCards,phaseTotals),'WON');
+ assert.equal(statisticMarketContract(extraTimeCards).period,3);
+ assert.equal(gradeStatisticLine(extraTimeCards,phaseTotals),'WON');
+ assert.equal(statisticMarketContract(extraTimeCorners).stat,'corners');
+ assert.equal(statisticMarketContract(extraTimeCorners).period,3);
+ assert.equal(gradeStatisticLine(extraTimeCorners,phaseTotals),'WON');
+ assert.equal(hasStatisticEvidence(extraTimeCorners,{
+  statistics:{periods:{extraTime:{corners:{home:2,away:2},
+   _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:false}}}}
+ }),false,'unconfirmed extra-time statistics cannot unlock settlement');
+
+ console.log('PASS explicit provider SOT/fouls normalization, missing vszero, teamIDs, partial timestamps, FTfreshness, total/team/result contracts, regular/extra-time statistics, goal-separation, unsupportedscopes, durableSQLmerge/restart and settledresult freeze');
 }finally{await db.end();await pool.end();assert.ok(resolve(temp).startsWith(tempRoot+sep));await rm(temp,{recursive:true,force:true});}
