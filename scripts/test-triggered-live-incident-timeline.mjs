@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {dedupeFotMobTimelineAgainstPrimary} from '../server/ledger/manual-review-queue.mjs';
+import {dedupeSupplementalTimelineAgainstPrimary} from '../server/ledger/manual-review-queue.mjs';
 import {buildCanonicalMatchState} from '../server/ledger/canonical-match-state.mjs';
 
 const primary=[
@@ -13,12 +13,12 @@ const primary=[
 const backups=[
  {id:'ls-goal',provider:'livescore',kind:'goal',team:'home',minute:90,addedMinute:3,
   seconds:5624,playerName:'Inter Scorer',phase:'second_half',penalty:true,verified:false},
- {id:'fm-corner-a',provider:'fotmob',kind:'corner',team:'home',minute:60,seconds:3602,verified:false},
+ {id:'ls-corner-a',provider:'livescore',kind:'corner',team:'home',minute:60,seconds:3602,verified:false},
  {id:'cb-corner-b',provider:'cloudbet',kind:'corner',team:'home',minute:60,seconds:3624,verified:false},
  {id:'wc-red',provider:'worldcup26',kind:'card',team:'away',minute:70,seconds:4201,
   cardColor:'red',verified:false}
 ];
-const timeline=dedupeFotMobTimelineAgainstPrimary([...primary,...backups]);
+const timeline=dedupeSupplementalTimelineAgainstPrimary([...primary,...backups]);
 assert.equal(timeline.length,5,
  'one primary goal, two distinct same-minute corners and one primary yellow card remain');
 const goal=timeline.find(event=>event.id==='z-goal');
@@ -28,12 +28,12 @@ assert.equal(goal.playerName,'Inter Scorer');
 assert.equal(goal.penalty,true,'a backup only fills missing explicit goal method metadata');
 const cornerA=timeline.find(event=>event.id==='z-corner-a');
 const cornerB=timeline.find(event=>event.id==='z-corner-b');
-assert.deepEqual(cornerA.alsoReportedBy,['fotmob']);
+assert.deepEqual(cornerA.alsoReportedBy,['livescore']);
 assert.deepEqual(cornerB.alsoReportedBy,['cloudbet']);
 assert.equal(timeline.find(event=>event.id==='wc-red').displayOnly,true,
  'a different card colour is retained as a separate unverified incident');
 
-const ambiguous=dedupeFotMobTimelineAgainstPrimary([
+const ambiguous=dedupeSupplementalTimelineAgainstPrimary([
  {id:'z-corner-1',provider:'zizobet',kind:'corner',team:'home',minute:55,seconds:null},
  {id:'z-corner-2',provider:'zizobet',kind:'corner',team:'home',minute:55,seconds:null},
  {id:'ls-corner',provider:'livescore',kind:'corner',team:'home',minute:55,seconds:null}
@@ -41,15 +41,15 @@ const ambiguous=dedupeFotMobTimelineAgainstPrimary([
 assert.equal(ambiguous.length,3,
  'ambiguous same-minute events without seconds are never deduplicated');
 
-const sameProviderMultiplicity=dedupeFotMobTimelineAgainstPrimary([
+const sameProviderMultiplicity=dedupeSupplementalTimelineAgainstPrimary([
  {id:'z-corner',provider:'zizobet',kind:'corner',team:'home',minute:61,seconds:3660,verified:true},
- {id:'fm-corner-1',provider:'fotmob',kind:'corner',team:'home',minute:61,seconds:3662},
- {id:'fm-corner-2',provider:'fotmob',kind:'corner',team:'home',minute:61,seconds:3670}
+ {id:'ls-corner-1',provider:'livescore',kind:'corner',team:'home',minute:61,seconds:3662},
+ {id:'ls-corner-2',provider:'livescore',kind:'corner',team:'home',minute:61,seconds:3670}
 ]);
 assert.equal(sameProviderMultiplicity.length,2,
- 'two separate FotMob incidents cannot both be collapsed into one Zizobet incident');
-assert.deepEqual(sameProviderMultiplicity.find(event=>event.id==='z-corner').alsoReportedBy,['fotmob']);
-assert.equal(sameProviderMultiplicity.find(event=>event.id==='fm-corner-2').displayOnly,true,
+ 'two separate LiveScore incidents cannot both be collapsed into one Zizobet incident');
+assert.deepEqual(sameProviderMultiplicity.find(event=>event.id==='z-corner').alsoReportedBy,['livescore']);
+assert.equal(sameProviderMultiplicity.find(event=>event.id==='ls-corner-2').displayOnly,true,
  'the second same-provider event remains separately visible');
 
 const state=buildCanonicalMatchState(9001,{
