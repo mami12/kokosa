@@ -16,6 +16,7 @@ import {isPlayerOfferMarket} from '../market-policy.mjs';
 import {gradeEventLine,needsEvents,gradeClosedCornerWindow,loadEventEvidence} from './event-evidence.mjs';
 import { getMatchById } from '../matches.mjs';
 import { getResult, getPenaltyShootoutResult, captureFinishedMatches, unsettledMatchIds } from './results.mjs';
+import {getCanonicalMatchState} from './canonical-match-state.mjs';
 import {captureHalfTimeResults,captureDashboardHalfTimeResults} from './halftime-results.mjs';
 import { chargeManagerCommission, refundManagerCommission } from './manager-finance.mjs';
 import { isResultBttsMarket, parseResultBttsOutcome, gradeResultBtts } from './result-btts.mjs';
@@ -2091,7 +2092,8 @@ export async function hydrateHeldZizobetScoreGrid(lines,runQuery=query){
 }
 
 export async function settleMatch(matchId) {
-  let result = await getResult(matchId);
+  const canonicalState=await getCanonicalMatchState(matchId);
+  let result=canonicalState?.result??null;
   if (!result) return { matchId: String(matchId), settled: 0, reason: 'no result stored yet' };
 
   if (result.home_score != null && result.away_score != null) {
@@ -2131,7 +2133,7 @@ export async function settleMatch(matchId) {
   ).rows;
   if (!lines.length) return { matchId: String(matchId), settled: 0 };
   const penaltyShootout=lines.some(isPenaltyShootoutWinningMarginMarket)
-    ?await getPenaltyShootoutResult(matchId):null;
+    ?canonicalState?.penaltyResult??null:null;
   await hydrateHeldZizobetScoreGrid(lines);
   if((result.half_home_score==null||result.half_away_score==null)&&
      lines.some(line=>{
