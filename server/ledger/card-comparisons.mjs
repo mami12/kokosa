@@ -54,7 +54,8 @@ export function parseCardComparison(line={},teams={}){
    ['2','2nd','second','2nd half','second half'].includes(raw)?2:
    ['x','draw','tie','none'].includes(raw)?0:null;
   return choice===null?null:{version:1,kind:'card-comparison',event:'card',
-   mode:'most-half',choice,...(color?{cardColor:color}:{})};
+   mode:'most-half',choice,drawOffered:drawOffered(line,choice===0?'none':null)||choice===0,
+   ...(color?{cardColor:color}:{})};
  }
  if(/^(?:both teams? to receive cards?|both teams? receive cards?)$/.test(name)){
   if(half)return null;
@@ -131,6 +132,8 @@ export function gradeCardComparisonFacts(contract,facts,{complete=false,cardColo
   const first=counts[1].home+counts[1].away;
   const second=counts[2].home+counts[2].away;
   const chosen=first>second?1:second>first?2:0;
+  if(chosen===0)return contract.drawOffered===true?
+   (contract.choice===0?'WON':'LOST'):'VOID';
   return chosen===contract.choice?'WON':'LOST';
  }
  if(contract.mode==='both-teams'){
