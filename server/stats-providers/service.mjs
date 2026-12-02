@@ -300,16 +300,24 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   const historical=missing.length&&finished(row)?await collectWorldCupIncident(row):null;
   return {sources:results.filter(Boolean).length+(historical?1:0),missing};
  };
+ const scheduleIncidentRetry=id=>{
+  if(incidentTimers.has(id))return;
+  const timer=setTimeoutFn(()=>void dispatchIncidentJob(id),Math.max(1000,incidentDebounceMs()));
+  timer?.unref?.();
+  incidentTimers.set(id,timer);
+ };
  const dispatchIncidentJob=async id=>{
   const job=incidentPending.get(id);if(!job)return;
   if(incidentFlights.has(id)||incidentActive>=2){
-   const timer=setTimeoutFn(()=>void dispatchIncidentJob(id),Math.max(1000,incidentDebounceMs()));
-   incidentTimers.set(id,timer);return;
+   scheduleIncidentRetry(id);return;
   }
+  // Reserve this match/concurrency slot before the first await. Another
+  // Dashboard delta can arrive while DB initialization or ticket recheck runs.
   incidentPending.delete(id);incidentTimers.delete(id);
-  if(!(await activeTicketForMatch(id)))return;
   incidentActive++;
   const flight=(async()=>{
+   await init();
+   if(!(await activeTicketForMatch(id)))return;
    let row=await loadMatch?.(Number(id));
    if(!row)row=(await loadSnapshots?.([Number(id)]))?.[0];
    if(!row?.home||!row?.away||!Number.isFinite(Date.parse(row.start_at??row.startAt??'')))return;
@@ -339,6 +347,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   job.lastPayload=payload;
   if(!incidentTimers.has(id)){
    const timer=setTimeoutFn(()=>void dispatchIncidentJob(id),incidentDebounceMs());
+   timer?.unref?.();
    incidentTimers.set(id,timer);
   }
   return {scheduled:true,matchId:id,delayMs:incidentDebounceMs(),kinds:[...job.kinds]};
