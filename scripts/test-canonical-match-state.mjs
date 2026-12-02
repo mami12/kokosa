@@ -101,4 +101,26 @@ assert.equal(unconfirmedHalf.score.ht_home,null,
  'Unconfirmed HT score is not exposed as a verified period score');
 assert.equal(unconfirmedHalf.per_market_readiness.firstHalfScore,false,
  'Unconfirmed HT evidence cannot unlock first-half settlement');
+const reconciledEventState=buildCanonicalMatchState(777,{
+ result:{source:'ZIZOBET',home_score:1,away_score:0},
+ dashboardObservations:[{
+  id:71,observation_type:'event',kind:'goal',team:'home',before_count:0,after_count:1,
+  counter_ordinal:1,phase:'first',status:'confirmed-by-stable-dashboard',
+  observed_at:'2026-12-02T10:00:00Z',observed_clock_minute:12,observed_clock_second:15,
+  display_minute:12,event_minute:12,event_seconds:735,minute_source:'zizobet_dashboard',
+  canonical_event_id:'zizobet:777:goal:home:none:1'
+ }],
+ eventTimeline:[{
+  id:'provider-goal-777',provider:'zizobet',kind:'goal',team:'home',minute:12,seconds:735,
+  phase:'first',playerName:'Timeline Scorer',
+  canonicalEventId:'zizobet:777:goal:home:none:1'
+ }]
+});
+assert.equal(reconciledEventState.events.length,1,
+ 'The Timeline incident and Dashboard counter fact with the same canonical ID are one event');
+assert.equal(reconciledEventState.events[0].player,'Timeline Scorer',
+ 'Timeline actor details enrich the Dashboard-owned canonical event');
+assert.equal(reconciledEventState.events[0].minuteSource,'zizobet_dashboard',
+ 'Dashboard event-time provenance remains explicit after Timeline enrichment');
+
 console.log('PASS canonical match state keeps score, periods, counter proof, chronology and shootout evidence distinct');
