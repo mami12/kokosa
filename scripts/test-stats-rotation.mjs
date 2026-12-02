@@ -237,12 +237,14 @@ try{
   const h=await harness({env:{BSD_API_KEY:'test-key'},stats:()=>({...totals,home:{...totals.home,shotsOnTarget:count}})});
   await h.bet(101);await h.bet(101,'another-bet');
   await Promise.all([h.service.tick(),h.service.warmStatistics(row()),h.service.warmStatistics(row())]);
-  assert.equal(h.calls.length,1,'A single scoreboard stats request, no auxiliary goal play-by-play');
+  const statsCalls=()=>h.calls.filter(call=>call.path.endsWith('/stats/')).length;
+  assert.equal(statsCalls(),1,'one scoreboard stats request is made for the active ticket');
+  assert.equal(h.calls.filter(call=>call.path.endsWith('/plays')).length,0,'no auxiliary goal play-by-play is requested');
   assert.equal(h.stats(h.service).home.shotsOnTarget,4);
-  h.advance(tenMinutes-1);await h.service.tick();assert.equal(h.calls.length,1);
-  const restarted=h.create();await restarted.tick();assert.equal(h.calls.length,1,'restart keeps the next refresh');
+  h.advance(tenMinutes-1);await h.service.tick();assert.equal(statsCalls(),1);
+  const restarted=h.create();await restarted.tick();assert.equal(statsCalls(),1,'restart keeps the next refresh');
   h.advance(1);count=7;await restarted.tick();assert.equal(h.stats(restarted).home.shotsOnTarget,7,'non-null totals actually refresh');
-  assert.equal(h.calls.length,2,'mapped fixture skips another discovery');
+  assert.equal(statsCalls(),2,'mapped fixture refreshes statistics without another discovery');
   await database.query("update app_ticket set status='CASHED_OUT'");h.advance(tenMinutes);await restarted.tick();await restarted.warmStatistics(row());
   assert.equal(h.calls.length,2,'closing all tickets stops provider HTTP');h.verify();
  }
