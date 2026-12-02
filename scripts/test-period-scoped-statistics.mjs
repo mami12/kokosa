@@ -160,22 +160,22 @@ assert.equal(gradePeriodGoalTotal(parsePeriodGoalTotal(shootoutGoal),penalties),
 assert.equal(gradeLine(regularGoal,enriched),'WON');
 assert.equal(gradeLine(extraGoal,enriched),'WON');
 assert.equal(gradeLine(shootoutGoal,enriched),'WON');
-const heldNative=(market,period,hold='NATIVE_PERIOD_GOAL_UNMAPPED',line='0.5')=>({
- market_name:market,outcome_name:'Over',
- market_key:'held-'+period+'-'+market,outcome_key:'Over',line,period,
+const heldNative=(market,period,hold='NATIVE_PERIOD_GOAL_UNMAPPED',line='0.5',selection='Over')=>({
+ market_name:market,outcome_name:selection,
+ market_key:'held-'+period+'-'+market,outcome_key:selection,line,period,
  accepted_contract:{
   sourceProviderId:'ZIZOBET',settlementHold:hold,
-  providerMarketName:market,providerOutcomeName:'Over',
-  providerMarketKey:'held-'+period+'-'+market,providerOutcomeKey:'Over',
+  providerMarketName:market,providerOutcomeName:selection,
+  providerMarketKey:'held-'+period+'-'+market,providerOutcomeKey:selection,
   providerPeriod:period,line
  }
 });
 assert.equal(gradeLine(heldNative('Extra Time - Total Goals',3),enriched),'WON');
 assert.equal(gradeLine(heldNative('Penalty Shootout - Total Goals',4),enriched),'WON');
 assert.equal(gradeLine(heldNative('Extra Time - Total Cards',3,'NATIVE_STATISTIC_UNMAPPED'),enriched),'WON');
-assert.equal(gradeLine(heldNative('Penalty Shootout - Total Cards',4,'NATIVE_STATISTIC_UNMAPPED'),enriched),'WON');
+assert.equal(gradeLine(heldNative('Penalty Shootout - Total Cards',4,'NATIVE_STATISTIC_UNMAPPED','0.5','Under'),enriched),'WON');
 assert.equal(gradeLine(heldNative('Extra Time - Total Corners',3,'NATIVE_STATISTIC_UNMAPPED','4.5'),enriched),'WON');
-assert.equal(gradeLine(heldNative('Penalty Shootout - Total Corners',4,'NATIVE_STATISTIC_UNMAPPED','0.5'),enriched),'WON',
+assert.equal(gradeLine(heldNative('Penalty Shootout - Total Corners',4,'NATIVE_STATISTIC_UNMAPPED','0.5','Under'),enriched),'WON',
  'shootout has zero corners so Under wins');
 assert.equal(hasRequiredSettlementEvidence(regularGoal,enriched),true);
 assert.equal(hasRequiredSettlementEvidence(extraGoal,enriched),true);
