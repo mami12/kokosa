@@ -125,7 +125,7 @@ if(sql.includes('from app_zizobet_match_incident z')){
     confirmed_at:new Date(now).toISOString(),count_home:2,count_away:1,
     card_colors_verified:false,provider_event_id:'goal-24',event_kind:'goal',
     team:'home',minute:24,seconds:1450,player_name:'Test Scorer',card_color:null,
-    own_goal:false,phase:'2'},
+    own_goal:false,phase:'2',canonical_event_id:'zizobet:123:goal:home:none:1'},
    {match_id:123,coverage_provider:'zizobet-dashboard',coverage_kind:'goal',
     through_minute:90,complete:false,confirmed_at:null,count_home:0,count_away:0,
     card_colors_verified:false,dashboard_count_home:2,dashboard_count_away:1,
@@ -191,6 +191,8 @@ assert.equal(queue.items[0].eventTimeline.length,7,
 assert.equal(queue.items[0].eventTimeline[0].minute,12);
 assert.equal(queue.items[0].eventTimeline[1].minute,24);
 assert.equal(queue.items[0].eventTimeline[1].playerName,'Test Scorer');
+assert.equal(queue.items[0].eventTimeline[1].canonicalEventId,'zizobet:123:goal:home:none:1',
+ 'Provider chronology carries the canonical identity used to deduplicate it against Dashboard');
 assert.equal(queue.items[0].eventTimeline[2].kind,'corner');
 assert.equal(queue.items[0].eventTimeline[2].provider,'zizobet');
 assert.ok(queue.items[0].eventTimeline[2].alsoReportedBy?.includes('fotmob'),
