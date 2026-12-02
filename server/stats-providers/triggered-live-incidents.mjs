@@ -37,10 +37,15 @@ const candidate=(raw,section={},provider)=>{
  const homeName=home??name(homeComp),awayName=away??name(awayComp);
  const id=first(v.id,v.eventId,v.event_id,v.matchId,v.match_id,v.fixtureId,v.fixture_id,v.Eid,v.eid);
  if(id==null||!homeName||!awayName)return null;
- const comp=first(name(v.competition),name(v.league),name(v.tournament),v.competitionName,v.competition_name,
-  v.leagueName,v.league_name,v.Cnm,v.Cn,v.stageName,name(s.competition),s.name,s.Cnm);
- const country=first(name(v.country),name(v.region),v.countryName,v.country_name,v.regionName,v.region_name,
-  v.Rnm,v.Ctry,name(s.country),name(s.region),s.countryName,s.Csnm,s.Cnm,s.Rnm);
+ const leagueName=first(v.CompN,v.competitionName,v.competition_name,v.leagueName,v.league_name,
+  name(v.competition),name(v.league),name(v.tournament),name(s.competition),s.CompN);
+ const stageName=first(v.Snm,s.Snm,v.stageName,s.stageName);
+ const countryName=first(v.Cnm,s.Cnm,v.Csnm,s.Csnm,v.countryName,v.country_name,
+  name(v.country),name(v.region),v.Rnm,s.Rnm,v.Ctry);
+ const europeanCup=/^(?:champions-league|europa-league|conference-league|uefa-champions-league|uefa-europa-league)$/i
+  .test(String(first(v.Ccd,s.Ccd,'')).replace(/[^a-z-]/gi,''));
+ const comp=first(leagueName,europeanCup?countryName:stageName,countryName);
+ const country=europeanCup?null:countryName;
  let start=first(v.start,v.startAt,v.start_at,v.startTime,v.start_time,v.kickoff,v.kickoffTime,
   v.kickoff_time,v.date,v.utcTime,v.utc_time,v.Esdt,v.Esd,s.start,s.date);
  start=provider==='livescore'?liveScorePacked(start):epoch(start);
@@ -206,8 +211,8 @@ function statsPairs(payload){
   if(Array.isArray(rows))for(const row of rows){
    const label=String(first(row.name,row.type,row.label,row.Name,row.Nm,row.Tp,''));
    for(const [key,re] of Object.entries(aliases))if(re.test(label)){
-    set(key,first(row.home,row.homeValue,row.valueHome,row.h,Array.isArray(row.values)?row.values[0]:null),
-     first(row.away,row.awayValue,row.valueAway,row.a,Array.isArray(row.values)?row.values[1]:null));
+    set(key,first(row.home,row.homeValue,row.valueHome,row.h,row.T1,row.t1,Array.isArray(row.values)?row.values[0]:null),
+     first(row.away,row.awayValue,row.valueAway,row.a,row.T2,row.t2,Array.isArray(row.values)?row.values[1]:null));
    }
   }
   const home=object(v.home),away=object(v.away);
@@ -257,9 +262,14 @@ export function normalizeTriggeredIncidentPayload(provider,fixture,detail,statis
   if(seen.has(key))continue;seen.add(key);events.push(normalized);
  }
  const stats=statsPairs({detail,statistics});
- const scoreObject=object(first(detail?.score,detail?.Score,detail?.result,detail?.Result,detail?.data?.score));
- const scoreHome=first(detail?.Tr1,detail?.homeScore,detail?.home_score,scoreObject.home,scoreObject.homeScore);
- const scoreAway=first(detail?.Tr2,detail?.awayScore,detail?.away_score,scoreObject.away,scoreObject.awayScore);
+ const scoreObject=object(first(detail?.score,detail?.Score,detail?.result,detail?.Result,
+  detail?.data?.score,detail?.Event,detail?.event));
+ const scoreText=String(first(detail?.Score,detail?.scoreString,detail?.score_text,''));
+ const scoreMatch=scoreText.match(/^(\d+)\s*[-:]\s*(\d+)$/);
+ const scoreHome=first(detail?.Tr1,detail?.homeScore,detail?.home_score,scoreObject.home,scoreObject.homeScore,
+  scoreMatch?.[1]);
+ const scoreAway=first(detail?.Tr2,detail?.awayScore,detail?.away_score,scoreObject.away,scoreObject.awayScore,
+  scoreMatch?.[2]);
  const phase=phaseOf(first(detail?.phase,detail?.period,detail?.Eps,detail?.status,detail?.event?.status));
  const completeKinds=[];
  for(const kind of ['goal','corner','card']){
