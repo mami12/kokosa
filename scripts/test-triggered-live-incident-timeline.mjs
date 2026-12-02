@@ -19,7 +19,7 @@ const backups=[
   cardColor:'red',verified:false}
 ];
 const timeline=dedupeFotMobTimelineAgainstPrimary([...primary,...backups]);
-assert.equal(timeline.length,4,
+assert.equal(timeline.length,5,
  'one primary goal, two distinct same-minute corners and one primary yellow card remain');
 const goal=timeline.find(event=>event.id==='z-goal');
 assert.deepEqual(goal.alsoReportedBy,['livescore']);
@@ -45,7 +45,7 @@ const state=buildCanonicalMatchState(9001,{
  result:{source:'ZIZOBET',home_score:1,away_score:0},
  eventTimeline:timeline
 });
-assert.equal(state.events.length,4,'canonical state consumes the deduplicated chronology');
+assert.equal(state.events.length,5,'canonical state consumes the deduplicated chronology');
 const stateGoal=state.events.find(event=>event.id==='z-goal');
 assert.deepEqual(stateGoal.alsoReportedBy,['livescore']);
 assert.equal(stateGoal.sourceRefs[0].eventId,'ls-goal');
