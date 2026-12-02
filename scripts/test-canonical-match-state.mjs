@@ -136,3 +136,39 @@ const explicitPeriods=buildCanonicalMatchState(1300,{
 assert.deepEqual(explicitPeriods.events.map(event=>event.phase),
  ['extra_time_1','extra_time_2','penalties'],
  'Timeline phase labels normalize both extra-time halves and penalty shootout separately');
+
+
+const regulationEtShootoutState=buildCanonicalMatchState(1301,{
+ result:{source:'ZIZOBET',home_team:'Home',away_team:'Away',
+  home_score:3,away_score:2,half_home_score:1,half_away_score:1,
+  corners_home:7,corners_away:6,cards_home:4,cards_away:4,
+  statistics:{yellow:{home:2,away:2},red:{home:0,away:0}}},
+ penalties:{home_score:4,away_score:3,base_home_score:3,base_away_score:2,
+  source:'ZIZOBET',home_team:'Home',away_team:'Away'},
+ dashboardSnapshots:[
+  {id:1301,observed_at:'2026-12-02T10:00:00Z',phase:'second_half',observed_clock_minute:90,
+   finished:false,score_home:2,score_away:1,corners_home:5,corners_away:4,
+   yellow_home:1,yellow_away:1,red_home:0,red_away:0,fouls_home:8,fouls_away:7},
+  {id:1302,observed_at:'2026-12-02T10:16:00Z',phase:'extra_time_2',observed_clock_minute:120,
+   finished:true,score_home:3,score_away:2,corners_home:7,corners_away:6,
+   yellow_home:2,yellow_away:2,red_home:0,red_away:0,fouls_home:12,fouls_away:10},
+  {id:1303,observed_at:'2026-12-02T10:20:00Z',phase:'penalties',observed_clock_minute:120,
+   finished:true,score_home:3,score_away:2,corners_home:7,corners_away:6,
+   yellow_home:2,yellow_away:2,red_home:0,red_away:0,fouls_home:12,fouls_away:10}
+ ]
+});
+assert.deepEqual(regulationEtShootoutState.score,{
+ home:3,away:2,ht_home:1,ht_away:1,ft_home:3,ft_away:2,
+ second_half_home:1,second_half_away:0
+},'90-minute second-half goals exclude the extra-time score delta');
+assert.deepEqual([regulationEtShootoutState.counters.goals_home_2h,
+ regulationEtShootoutState.counters.goals_away_2h],[1,0]);
+assert.deepEqual(regulationEtShootoutState.settlementResult.statistics.periods.afterExtraTime.score,
+ {home:3,away:2});
+assert.deepEqual(regulationEtShootoutState.settlementResult.statistics.periods.penalties.goals,
+ {home:4,away:3});
+assert.deepEqual(regulationEtShootoutState.settlementResult.statistics.periods.penalties.cards,
+ {home:0,away:0});
+assert.equal(regulationEtShootoutState.periodScopes.afterExtraTimeSnapshot,1302);
+assert.equal(regulationEtShootoutState.periodScopes.penaltyBoundaryVerified,true);
+
