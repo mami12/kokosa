@@ -23,7 +23,7 @@ export function isPeriodGoalTotal(line){
  const name=norm(line?.market_name??line?.marketName??line?.name);
  if(anyTeamToScoreTitle(name))return true;
  // Penalty Shootout goals use the separately persisted shootout score path.
- if(/\\b(?:penalt(?:y|ies)\\s*(?:shoot\\s*out|time|kicks?)|shootout)\\b/.test(name))return false;
+ if(/\b(?:penalt(?:y|ies)\s*(?:shoot\s*out|time|kicks?)|shootout)\b/.test(name))return false;
  // Extra-time totals are a separate scope; they must never use the default
  // regulation-time score or the penalty-shootout tally.
  if(/\b(?:extra time|overtime|after extra time|including extra time)\b/.test(name)&&
