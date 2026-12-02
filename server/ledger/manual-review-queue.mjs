@@ -267,7 +267,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
       and f.kind=c.kind and f.active=true
     where c.match_id=any($1::bigint[]) and c.provider=any($2::text[])
       and c.kind in ('goal','corner','card','foul')
-      and c.provider<>'fotmob'
+
   )
   select * from confirmed where event_index<=250
   order by match_id,coverage_provider,minute,seconds nulls last,provider_event_id`,[matchIds,['zizobet','zizobet-dashboard','bsd','apifootball','sportapi','goalapi','livescore','cloudbet','worldcup26']])).rows;
@@ -444,10 +444,10 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
    dashboardObservations:item.dashboardObservations
   });
   item.eventTimelineSource=!item.eventTimeline.length?'UNAVAILABLE':
-   item.eventTimeline.some(event=>event.provider==='fotmob'||
-    event.alsoReportedBy?.includes('fotmob'))||
-    item.eventCoverage.some(event=>event.provider==='fotmob')?'MULTI_PROVIDER':
-   item.eventTimeline.every(event=>event.verified)?'ZIZOBET_CONFIRMED':'ZIZOBET_ARCHIVED';
+    item.eventTimeline.some(event=>!['zizobet','zizobet-dashboard'].includes(String(event.provider??'').toLowerCase())||
+     (event.alsoReportedBy??[]).some(provider=>!['zizobet','zizobet-dashboard'].includes(String(provider).toLowerCase())))||
+     item.eventCoverage.some(event=>!['zizobet','zizobet-dashboard'].includes(String(event.provider??'').toLowerCase()))?'MULTI_PROVIDER':
+    item.eventTimeline.every(event=>event.verified)?'ZIZOBET_CONFIRMED':'ZIZOBET_ARCHIVED';
  }
  return {items,count:items.length,notificationCount:items.filter(item=>item.notificationActive).length,
   hasMore:rows.length===scanLimit,nextOffset:start+rows.length,offset:start,reviewOnly};
