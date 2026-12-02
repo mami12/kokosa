@@ -15,8 +15,11 @@ import { isParityLikeMarket } from '../server/ledger/parity-markets.mjs';
 import { isHtFtMarket } from '../server/ledger/ht-ft.mjs';
 import { goalTotalContract } from '../server/ledger/goal-total-contract.mjs';
 import { cornerTotalContract } from '../server/ledger/corner-total-contract.mjs';
+import { SUPPORTED_FACT_KINDS } from '../server/ledger/match-event-facts.mjs';
 
-const raw = fs.readFileSync('scripts/user-raw-input.txt', 'utf8');
+const raw = fs.readFileSync('scripts/user-raw-input.txt', 'utf8')
+  .replace(/^\s*<USER_REQUEST>\s*/i,'')
+  .replace(/\s*<\/USER_REQUEST>[\s\S]*$/i,'');
 
 const blocks = raw.split(/\bOrder\s*\n/);
 const items = [];
@@ -28,7 +31,7 @@ for (const b of blocks) {
   if (isNaN(orderNum)) continue;
 
   const titleLine = lines[1] || '';
-  const statusLine = lines[lines.length - 1]; // Enabled or Hidden
+  const statusLine = [...lines].reverse().map(l => l.match(/^(Enabled|Hidden)(?:\\s|$)/)?.[1]).find(Boolean) ?? lines[lines.length - 1];
 
   let cleanTitle = titleLine.replace(/^(?:Live|Pre-match)\s*·\s*/i, '').trim();
 
@@ -73,7 +76,7 @@ const NON_FOOTBALL_PATTERN = new RegExp([
   '\\b(?:quarters?|points?|rebounds?|dunks?|free\\s+throw|field\\s+goal|jump\\s+ball|basketball)\\b',
   '\\b(?:home\\s+run|strikeouts?|pitcher|batting|batter|base\\s+on\\s+balls|at\\s+bat|time\\s+at\\s+bat|pitch\\b|baseball)\\b',
   '\\b(?:touchdowns?|touchdown|try|tries|conversion|quarterback|passing\\s+yards|rushing\\s+yards|drive\\s+play|first\\s+down|pass\\s+completion|sack|yards?\\s+gained|rugby|nfl)\\b',
-  '\\b(?:h2h|money line \\(ot\\)|next first value scoring play|result of range hit|round advantage|top second value|top 3 \\(teams\\)|when will the match be decided|winning method|2nd place in the tournament|which team will win the final|free text market|short term free text market)\\b',
+  '\\b(?:h2h|money line \\(ot\\)|next first value scoring play|result of range hit|round advantage|top second value|top 3 \\(teams\\)|when will the match be decided|2nd place in the tournament|which team will win the final|free text market|short term free text market)\\b',
 
   '\\b(?:puck|puck\\s+line|powerplay|empty\\s+net|period\\s+and\\s+matchbet|period\\s+result|hockey)\\b',
   '\\b(?:periods?\\b)',
@@ -114,7 +117,8 @@ function isSupportedInSettler(title) {
     const dummyLine = { market_name: title, outcome_name: outcome, outcome_key: outcome };
     if (gradeHeldNativeCombo(dummyLine, dummyResult) !== null) return true;
     try {
-      if (liveContract(dummyLine, {counts:{goal:{home:0,away:0},corner:{home:0,away:0},card:{home:0,away:0}},clock:0,teams:{home:'Home',away:'Away'}})) return true;
+      const contract=liveContract(dummyLine, {counts:{goal:{home:0,away:0},corner:{home:0,away:0},card:{home:0,away:0}},clock:0,teams:{home:'Home',away:'Away'}});
+      if (contract && SUPPORTED_FACT_KINDS.has(contract.kind)) return true;
     } catch {}
   }
 
@@ -137,7 +141,12 @@ function isSupportedInSettler(title) {
   if (cornerTotalContract(dummyLine)) return true;
 
   const fam = classify(normTitle);
-  if (['1X2', 'TOTAL', 'BTTS', 'DC', 'DNB', 'CORRECT_SCORE', 'ODD_EVEN', 'CLEAN_SHEET', 'BANDS_EXACT', 'ANY_TEAM_WIN', 'REST_OF_MATCH', 'TEAM_TO_SCORE_2ND_HALF'].includes(fam)) {
+  if (['1X2','TOTAL','BTTS','DC','DNB','CORRECT_SCORE','ODD_EVEN','CLEAN_SHEET','BANDS_EXACT',
+      'ANY_TEAM_WIN','WILL_TIE','REST_OF_MATCH','TEAM_TO_SCORE_2ND_HALF',
+      'HALF_RESULT_BTTS','DC_BTTS','DC_HALF_BTTS','HTFT_COMBO','WINNER_TOTAL',
+      'TEAM_NOT_TO_LOSE_TOTAL','BTTS_TOTAL_AND','RESULT_TOTAL','TOTAL_BTTS','RESULT_BTTS',
+      'WHICH_TEAM_TO_SCORE','WINNING_MARGIN','WINNING_METHOD','MULTISCORES',
+      'MATCHBET_FIRST_GOAL','TO_QUALIFY','CHANCE_MIX'].includes(fam)) {
     return true;
   }
 
@@ -236,3 +245,7 @@ console.log('Families breakdown:');
 for (const [fam, arr] of Object.entries(families)) {
   console.log(`- ${fam}: ${arr.length} unique markets`);
 }
+
+console.log('UNIMPLEMENTED_MARKETS_JSON_BEGIN');
+console.log(JSON.stringify(uniqueMissing.map(v=>({title:v.title,orders:v.orders})),null,2));
+console.log('UNIMPLEMENTED_MARKETS_JSON_END');
