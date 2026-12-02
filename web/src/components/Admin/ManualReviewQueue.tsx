@@ -31,8 +31,12 @@ type TimelineEvent = {
   playerName?: string | null;
   cardColor?: string | null;
   ownGoal?: boolean | null;
+  penalty?: boolean | null;
   phase?: string | null;
   verified?: boolean;
+  displayOnly?: boolean;
+  alsoReportedBy?: string[];
+  sourceRefs?: { provider: string; eventId: string; displayOnly?: boolean }[];
 };
 type EventCoverage = {
   provider?: string;
@@ -379,7 +383,10 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
   const providerLabels: Record<string, string> = {
     zizobet: 'ZIZOBET · burimi kryesor',
     'zizobet-dashboard': 'ZIZOBET DASHBOARD · numëruesi kryesor',
-    fotmob: 'FOTMOB · verifikim alternativ'
+    fotmob: 'FOTMOB · verifikim alternativ',
+    livescore: 'LIVESCORE · verifikim alternativ',
+    cloudbet: 'CLOUDBET · verifikim alternativ',
+    worldcup26: 'WORLDCUP26 · arkiv alternativ'
   };
   const providers = [...new Set([
     ...coverage.map(entry => String(entry.provider ?? 'zizobet').toLowerCase()),
@@ -479,6 +486,8 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                             <span className="font-semibold text-white">Rezultati: {scoreAfterGoal.get(key)}</span>
                           )}
                           {event.playerName && <span className="font-medium text-white">{event.playerName}</span>}
+                          {event.ownGoal === true && <span>Autogol</span>}
+                          {event.penalty === true && <span>Penallti</span>}
                           {event.cardColor && <span>{event.cardColor === 'red' ? 'I kuq' : 'I verdhë'}</span>}
                           {event.phase && <span>· {eventPhaseLabel(event.phase)}</span>}
                           {relation && (
@@ -487,8 +496,18 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                             </span>
                           )}
                           <span className={event.verified ? 'text-emerald-300' : 'text-amber-300'}>
-                            · {event.verified ? 'E konfirmuar' : 'E arkivuar, pa konfirmim'}
+                            · {event.verified ? 'E konfirmuar nga burimi kryesor' : 'E arkivuar, pa konfirmim'}
                           </span>
+                          {!!event.alsoReportedBy?.length && (
+                            <span className="text-sky-300" title={(event.sourceRefs ?? []).map(ref => ref.provider + ':' + ref.eventId).join(' · ')}>
+                              · Raportuar gjithashtu nga: {[...new Set(event.alsoReportedBy)].map(source =>
+                                providerLabels[source] ?? source.toUpperCase()
+                              ).join(', ')}
+                            </span>
+                          )}
+                          {event.displayOnly === true && (
+                            <span className="text-amber-300">· Vetëm referencë, jo provë shlyerjeje</span>
+                          )}
                         </div>
                       </div>
                     </div>
