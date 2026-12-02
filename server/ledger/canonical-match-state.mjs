@@ -13,6 +13,18 @@ const iso=value=>{
  const parsed=new Date(value);
  return Number.isFinite(parsed.getTime())?parsed.toISOString():null;
 };
+const normalizePhase=value=>{
+ const token=String(value??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
+ if(['1','1h','h1','first','firsthalf','1sthalf','half1','period1','ht'].includes(token))return 'first_half';
+ if(['2','2h','h2','second','secondhalf','2ndhalf','half2','period2'].includes(token))return 'second_half';
+ if(['et1','extra1','extratime1','firstextratime','extra1sthalf'].includes(token))return 'extra_time_1';
+ if(['et2','extra2','extratime2','secondextratime','extra2ndhalf'].includes(token))return 'extra_time_2';
+ if(['penalties','penalty','shootout','penaltyshootout','penaltyshootoutphase'].includes(token))return 'penalties';
+ return null;
+};
+const phaseOrder=value=>({
+ first_half:0,second_half:1,extra_time_1:2,extra_time_2:3,penalties:4
+})[normalizePhase(value)]??99;
 const eventTime=event=>{
  if(event?.seconds!=null&&Number.isFinite(Number(event.seconds)))return Number(event.seconds);
  if(event?.minute!=null&&Number.isFinite(Number(event.minute)))return Number(event.minute)*60;
@@ -22,7 +34,7 @@ const eventTime=event=>{
  return Number.isFinite(observed)?observed/1000:Number.MAX_SAFE_INTEGER;
 };
 const sortEvents=events=>[...(events??[])].sort((a,b)=>
- Number(a.phaseOrder??0)-Number(b.phaseOrder??0)||
+ Number(a.phaseOrder??phaseOrder(a.phase))-Number(b.phaseOrder??phaseOrder(b.phase))||
  eventTime(a)-eventTime(b)||
  Number(a.counterOrdinal??0)-Number(b.counterOrdinal??0)||
  String(a.id??'').localeCompare(String(b.id??'')));
@@ -86,7 +98,7 @@ function canonicalObservation(row) {
 function canonicalSnapshot(row) {
  return {
   id:count(row.id),observedAt:row.observed_at??row.observedAt??null,
-  phase:row.phase??null,finished:row.finished===true,
+  phase:normalizePhase(row.phase),finished:row.finished===true,
   observedClockMinute:count(row.observed_clock_minute??row.observedClockMinute),
   observedClockSecond:count(row.observed_clock_second??row.observedClockSecond),
   score:pair(row.score_home??row.scoreHome,row.score_away??row.scoreAway),
