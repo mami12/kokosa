@@ -2,7 +2,7 @@ const FINAL_COUNTER_KINDS=new Set(['over','under','exact','atLeast','range','tea
 const EVENT_SEQUENCE_KINDS=new Set([
  'sequence','race','nth-time','team-nth-time','lead-up','last-event',
  'half-first-event','half-last-event','half-race','half-next-event',
- 'window-first-event','multi-corners'
+ 'window-first-event','multi-corners','card-comparison'
 ]);
 const EVENT_WINDOW_KINDS=new Set([
  'window','interval-result','interval-leader','window-total','window-parity','interval-handicap'
