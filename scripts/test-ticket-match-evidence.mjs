@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import {attachTicketMatchEvidence} from '../server/ledger/ticket-match-evidence.mjs';
+
+const timelineA=[{provider:'zizobet',kind:'goal',minute:12}];
+const dashboardA=[{observationType:'aggregate_dashboard_correction',kind:'goal',team:'home'}];
+const coverageA=[{provider:'zizobet-dashboard',kind:'goal',complete:false}];
+const timelineB=[{provider:'fotmob',kind:'corner',minute:66}];
+const dashboardB=[{observationType:'event',kind:'card',team:'away'}];
+
+const tickets=[
+  {id:'ticket-dashboard',lines:[
+    {id:'line-a1',matchId:'8001',marketName:'Full Time Result'},
+    {id:'line-a2',matchId:'8001',marketName:'Total Goals'},
+    {id:'line-b1',matchId:'8002',marketName:'Corners'}
+  ]},
+  {id:'ticket-timeline',lines:[
+    {id:'line-a3',matchId:'8001',marketName:'1st Half Odd/Even'}
+  ]},
+  {id:'ticket-other-user',lines:[
+    {id:'line-a4',matchId:'8001',marketName:'Both Teams To Score'}
+  ]}
+];
+
+attachTicketMatchEvidence(tickets,{
+  coverageByMatch:new Map([['8001',coverageA],['8002',[]]]),
+  timelineByMatch:new Map([['8001',timelineA],['8002',timelineB]]),
+  dashboardByMatch:new Map([['8001',dashboardA],['8002',dashboardB]])
+});
+
+// Both tickets for the same fixture must expose the identical shared proof.
+for(const ticket of [tickets[0],tickets[1],tickets[2]]){
+  const evidence=ticket.matchEvidenceById['8001'];
+  assert.ok(evidence,'each ticket receives match-scoped evidence');
+  assert.deepEqual(evidence.eventTimeline,timelineA);
+  assert.deepEqual(evidence.dashboardObservations,dashboardA);
+  assert.deepEqual(evidence.eventCoverage,coverageA);
+  assert.equal(ticket.lines[0].matchEvidenceKey,'8001');
+}
+
+// Every market line links to the same fixture record, even when a ticket has
+// multiple markets for the same match. This avoids duplicating long timelines.
+assert.equal(tickets[0].lines[0].matchEvidenceKey,tickets[0].lines[1].matchEvidenceKey);
+assert.equal(tickets[0].lines[0].eventTimeline.length,1,
+  'legacy first-line evidence is retained');
+assert.equal(tickets[0].lines[1].eventTimeline,undefined,
+  'additional market lines resolve evidence through matchEvidenceKey');
+assert.deepEqual(
+  tickets[0].matchEvidenceById['8002'].eventTimeline,
+  timelineB,
+  'one ticket can carry separate proof for multiple fixtures'
+);
+
+console.log('PASS ticket match evidence: shared across tickets, users and all market lines');

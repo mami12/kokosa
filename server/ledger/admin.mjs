@@ -26,6 +26,7 @@ import {isExcludedOfferMarket, isRetiredPlayerOfferMarket, isHandicapOfferMarket
 import {isCurrentSettlementCheckQuote} from './settlement-check.mjs';
 import {dedupeFotMobTimelineAgainstPrimary} from './manual-review-queue.mjs';
 import {isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin} from './penalty-shootout.mjs';
+import {attachTicketMatchEvidence} from './ticket-match-evidence.mjs';
 
 export const adminRouter = express.Router();
 
@@ -674,16 +675,15 @@ const listTickets = (scoped) =>
             finalConfirmation:row.final_confirmation??null,finalConfirmedAt:row.final_confirmed_at??null
           });
         }
-        const timelineAttached=new Set();
-        for(const ticket of tickets)for(const line of ticket.lines??[]){
-          const id=String(line.matchId);
-          line.eventCoverage=byMatch.get(String(line.matchId))??[];
-          if(!timelineAttached.has(id)){
-            line.eventTimeline=eventsByMatch.get(id)??[];
-            line.dashboardObservations=dashboardByMatch.get(id)??[];
-            timelineAttached.add(id);
-          }
-        }
+        // Every ticket is a separate API object, but evidence belongs to the
+        // fixture. Attach the same match-keyed evidence map to every ticket so
+        // the ticket that was recorded from Dashboard and the ticket that was
+        // recorded from Timeline read one shared source of truth.
+        attachTicketMatchEvidence(tickets,{
+          coverageByMatch:byMatch,
+          timelineByMatch:eventsByMatch,
+          dashboardByMatch
+        });
       }catch(error){
         console.warn('[admin tickets] event coverage lookup failed:',error?.message??error);
         for(const ticket of tickets)for(const line of ticket.lines??[])line.eventCoverage=[];
