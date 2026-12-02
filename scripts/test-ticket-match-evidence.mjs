@@ -42,6 +42,11 @@ for(const ticket of [tickets[0],tickets[1],tickets[2]]){
   assert.deepEqual(evidence.eventTimeline,timelineA);
   assert.deepEqual(evidence.dashboardObservations,dashboardA);
   assert.deepEqual(evidence.eventCoverage,coverageA);
+  const canonical=ticket.canonicalMatchStateById['8001'];
+  assert.ok(canonical,'each ticket receives the canonical match state');
+  assert.equal(canonical.match_id,'8001');
+  assert.equal(canonical.evidence.dashboardObservations.length,dashboardA.length);
+  assert.deepEqual(canonical.evidence.timeline,timelineA);
   assert.equal(ticket.lines[0].matchEvidenceKey,'8001');
 }
 
