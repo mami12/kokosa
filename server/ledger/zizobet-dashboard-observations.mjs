@@ -350,7 +350,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    // Aggregate corrections retain only the observed clock: they may represent
    // several incidents and must never receive one fabricated individual time.
    const eventMinute=observationType==='event'?clockMinute:null;
-   const eventSeconds=eventMinute==null?null:Number(eventMinute)*60+Number(clockSecond??0);
+   const eventSeconds=eventMinute==null||clockSecond==null?null:Number(eventMinute)*60+Number(clockSecond);
    const detail={
     source:'zizobet-dashboard',observationType,delta:after-before,
     observedClock:{minute:clockMinute,second:clockSecond},phase,
