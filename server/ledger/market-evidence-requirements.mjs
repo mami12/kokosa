@@ -16,6 +16,8 @@ const normalizePeriod=value=>{
  const token=String(value??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
  if(['1','1h','h1','first','firsthalf','1sthalf','period1','ht','halftime'].includes(token))return 'first_half';
  if(['2','2h','h2','second','secondhalf','2ndhalf','period2'].includes(token))return 'second_half';
+ if(['3','et','aet','extratime','extratime1','extratime2','overtime','firsthalfofextratime','secondhalfofextratime'].includes(token))return 'extra_time';
+ if(['4','penalty','penalties','shootout','penaltyshootout','penaltytime','penaltyshootoutphase'].includes(token))return 'penalties';
  if(['ft','full','fulltime','90','regular','regulartime','normaltime'].includes(token))return 'full_time';
  if(['both','bothhalves','eachhalf','bothperiods'].includes(token))return 'both_halves';
  return null;
@@ -49,7 +51,7 @@ export function marketEvidenceRequirement(line={}) {
  const contract=parseContract(line);
  const kind=String(contract?.kind??'');
  const name=String(line?.market_name??line?.marketName??'').trim().toLowerCase();
- const period=normalizePeriod(contract?.half??contract?.period??line?.period);
+ const period=normalizePeriod(contract?.half??contract?.period??line?.period??name);
  const event=normalizeEvent(contract?.event)??(
   /\b(?:corner|corners)\b/.test(name)?'corner':
   /\b(?:card|cards|booking|bookings)\b/.test(name)?'card':
