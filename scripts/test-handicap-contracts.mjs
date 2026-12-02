@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {isHandicapMarket,parseHandicapContract,gradeHandicapContract,gradeHalfCornerHandicapFacts} from '../server/ledger/handicap-contracts.mjs';
 import {gradeLine} from '../server/ledger/settler.mjs';
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
+import {liveContract} from '../server/ledger/live-contract-rules.mjs';
 
 const result={home_team:'Home',away_team:'Away',home_score:2,away_score:1,
  half_home_score:1,half_away_score:0,corners_home:6,corners_away:5};
@@ -85,4 +86,21 @@ assert.equal(gradeHandicapContract({...live,baseline:{home:1,away:0}},
  'Rest-of-match handicap ignores accepted earlier goals');
 assert.equal(gradeHandicapContract({...live,baseline:{home:3,away:0}},result),null,
  'Impossible baseline must not pay');
+// Only unambiguous European/1X2 native handicap quotes are admitted by
+// the automatic contract path. Generic and Asian titles are not inferred.
+for(const title of ['Handicap (1X2)','Handicap (1 X 2)','European Handicap']){
+ const contract=liveContract(quote(title,'1','-1'));
+ assert.equal(contract?.kind,'score-handicap',title+' has an explicit 3-way contract');
+ assert.equal(contract?.threeWay,true,title+' preserves the X outcome');
+}
+const firstHalfCornerThreeWay=liveContract(quote('1st Half - Corner Handicap (1 X 2)','X','-1'));
+assert.equal(firstHalfCornerThreeWay?.kind,'score-handicap');
+assert.equal(firstHalfCornerThreeWay?.event,'corner');
+assert.equal(firstHalfCornerThreeWay?.half,1);
+assert.equal(firstHalfCornerThreeWay?.threeWay,true);
+assert.equal(liveContract(quote('Handicap','1','-1')),null,
+ 'A generic Handicap title cannot reveal whether a Draw outcome was offered');
+assert.equal(liveContract(quote('Asian Handicap','1','-1')),null,
+ 'The Asian Handicap market remains outside the enabled automatic scope');
+
 console.log('PASS Asian and European 1X2 handicaps, FT/corners/halves, live baseline, pushes and quarter-line guards');
