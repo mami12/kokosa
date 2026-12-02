@@ -150,8 +150,8 @@ export function dashboardFinishedResultParameters(match,snapshot){
  if(snapshot?.finished!==true)return null;
  const payload=dashboardPayload(snapshot.payload);
  if(payload?.finished!==true)return null;
- const phase=String(payload.phase??snapshot.phase??payload.feedStatus??payload.dashboardStatus??'')
-  .toLowerCase().replace(/[^a-z0-9]/g,'');
+ const phase=[payload.phase,snapshot.phase,payload.feedStatus,payload.dashboardStatus]
+  .filter(value=>value!=null).join(' ').toLowerCase().replace(/[^a-z0-9]/g,'');
  if(/extratime|penalt|shootout/.test(phase))return null;
  const score=dashboardPair(payload.score)??(
   snapshot.score_home!=null&&snapshot.score_home!==''&&Number.isSafeInteger(Number(snapshot.score_home))&&Number(snapshot.score_home)>=0&&
