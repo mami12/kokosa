@@ -6,10 +6,28 @@ const first=(...values)=>values.find(value=>value!==undefined&&value!==null&&val
 const text=value=>typeof value==='string'||typeof value==='number'?String(value).trim():'';
 const canonical=value=>text(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const name=value=>{
- if(typeof value==='string'||typeof value==='number')return text(value)||null;
- const v=object(value);
- return first(v.name,v.Name,v.Nm,v.displayName,v.display_name,v.shortName,v.short_name,v.Abr,v.abbr,
-  v.teamName,v.team_name,name(v.team),name(v.competitor),name(v.participant))??null;
+ const queue=[value],seen=new Set();
+ // Provider payloads occasionally contain circular team/competitor references.
+ // Resolve names breadth-first and cap traversal so malformed objects cannot
+ // take down the entire ticket-triggered collection cycle.
+ for(let index=0;index<queue.length&&index<64;index++){
+  const current=queue[index];
+  if(typeof current==='string'||typeof current==='number'){
+   const found=text(current);if(found)return found;
+   continue;
+  }
+  if(!current||typeof current!=='object'||seen.has(current))continue;
+  seen.add(current);
+  const v=object(current);
+  for(const key of ['name','Name','Nm','displayName','display_name','shortName','short_name','Abr','abbr',
+   'teamName','team_name','team','competitor','participant']){
+   const child=v[key];
+   if(typeof child==='string'||typeof child==='number'){
+    const found=text(child);if(found)return found;
+   }else if(child&&typeof child==='object'&&!seen.has(child))queue.push(child);
+  }
+ }
+ return null;
 };
 const epoch=value=>{
  if(value==null||value==='')return null;
