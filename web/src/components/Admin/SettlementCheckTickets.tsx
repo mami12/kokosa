@@ -8,7 +8,7 @@ import {isSettlementCheckFixture} from '../../utils/fixtureDates';
 type Player={id:string;username:string;role:string;status:string;balance:number};
 type Match={id:string;homeTeam?:{name?:string}|string;awayTeam?:{name?:string}|string;status:string;service?:string;startTime?:string;start_at?:string;startAt?:string;live?:boolean};
 type Preview={stakePerTicket:number;ticketCount:number;totalStake:number;matches:{id:string;name:string;status:string;marketCount:number;ticketCount:number}[]};
-type Result={stakePerTicket:number;totalStake:number;placed:{id:string;bookingCode:string;matchId:string}[];skipped:{matchId:string;outcomeId:string;reason:string}[]};
+type Result={stakePerTicket:number;totalStake:number;placed:{id:string;bookingCode:string|null;matchId:string}[];skipped:{matchId:string;outcomeId:string;reason:string}[]};
 const teamName=(team:Match['homeTeam'])=>typeof team==='string'?team:team?.name??'';
 const matchName=(match:Match)=>`${teamName(match.homeTeam)} vs ${teamName(match.awayTeam)}`;
 const money=(value:number)=>`${Number(value||0).toLocaleString('sq-AL',{minimumFractionDigits:2,maximumFractionDigits:2})} Lek`;
