@@ -168,7 +168,15 @@ async function resolveSelectionInternal(selection, {executor = query, cache = nu
   // native Zizobet feeds that supply their own settlement data.
   if(!nativeQuoteVerified&&eventMarketRequirement({name:row.market_name}))
     throw Object.assign(badRequest('Ky treg nuk ofrohet.'),{code:'MARKET_EVIDENCE_UNSUPPORTED',outcomeId:selection.outcomeId});
-  await assertMarketEnabled(row,executor,match);
+  // A bulk settlement-check run may contain thousands of outcomes but only a
+  // small number of distinct markets. Market policy is independent of outcome:
+  // query it once per match/native market, including during locked revalidation.
+  const policyCacheKey=JSON.stringify([
+    matchId,row.market_key??row.marketKey,row.market_name??row.marketName,
+    row.native_market_id??row.nativeMarketId,
+    row.native_market_name??row.nativeMarketName
+  ]);
+  await readCached(cache?.marketPolicies,policyCacheKey,()=>assertMarketEnabled(row,executor,match));
   const nativeOffer=isYbetsNativeOffer(row,match);
   // Offer decisions depend on provider state and explicit admin policy.
   // Missing later evidence leaves the accepted wager PENDING for review.
@@ -1217,7 +1225,7 @@ export function createSettlementCheckSinglesPlacer({
 
   // Reuse one authoritative match/odds snapshot per fixture. Hundreds of
   // outcomes from two matches must not trigger hundreds of identical odds reads.
-  const resolutionCache={matches:new Map(),odds:new Map()};
+  const resolutionCache={matches:new Map(),odds:new Map(),marketPolicies:new Map()};
   const resolved=await mapLimit(pending,concurrency,async item=>{
    try{
     const line=await resolve(item,{cache:resolutionCache});
@@ -1277,7 +1285,7 @@ export function createSettlementCheckSinglesPlacer({
 
    const riskSettings=await lockRisk(client);
    const executor=client.query.bind(client);
-   const revalidationCache={matches:new Map(),odds:new Map()};
+   const revalidationCache={matches:new Map(),odds:new Map(),marketPolicies:new Map()};
    // Revalidate independently so a single changed or suspended quote does not
    // abort hundreds of other valid settlement-check singles.
    const checked=await mapLimit(newRows,concurrency,async row=>{
