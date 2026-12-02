@@ -100,11 +100,21 @@ export function buildMatchPeriodScopes({ snapshots = [], events = [], observatio
     };
   }
 
-  const regulationSnapshot = [...orderedSnapshots].reverse().find(row =>
-    isRegularPhase(row.phase) &&
-    row.observedClockMinute != null &&
-    Number(row.observedClockMinute) >= 90
-  ) ?? null;
+  const extraMarkers = [
+    ...orderedSnapshots.filter(row => isExtraTimePhase(row.phase)),
+    ...(events ?? []).filter(row => isExtraTimePhase(row.phase)),
+    ...(observations ?? []).filter(row => isExtraTimePhase(row.phase))
+  ];
+  const markerTimes = extraMarkers.map(row => new Date(row.observedAt ?? 0).getTime())
+    .filter(value => Number.isFinite(value) && value > 0);
+  const firstExtraTimeObservedAt = markerTimes.length ? Math.min(...markerTimes) : null;
+
+  const regulationSnapshot = [...orderedSnapshots].reverse().find(row => {
+    if (!isRegularPhase(row.phase) || row.observedClockMinute == null ||
+        Number(row.observedClockMinute) < 90) return false;
+    if (firstExtraTimeObservedAt == null || row.observedAt == null) return true;
+    return new Date(row.observedAt).getTime() <= firstExtraTimeObservedAt;
+  }) ?? null;
 
   const extraTimeSnapshot = [...orderedSnapshots].reverse().find(row =>
     isExtraTimePhase(row.phase) &&
