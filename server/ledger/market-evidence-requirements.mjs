@@ -10,8 +10,8 @@ const EVENT_WINDOW_KINDS=new Set([
 ]);
 const normalizePeriod=value=>{
  const token=String(value??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
- if(['1','1h','h1','first','firsthalf','period1','ht','halftime'].includes(token))return 'first_half';
- if(['2','2h','h2','second','secondhalf','period2'].includes(token))return 'second_half';
+ if(['1','1h','h1','first','firsthalf','1sthalf','period1','ht','halftime'].includes(token))return 'first_half';
+ if(['2','2h','h2','second','secondhalf','2ndhalf','period2'].includes(token))return 'second_half';
  if(['ft','full','fulltime','90','regular','regulartime','normaltime'].includes(token))return 'full_time';
  return null;
 };
@@ -44,8 +44,8 @@ export function marketEvidenceRequirement(line={}) {
  const period=normalizePeriod(contract?.half??contract?.period??line?.period);
  const event=String(contract?.event??'').toLowerCase()||null;
  if(PERIOD_COUNTER_KINDS.has(contract?.kind)&&event&&['corner','card','foul','goal'].includes(event)){
-  return {type:'period-counter',scope:period??'match_period',event,
-   cardColor:contract?.cardColor??null,
+  return {type:event==='goal'?'period-result':'period-counter',
+   scope:period??'match_period',event,cardColor:contract?.cardColor??null,
    acceptedSources:['ZIZOBET_PERIOD_RESULT','ZIZOBET_DASHBOARD_PHASE_COUNTERS','VERIFIED_PHASE_TIMELINE']};
  }
  if(PERIOD_RESULT_KINDS.has(contract?.kind)||
