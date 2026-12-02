@@ -704,9 +704,7 @@ export function scorePeriodOf(line={}) {
  // ET-labelled markets use their own period evidence path. Every other
  // market defaults to regulation time even when the provider's numeric period
  // field is stale or uses an unknown code such as 3 for a non-ET market.
- if(/\b(?:after\s+(?:the\s+)?extra\s+time|including\s+(?:the\s+)?extra\s+time)\b/i.test(market))return 5;
- if(/\b(?:penalt(?:y|ies)\s*(?:shoot\s*out|time|kicks?)|shootout)\b/i.test(market))return 4;
- if(/\b(?:extra[\s-]*time|overtime|aet|et)\b/i.test(market))return 3;
+ if(/\b(?:after\s+(?:the\s+)?extra\s+time|including\s+(?:the\s+)?extra\s+time|penalt(?:y|ies)\s*(?:shoot\s*out|time|kicks?)|shootout|extra[\s-]*time|overtime|aet|et)\b/i.test(market))return null;
  const raw=line.period??line.accepted_contract?.providerPeriod??0;
  const value=Number(raw),period=Number.isInteger(value)&&[1,2].includes(value)?value:0;
  const first=isFirstHalfLine(market),second=isSecondHalfLine(market);
@@ -875,18 +873,19 @@ const periodScores=(line,result)=>{
  */
 function fullTimeAggregateCornerContract(line={}){
  const period=scorePeriodOf(line);
- if(period===null)return null;
  const marketName=String(line?.market_name??line?.marketName??'').replace(/^(?:(?:first|1st|second|2nd)\s*half|1h|2h)\s*[-: ]*/i,'');
  const contract=cornerTotalContract({...line,market_name:marketName},{
   home_team:line?.home_team,away_team:line?.away_team
  });
  if(!contract)return null;
+ const scopedPeriod=contract.period??period;
+ if(scopedPeriod===null)return null;
  const key=String(line?.outcome_key??'').trim().toLowerCase();
  const name=String(line?.outcome_name??'').trim().toLowerCase();
  const over=key==='over'||/^over(?:\s|$)/.test(name);
  const under=key==='under'||/^under(?:\s|$)/.test(name);
  if(over===under)return null;
- return {...contract,over,period};
+ return {...contract,over,period:scopedPeriod};
 }
 function gradeFinalAggregateCornerTotal(line,result){
  const contract=fullTimeAggregateCornerContract(line);
