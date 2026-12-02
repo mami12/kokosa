@@ -55,7 +55,7 @@ import {isBookingBetMarket,gradeBookingBet} from './bookingbet.mjs';
 import {verifyAutomaticSettlementBatch,AUTO_SETTLEMENT_HOLD_MS,AUTO_SETTLEMENT_RECHECK_MS,AUTO_SETTLEMENT_MAX_GAP_MS} from './auto-settlement-verification.mjs';
 import {reconcileZizobetDashboardFinalObservations,reconcileZizobetDashboardPenaltyResults} from './zizobet-dashboard-observations.mjs';
 import {isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin} from './penalty-shootout.mjs';
-import {pendingEvidenceReason as resolvePendingEvidenceReason} from './market-evidence-requirements.mjs';
+import {marketEvidenceRequirement,pendingEvidenceReason as resolvePendingEvidenceReason} from './market-evidence-requirements.mjs';
 
 const legacyHandicapResult=(line,result)=>{
  const saved=line?.live_contract?.kind==='score-handicap'?line.live_contract:null;
@@ -2003,6 +2003,8 @@ async function mapLimit(items,limit,fn){
 export function pendingEventReason(line,result){
  const contract=line?.live_contract??line?.accepted_contract;
  if(!result)return 'FINAL_RESULT_OR_LIVE_FACTS_UNVERIFIED';
+ if(marketEvidenceRequirement(line).type==='penalty-result')
+  return resolvePendingEvidenceReason(line,result);
  if(!contract){
   const name=String(line?.market_name??'').toLowerCase();
   if(/\b(?:next|first|last|race|interval|minute|corner|card|goal|offside|bookings|sending off|scorer|player|race to|between)\b/.test(name))
