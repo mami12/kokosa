@@ -13,8 +13,10 @@ import {apiFootballTimedIncidents,bsdTimedIncidents,sportApiTimedIncidents,goalA
 import {supplementalRefreshMs,fixtureLive,prematchSoon,sportingFingerprint} from './realtime-policy.mjs';
 import {historicalTimedEventCounters} from './historical-timed-event-counters.mjs';
 import {mergeFotMobCornerTimelines} from './fotmob-corner-timeline-merge.mjs';
+import {liveScoreFixtures,cloudbetFixtures,worldCupScoreboardFixtures,worldCupMetaIsFresh,
+ normalizeTriggeredIncidentPayload,incidentFixtureMatches} from './triggered-live-incidents.mjs';
 const query=async(...a)=>(await import('../db.mjs')).query(...a);
-const specs={bsd:{base:'https://sports.bzzoiro.com/api/v2',env:'BSD_API_KEY',header:'Authorization',prefix:'Token ',day:1000,month:14000},worldcup26:{base:'https://worldcup26.ir',day:500,month:10000},sportapi:{base:'https://sportapi.ai/api',env:'SPORTAPI_API_KEY',header:'X-Api-Key',day:2000,month:14000},goalapi:{base:'https://api.goal-api.com/v1',env:'GOALAPI_API_KEY',header:'Authorization',prefix:'Bearer ',day:1000,month:31000},apifootball:{base:'https://v3.football.api-sports.io',env:'APIFOOTBALL_API_KEY',header:'x-apisports-key',day:100,month:3100}};
+const specs={bsd:{base:'https://sports.bzzoiro.com/api/v2',env:'BSD_API_KEY',header:'Authorization',prefix:'Token ',day:1000,month:14000},worldcup26:{base:'https://worldcup26.ir',day:500,month:10000,incidentOnly:true},livescore:{base:'https://prod-cdn-public-api.lsmedia1.com',day:500,month:6000,incidentOnly:true},cloudbet:{base:'https://www.cloudbet.com/sports-api/c/v6/sports',day:500,month:6000,incidentOnly:true},sportapi:{base:'https://sportapi.ai/api',env:'SPORTAPI_API_KEY',header:'X-Api-Key',day:2000,month:14000},goalapi:{base:'https://api.goal-api.com/v1',env:'GOALAPI_API_KEY',header:'Authorization',prefix:'Bearer ',day:1000,month:31000},apifootball:{base:'https://v3.football.api-sports.io',env:'APIFOOTBALL_API_KEY',header:'x-apisports-key',day:100,month:3100}};
 const refreshMs=10*60*1000;
 // Zizobet owns the bookmaker offers, prices, live status, score and goal chronology.
 // FotMob supplies independently fixture-matched corner and card chronology
@@ -83,7 +85,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  const read=async key=>(await runQuery('select payload from app_stats_cache where cache_key=$1',[key])).rows[0]?.payload;
  const write=async(key,payload)=>runQuery('insert into app_stats_cache(cache_key,payload) values($1,$2::jsonb) on conflict(cache_key) do update set payload=excluded.payload,updated_at=now()',[key,JSON.stringify(payload)]);
  const providerOrder=async kind=>{
-  const providers=Object.keys(specs).filter(key=>!specs[key].env||env[specs[key].env]);
+  const providers=Object.keys(specs).filter(key=>!specs[key].incidentOnly&&(!specs[key].env||env[specs[key].env]));
   const r=await runQuery(`insert into app_stats_cache(cache_key,payload) values($1,'{"cursor":1}'::jsonb)
    on conflict(cache_key) do update set payload=jsonb_build_object('cursor',coalesce((app_stats_cache.payload->>'cursor')::bigint,0)+1),updated_at=now() returning payload`,['rotation:'+kind]);
   const start=(Number(r.rows[0].payload.cursor)-1)%providers.length;
@@ -117,7 +119,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   for(const limit of limits){try{await reserve(provider,limit.period,limit.limit);}catch(e){if(e.message==='STATS_QUOTA')await write('blocked:'+provider,{until:limit.until});throw e;}}
   const headers=s.header?{[s.header]:(s.prefix??'')+env[s.env]}:{};
   health.providers[provider]={...(health.providers[provider]??{}),lastRequestAt:new Date(now()).toISOString()};
-  const r=await request(s.base+path,{headers,signal:AbortSignal.timeout(12000)});
+  const url=/^https?:\\/\\//i.test(String(path))?String(path):s.base+path;\n  const r=await request(url,{headers:{Accept:'application/json','User-Agent':'Mozilla/5.0 KokosaStats/1.0',...headers},signal:AbortSignal.timeout(12000)});
   const headersOf=name=>r.headers?.get(name),resetAt=value=>{const n=Number(value);return value!=null&&Number.isFinite(n)&&n>0?n*1000:0;};
   let until=0;
   for(const [remaining,reset,fallback] of [['X-RateLimit-Remaining','X-RateLimit-Reset',dayEnd],['X-RateLimit-Month-Remaining','X-RateLimit-Month-Reset',monthEnd],['x-ratelimit-requests-remaining','x-ratelimit-requests-reset',dayEnd]]){
