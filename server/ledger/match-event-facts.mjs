@@ -130,7 +130,7 @@ const validKind = new Set(['goal','corner','card','foul','offside']);
 const persistedFactKinds = new Set(['goal','corner','card','foul']);
 const validSide = new Set(['home','away']);
 // A complete, fixture-matched historical timeline may fill a missing Zizobet event chronology.
-const HISTORICAL_TIMED_EVENT_PROVIDERS = new Set(['fotmob','apifootball','sportapi','goalapi','bsd','worldcup26']);
+const HISTORICAL_TIMED_EVENT_PROVIDERS = new Set(['apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet']);
 /**
  * A newer contradictory Zizobet counter/timeline suspends a previous proof.
  * Keep the last good incident rows for audit, but never sell their old
@@ -1424,7 +1424,7 @@ export async function loadVerifiedHalfTimeScore(matchId,result,{execute}={}){
     and f.kind=c.kind and f.active=true
    where c.match_id=$1 and c.kind='goal'
     and c.provider=any($2::text[]) and c.complete=true and c.confirmed_at is not null
-   order by case c.provider when 'zizobet' then 0 when 'fotmob' then 1 else 2 end,
+   order by case c.provider when 'zizobet' then 0 else 1 end,
     f.minute,f.seconds nulls last,f.provider_event_id`,[
     id,['zizobet']
    ]);
@@ -1607,7 +1607,7 @@ if(primaryTimeline?.timeline_available===true)return null;
     and complete=true and confirmed_at is not null
     and ($4::int is null or count_home=$4)
     and ($5::int is null or count_away=$5)
-  order by case provider when 'fotmob' then 0 else 1 end,provider`,
+  order by provider`,
  [line.match_id,c.event,eligibleProviders,
   validTotal(totals[0])?Number(totals[0]):null,
   validTotal(totals[1])?Number(totals[1]):null]);
