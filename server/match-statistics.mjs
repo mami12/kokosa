@@ -19,8 +19,8 @@ const wholePair=value=>{
   if(match)return {home:Number(match[1]),away:Number(match[2])};
  }
  if(value&&typeof value==='object'){
-  const home=value.home??value.Home??value.team1??value.Team1??value.t1??value['1']??value['0'];
-  const away=value.away??value.Away??value.team2??value.Team2??value.t2??value['2'];
+  const home=value.home??value.Home??value.team1??value.Team1??value.t1??value['1']??value['0']??value.homeValue??value.HomeValue??value.value1??value.Value1;
+  const away=value.away??value.Away??value.team2??value.Team2??value.t2??value['2']??value.awayValue??value.AwayValue??value.value2??value.Value2;
   const h=statisticNumber(home),a=statisticNumber(away);
   if(h!==null&&a!==null)return {home:h,away:a};
  }
@@ -32,10 +32,23 @@ const wholePair=value=>{
  */
 export function providerResultPair(game,field){
  if(!game||typeof game!=='object'||typeof field!=='string'||!field)return null;
- const containers=[game,game.Results,game.results,game.Result,game.result].filter(
-  value=>value&&typeof value==='object'&&!Array.isArray(value));
+ const containers=[game,game.Results,game.results,game.Result,game.result,
+  game.Statistics,game.statistics,game.Stats,game.stats,game.MatchStatistics,
+  game.matchStatistics,game.MatchStats,game.matchStats,game.LiveStatistics,game.liveStatistics]
+  .filter(value=>value&&typeof value==='object'&&!Array.isArray(value));
+ const lists=[game.Statistics,game.statistics,game.Stats,game.stats,game.MatchStatistics,
+  game.matchStatistics,game.MatchStats,game.matchStats,game.LiveStatistics,game.liveStatistics]
+  .filter(Array.isArray);
  const normalized=name=>String(name).toLowerCase().replace(/[^a-z0-9]/g,'');
  const wanted=normalized(field);
+ for(const list of lists){
+  for(const item of list){
+   if(!item||typeof item!=='object')continue;
+   const label=item.Name??item.name??item.StatName??item.statName??item.Type??item.type??item.Key??item.key??item.Title??item.title;
+   if(normalized(label)!==wanted)continue;
+   const pair=wholePair(item);if(pair)return pair;
+  }
+ }
  for(const source of containers){
   const direct=Object.entries(source).find(([key])=>normalized(key)===wanted);
   if(direct){const pair=wholePair(direct[1]);if(pair)return pair;}
