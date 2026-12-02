@@ -263,7 +263,14 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    if(!Number.isFinite(kickoff))return null;
    const day=new Date(kickoff).toISOString().slice(0,10).replaceAll('-','');
    const scoreboard=await api('worldcup26',ticketIncidentEndpoints.worldcup26.scoreboard.replace('{league}',league).replace('{yyyymmdd}',day),0);
-   const fixture=uniqueIncidentFixture(row,worldCupScoreboardFixtures(scoreboard,league));
+   let fixture=uniqueIncidentFixture(row,worldCupScoreboardFixtures(scoreboard,league));
+   // The dated scoreboard is primary. If it omits a finished fixture, use
+   // the exact all-status fixtures endpoint before giving up.
+   if(!fixture){
+    const allFixtures=await api('worldcup26',
+     ticketIncidentEndpoints.worldcup26.fixtures.replace('{league}',league),0);
+    fixture=uniqueIncidentFixture(row,worldCupScoreboardFixtures(allFixtures,league));
+   }
    if(!fixture)return null;
    const pages=[];
    for(let pageIndex=1;pageIndex<=25;pageIndex++){
