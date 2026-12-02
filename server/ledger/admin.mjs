@@ -137,26 +137,40 @@ async function settlementCheckSelections(matchIds, refreshAll) {
   const ids = matchIds.map(value => Number(value));
   if (ids.some(id => !Number.isSafeInteger(id) || id <= 0) || new Set(ids).size !== 2) throw badRequest('Dy ndeshjet duhet të jenë të ndryshme.');
 
-  // Validate both selected fixtures in parallel before fetching their full market grids.
-  const selectedRows = await Promise.all(ids.map(id => getMatchRow(id)));
-  if (selectedRows.some(row => !row || isSyntheticFootballMatch(row) || overrides.isMatchHidden(row))) {
-    throw badRequest('Një nga ndeshjet nuk është e disponueshme për këtë kontroll.');
+  // Resolve each selected fixture independently. One bad provider response or
+  // SQL error (including an ambiguous unknown operator) must not discard the
+  // other fixture's usable market grid.
+  const loaded = await Promise.all(ids.map(async id => {
+    try {
+      const selected = await getMatchRow(id);
+      if (!selected || isSyntheticFootballMatch(selected) || overrides.isMatchHidden(selected)) {
+        return { id, error: 'Ndeshja nuk është e disponueshme.' };
+      }
+      // Refresh one fixture at a time: a failure for one match must not reject
+      // the whole two-match operation.
+      try { await refreshAll?.([id]); } catch (error) {
+        console.warn('[settlement-check] market refresh failed for match', id, '-', error?.message);
+      }
+      const current = (await getMatchRow(id)) ?? selected;
+      if (!current || isSyntheticFootballMatch(current) || overrides.isMatchHidden(current)) {
+        return { id, error: 'Ndeshja nuk është më e disponueshme.' };
+      }
+      const quoted = (await withOdds([current], Date.now(), { board: false }))[0];
+      if (!quoted) return { id, error: 'Nuk u ngarkuan kuotat e ndeshjes.' };
+      return { id, current, quoted };
+    } catch (error) {
+      console.error('[settlement-check] fixture load failed', id, '-', error?.message);
+      return { id, error: error?.message || 'Gabim gjatë ngarkimit të ndeshjes.' };
+    }
+  }));
+  const usable = loaded.filter(item => item.current && item.quoted);
+  if (!usable.length) {
+    const detail = loaded.map(item => item.error).filter(Boolean).join(' | ');
+    throw badRequest(detail || 'Nuk u ngarkua asnjëra nga ndeshjet e zgjedhura.');
   }
-
-  // Load the COMPLETE market grid for both selected fixtures concurrently.
-  // Never use the homepage/board projection in the settlement-check flow.
-  await refreshAll?.(ids);
-  const rows = await Promise.all(ids.map(async (id, index) => (await getMatchRow(id)) ?? selectedRows[index]));
-  if (rows.some(row => !row || isSyntheticFootballMatch(row) || overrides.isMatchHidden(row))) {
-    throw badRequest('Një nga ndeshjet nuk është më e disponueshme për këtë kontroll.');
-  }
-  const quotedMatches = await withOdds(rows, Date.now(), { board: false });
-  const quotedById = new Map(quotedMatches.map(quoted => [String(quoted.id), quoted]));
   const matches = [];
 
-  for (const current of rows) {
-    const quoted = quotedById.get(String(current.match_id));
-    if (!quoted) throw badRequest('Nuk u ngarkuan të gjitha tregjet e njërës prej ndeshjeve.');
+  for (const {current,quoted} of usable) {
     const match = toClientMatch(quoted);
     if (!['LIVE', 'PREMATCH'].includes(match.status) || match.isSuspended || match.isHidden) throw badRequest('Zgjidh vetëm ndeshje aktive live ose para fillimit.');
     const isLiveMatch = match.status === 'LIVE' || current.service === 'LIVE' || current.live === true;
