@@ -13,6 +13,7 @@ import {eventMarketRequirement} from './event-market-policy.mjs';
 import {teamStatisticsFromRow,verifiedFinalStatistics} from '../match-statistics.mjs';
 import {isStatisticMarket,hasStatisticEvidence} from './statistic-markets.mjs';
 import {resolveSettlementStatistics,statisticsNeedReview,settlementStatisticFields} from './settlement-review.mjs';
+import {buildPeriodStatistics} from './period-statistics.mjs';
 
 /**
  * Do not settle bets from a made-up 0-0 or a kickoff timer. A final score
@@ -311,6 +312,44 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
     }
   }
   if(Object.keys(periods).length)resolved.statistics={...resolved.statistics,periods};
+
+  // Capture the Dashboard's explicit event phases separately from cumulative
+  // result counters. A regular-time ticket must never inherit extra-time facts.
+  const phaseRows=sql=>Promise.resolve().then(()=>execute(sql,[Number(matchId)]))
+    .then(value=>value?.rows??[]).catch(()=>[]);
+  const [phaseFactRows,phaseCoverageRows,phaseSnapshotRows,penaltyPhaseRows]=await Promise.all([
+    phaseRows("select provider,provider_event_id,kind,team,minute,seconds,card_color,phase,active,canonical_event_id from app_match_event_fact where match_id=$1 and active=true"),
+    phaseRows("select provider,kind,count_home,count_away,complete,confirmed_at,card_colors_verified,dashboard_yellow_home,dashboard_yellow_away,dashboard_red_home,dashboard_red_away,dashboard_count_complete,dashboard_count_confirmed_at from app_match_event_coverage where match_id=$1"),
+    phaseRows("select id,observed_at,phase,finished,observed_clock_minute,observed_clock_second,score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away,fouls_home,fouls_away from app_zizobet_dashboard_snapshot where match_id=$1 order by observed_at,id"),
+    phaseRows("select home_score,away_score,base_home_score,base_away_score,source,recorded_at from app_match_penalty_result where match_id=$1")
+  ]);
+  const penaltyPhaseResult=penaltyPhaseRows[0]??null;
+  const groupedPeriods=buildPeriodStatistics({
+    eventFacts:phaseFactRows,coverage:phaseCoverageRows,
+    snapshots:phaseSnapshotRows,result,penaltyResult:penaltyPhaseResult
+  });
+  const groupedMap={...(resolved.statistics?.periods??{})};
+  for(const [period,values] of Object.entries(groupedPeriods.periods)){
+    if(values&&Object.keys(values).length)
+      groupedMap[period]={...(groupedMap[period]??{}),...values};
+  }
+  if(groupedPeriods.extraTimeOccurred){
+    // FT-minus-HT means 2H only in a 90-minute match. Once ET is confirmed,
+    // discard every derived 2H count that could contain extra-time incidents.
+    const secondHalfFacts=groupedPeriods.periods.secondHalf??{};
+    const safeSecondHalf={};
+    for(const field of ['goals','corners','cards','yellow','red','fouls']){
+      if(secondHalfFacts[field])safeSecondHalf[field]=secondHalfFacts[field];
+    }
+    if(Object.keys(safeSecondHalf).length)groupedMap.secondHalf=safeSecondHalf;
+    else delete groupedMap.secondHalf;
+  }
+  if(Object.keys(groupedMap).length)resolved.statistics={...resolved.statistics,periods:groupedMap};
+  resolved._periodScope={
+    extraTimeOccurred:groupedPeriods.extraTimeOccurred,
+    penaltiesOccurred:groupedPeriods.penaltiesOccurred,
+    evidence:groupedPeriods.evidence
+  };
   return resolved;
 }
 

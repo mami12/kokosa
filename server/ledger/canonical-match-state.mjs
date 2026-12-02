@@ -155,6 +155,16 @@ export function buildCanonicalMatchState(matchId,data={}) {
  const result=data.result??null;
  const stats=safeObject(result?.statistics);
  const periodStats=safeObject(stats.periods);
+ const penaltyRow=data.penalties??data.penaltyShootout??null;
+ const penaltySource=String(penaltyRow?.source??'').toUpperCase();
+ const penaltyBaselineValid=penaltySource!=='ZIZOBET'||
+  count(penaltyRow?.base_home_score??penaltyRow?.baseHomeScore)===count(result?.home_score)&&
+  count(penaltyRow?.base_away_score??penaltyRow?.baseAwayScore)===count(result?.away_score);
+ const directPenaltyGoals=pair(penaltyRow?.home_score??penaltyRow?.homeScore,
+  penaltyRow?.away_score??penaltyRow?.awayScore);
+ const penaltyConfirmed=Boolean(validPair(directPenaltyGoals)&&
+  ['ZIZOBET','ADMIN'].includes(penaltySource)&&penaltyBaselineValid);
+
  const storedHalf=data.halfTime??data.half_time??null;
  const storedHalfProof=safeObject(storedHalf?.evidence);
  const resultSource=String(result?.source??'').toUpperCase();
@@ -173,28 +183,64 @@ export function buildCanonicalMatchState(matchId,data={}) {
  const ft=pair(result?.home_score,result?.away_score);
  const ht=pair(halfHome,halfAway);
  const validHt=validPair(ft)&&validPair(ht)&&ht.home<=ft.home&&ht.away<=ft.away;
- const second=validHt
-  ?{home:ft.home-ht.home,away:ft.away-ht.away}:pair(null,null);
+ const extraTimeOccurred=result?._periodScope?.extraTimeOccurred===true;
+ const groupedSecond=pair(periodStats.secondHalf?.goals?.home,periodStats.secondHalf?.goals?.away);
+ const second=validPair(groupedSecond)?groupedSecond:
+  validHt&&!extraTimeOccurred
+   ?{home:ft.home-ht.home,away:ft.away-ht.away}:pair(null,null);
+ const extraTimeGoals=pair(periodStats.extraTime?.goals?.home,periodStats.extraTime?.goals?.away);
+ const groupedPenaltyGoals=pair(periodStats.penalties?.goals?.home,periodStats.penalties?.goals?.away);
+ const penaltyTimeGoals=validPair(groupedPenaltyGoals)?groupedPenaltyGoals:
+  penaltyConfirmed?directPenaltyGoals:pair(null,null);
  const yellow=pair(stats.yellow?.home,stats.yellow?.away);
  const red=pair(stats.red?.home,stats.red?.away);
  const cards=pair(result?.cards_home??stats.cards?.home,result?.cards_away??stats.cards?.away);
  if(!validPair(cards)&&validPair(yellow)&&validPair(red)){
   cards.home=yellow.home+red.home;cards.away=yellow.away+red.away;
  }
+ const regularTimeStats={...(periodStats.regularTime??{})};
+ if(!extraTimeOccurred){
+  const cumulativeRegular={
+   goals:validPair(ft)?{home:ft.home,away:ft.away}:null,
+   corners:pair(result?.corners_home??stats.corners?.home,result?.corners_away??stats.corners?.away),
+   cards,yellow,red,
+   fouls:pair(result?.fouls_home??stats.fouls?.home,result?.fouls_away??stats.fouls?.away)
+  };
+  for(const [key,value] of Object.entries(cumulativeRegular)){
+   const current=regularTimeStats[key];
+   if(!validPair(current)&&validPair(value))regularTimeStats[key]=value;
+  }
+ }
+ const regularTimeGoals=pair(regularTimeStats.goals?.home,regularTimeStats.goals?.away);
  const counters={
   goals_home:ft.home,goals_away:ft.away,
+  goals_home_regular:regularTimeGoals.home,goals_away_regular:regularTimeGoals.away,
+  goals_home_extra_time:extraTimeGoals.home,goals_away_extra_time:extraTimeGoals.away,
+  goals_home_penalties:penaltyTimeGoals.home,goals_away_penalties:penaltyTimeGoals.away,
   goals_home_1h:ht.home,goals_away_1h:ht.away,
   goals_home_2h:second.home,goals_away_2h:second.away,
   corners_home:count(result?.corners_home??stats.corners?.home),
   corners_away:count(result?.corners_away??stats.corners?.away),
+  corners_home_regular:count(regularTimeStats.corners?.home),corners_away_regular:count(regularTimeStats.corners?.away),
+  corners_home_extra_time:count(periodStats.extraTime?.corners?.home),corners_away_extra_time:count(periodStats.extraTime?.corners?.away),
+  corners_home_penalties:count(periodStats.penalties?.corners?.home),corners_away_penalties:count(periodStats.penalties?.corners?.away),
   corners_home_1h:count(periodStats.firstHalf?.corners?.home),corners_away_1h:count(periodStats.firstHalf?.corners?.away),
   corners_home_2h:count(periodStats.secondHalf?.corners?.home),corners_away_2h:count(periodStats.secondHalf?.corners?.away),
   yellow_home:yellow.home,yellow_away:yellow.away,red_home:red.home,red_away:red.away,
   cards_home:cards.home,cards_away:cards.away,
+  cards_home_regular:count(regularTimeStats.cards?.home),cards_away_regular:count(regularTimeStats.cards?.away),
+  cards_home_extra_time:count(periodStats.extraTime?.cards?.home),cards_away_extra_time:count(periodStats.extraTime?.cards?.away),
+  cards_home_penalties:count(periodStats.penalties?.cards?.home),cards_away_penalties:count(periodStats.penalties?.cards?.away),
+  yellow_home_regular:count(regularTimeStats.yellow?.home),yellow_away_regular:count(regularTimeStats.yellow?.away),
+  red_home_regular:count(regularTimeStats.red?.home),red_away_regular:count(regularTimeStats.red?.away),
+  yellow_home_extra_time:count(periodStats.extraTime?.yellow?.home),yellow_away_extra_time:count(periodStats.extraTime?.yellow?.away),
+  red_home_extra_time:count(periodStats.extraTime?.red?.home),red_away_extra_time:count(periodStats.extraTime?.red?.away),
   cards_home_1h:count(periodStats.firstHalf?.cards?.home),cards_away_1h:count(periodStats.firstHalf?.cards?.away),
   cards_home_2h:count(periodStats.secondHalf?.cards?.home),cards_away_2h:count(periodStats.secondHalf?.cards?.away),
   fouls_home:count(result?.fouls_home??stats.fouls?.home),
   fouls_away:count(result?.fouls_away??stats.fouls?.away),
+  fouls_home_regular:count(regularTimeStats.fouls?.home),fouls_away_regular:count(regularTimeStats.fouls?.away),
+  fouls_home_extra_time:count(periodStats.extraTime?.fouls?.home),fouls_away_extra_time:count(periodStats.extraTime?.fouls?.away),
   fouls_home_1h:count(periodStats.firstHalf?.fouls?.home),fouls_away_1h:count(periodStats.firstHalf?.fouls?.away),
   fouls_home_2h:count(periodStats.secondHalf?.fouls?.home),fouls_away_2h:count(periodStats.secondHalf?.fouls?.away)
  };
@@ -254,7 +300,6 @@ export function buildCanonicalMatchState(matchId,data={}) {
   });
  }
  const events=sortEvents([...byIdentity.values()]);
- const penaltyRow=data.penalties??data.penaltyShootout??null;
  const penalties=penaltyRow?{
   home:count(penaltyRow.home_score??penaltyRow.homeScore),
   away:count(penaltyRow.away_score??penaltyRow.awayScore),
@@ -269,13 +314,6 @@ export function buildCanonicalMatchState(matchId,data={}) {
  }:null;
  const source=String(result?.source??'').toUpperCase();
  const scoreConfirmed=validPair(ft)&&['ZIZOBET','ADMIN'].includes(source);
- const penaltySource=String(penaltyRow?.source??'').toUpperCase();
- const penaltyBaselineValid=penaltySource!=='ZIZOBET'||
-  count(penaltyRow?.base_home_score??penaltyRow?.baseHomeScore)===ft.home&&
-  count(penaltyRow?.base_away_score??penaltyRow?.baseAwayScore)===ft.away;
- const penaltyConfirmed=Boolean(penalties&&['ZIZOBET','ADMIN'].includes(penaltySource)&&
-  penaltyBaselineValid&&validPair(pair(penaltyRow?.home_score??penaltyRow?.homeScore,
-    penaltyRow?.away_score??penaltyRow?.awayScore)));
  const finalResult={
   status:scoreConfirmed?'confirmed':result?'unverified':'unavailable',
   source:result?.source??null,
@@ -293,9 +331,11 @@ export function buildCanonicalMatchState(matchId,data={}) {
  }
  const perMarketReadiness={
   fullTimeScore:scoreConfirmed,
+  regularTimeScore:!extraTimeOccurred?scoreConfirmed:validPair(regularTimeGoals),
+  extraTimeScore:extraTimeOccurred&&validPair(extraTimeGoals),
   firstHalfScore:validHt&&(nativeResultHalf||validStoredHalf||
    result?._halfTimeEvidenceSource==='ZIZOBET_DASHBOARD'&&result?._halfTimeEvidenceConfirmedAt!=null),
-  secondHalfScore:validHt&&validPair(second),
+  secondHalfScore:validPair(second),
   penalties:penaltyConfirmed,
   counters:countReadiness,
   chronology:Object.fromEntries(Object.entries(coverage).map(([key,value])=>[
@@ -304,7 +344,18 @@ export function buildCanonicalMatchState(matchId,data={}) {
  };
  return {
   match_id:id,
-  score:{home:ft.home,away:ft.away,ht_home:ht.home,ht_away:ht.away,ft_home:ft.home,ft_away:ft.away,second_half_home:second.home,second_half_away:second.away},
+  score:{
+   home:ft.home,away:ft.away,ht_home:ht.home,ht_away:ht.away,
+   ft_home:ft.home,ft_away:ft.away,second_half_home:second.home,second_half_away:second.away,
+   regular_home:regularTimeGoals.home,regular_away:regularTimeGoals.away,
+   extra_time_home:extraTimeGoals.home,extra_time_away:extraTimeGoals.away,
+   penalty_home:penaltyTimeGoals.home,penalty_away:penaltyTimeGoals.away
+  },
+  periods:{
+   firstHalf:periodStats.firstHalf??null,secondHalf:periodStats.secondHalf??null,
+   regularTime:Object.keys(regularTimeStats).length?regularTimeStats:null,extraTime:periodStats.extraTime??null,
+   penalties:periodStats.penalties??null
+  },
   counters,
   events,
   penalties,

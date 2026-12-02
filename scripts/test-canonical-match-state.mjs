@@ -61,7 +61,10 @@ const state=buildCanonicalMatchState(8000079216911,{
 assert.equal(state.match_id,'8000079216911');
 assert.deepEqual(state.score,{
  home:2,away:1,ht_home:2,ht_away:0,ft_home:2,ft_away:1,
- second_half_home:0,second_half_away:1
+ second_half_home:0,second_half_away:1,
+ regular_home:2,regular_away:1,
+ extra_time_home:null,extra_time_away:null,
+ penalty_home:4,penalty_away:3
 },'regular-time score and period scores remain independent from penalties');
 assert.deepEqual([state.penalties.home,state.penalties.away,state.penalties.margin],[4,3,1]);
 assert.deepEqual([state.counters.goals_home,state.counters.goals_away],[2,1]);
@@ -70,6 +73,7 @@ assert.deepEqual([state.counters.corners_home_2h,state.counters.corners_away_2h]
 assert.deepEqual([state.counters.cards_home_1h,state.counters.cards_away_1h],[1,0]);
 assert.equal(state.final_result.status,'confirmed');
 assert.equal(state.per_market_readiness.fullTimeScore,true);
+assert.equal(state.per_market_readiness.regularTimeScore,true);
 assert.equal(state.per_market_readiness.firstHalfScore,true);
 assert.equal(state.per_market_readiness.secondHalfScore,true);
 assert.equal(state.per_market_readiness.penalties,true);
