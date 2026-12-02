@@ -9,14 +9,13 @@ const text=value=>String(value??'').trim();
 const nowDate=value=>{const n=new Date(value).getTime();return Number.isFinite(n)?n:0;};
 
 /**
- * FotMob is a second view of the same incident stream, not an instruction to
- * double every Zizobet event in the admin timeline. Match provider copies by
- * event kind, side and absolute minute. Use multiset buckets so two real
- * corners/cards in the same minute are retained as two separate incidents.
+ * Supplemental providers are a second view of the same incident stream, not
+ * an instruction to double every Zizobet event. Match copies by kind, side and
+ * absolute minute while retaining genuine same-minute multiple incidents.
  */
-export function dedupeFotMobTimelineAgainstPrimary(events=[]){
+export function dedupeSupplementalTimelineAgainstPrimary(events=[]){
  if(!Array.isArray(events)||!events.length)return [];
- const secondaryProviders=new Set(['fotmob','livescore','cloudbet','worldcup26']);
+ const secondaryProviders=new Set(['livescore','cloudbet','worldcup26','bsd','apifootball','sportapi','goalapi']);
  const providerOf=event=>String(event?.provider??'').toLowerCase();
  const sourceRef=event=>({
   provider:providerOf(event),
@@ -96,7 +95,7 @@ export function dedupeFotMobTimelineAgainstPrimary(events=[]){
  const backups=events.filter(event=>secondaryProviders.has(providerOf(event)));
  // Stable provider ordering lets later sources corroborate an already retained
  // secondary-only row when Zizobet has no incident at that minute.
- const providerRank={fotmob:0,livescore:1,cloudbet:2,worldcup26:3};
+ const providerRank={livescore:0,cloudbet:1,worldcup26:2,bsd:3,apifootball:4,sportapi:5,goalapi:6};
  backups.sort((a,b)=>(providerRank[providerOf(a)]??9)-(providerRank[providerOf(b)]??9));
  for(const backup of backups){
   const key=keyOf(backup);
@@ -258,7 +257,6 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
       f.provider_event_id,f.kind as event_kind,f.team,f.minute,f.seconds,
       case when f.supplemental_verified then f.supplemental_player_name
         when f.aiscore_verified then f.aiscore_player_name
-        when f.fotmob_verified then f.fotmob_player_name
         else f.player_name end as player_name,
       f.card_color,f.own_goal,f.phase,f.canonical_event_id,
       row_number() over(partition by c.match_id,c.provider,c.kind
@@ -269,10 +267,10 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
       and f.kind=c.kind and f.active=true
     where c.match_id=any($1::bigint[]) and c.provider=any($2::text[])
       and c.kind in ('goal','corner','card','foul')
-      and (c.provider<>'fotmob' or c.kind in ('corner','card'))
+      and c.provider<>'fotmob'
   )
   select * from confirmed where event_index<=250
-  order by match_id,coverage_provider,minute,seconds nulls last,provider_event_id`,[matchIds,['zizobet','zizobet-dashboard','fotmob']])).rows;
+  order by match_id,coverage_provider,minute,seconds nulls last,provider_event_id`,[matchIds,['zizobet','zizobet-dashboard','bsd','apifootball','sportapi','goalapi','livescore','cloudbet','worldcup26']])).rows;
   for(const row of eventRows){
    const id=String(row.match_id),kind=String(row.coverage_kind??''),provider=String(row.coverage_provider??'zizobet');
    if(!coverageByMatch.has(id))coverageByMatch.set(id,new Map());
@@ -341,31 +339,33 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     canonicalEventId:detail.canonicalEventId??detail.canonical_event_id??null,verified:false
    });
   }
-  // FotMob's separate supplemental archive is display-only. Include its timed
-  // goal/corner/card rows in Admin even when they are not eligible for grading.
-  const supplementalRows=(await runQuery(`select match_id,provider_event_id,kind,team,minute,added_minute,seconds,
-      player_name,card_color,raw
-     from app_supplemental_match_incident
-    where match_id=any($1::bigint[]) and provider='fotmob' and active=true
-      and kind=any($2::text[]) and team in ('home','away') and minute is not null
-    order by match_id,minute,added_minute nulls first,seconds nulls first,source_order`,
-    [matchIds,['goal','corner','card']])).rows;
-  for(const row of supplementalRows){
-   const id=String(row.match_id),eventId=String(row.provider_event_id);
-   if(!eventsByMatch.has(id))eventsByMatch.set(id,[]);
-   const events=eventsByMatch.get(id);
-   if(events.some(event=>event.provider==='fotmob'&&event.id===eventId))continue;
-   const added=Number(row.added_minute)||0;
-   let raw=row.raw??{};
-   if(typeof raw==='string'){try{raw=JSON.parse(raw);}catch{raw={};}}
-   events.push({id:eventId,provider:'fotmob',kind:String(row.kind),team:String(row.team),
-    minute:Number(row.minute),addedMinute:added,
-    minuteLabel:added>0?`${Number(row.minute)}+${added}`:String(row.minute),
-    seconds:row.seconds==null?null:Number(row.seconds),playerName:row.player_name??null,
-    cardColor:row.card_color??null,ownGoal:raw?.ownGoal===true||raw?.isOwnGoal===true,verified:false,displayOnly:true});
-  }
-  for(const [id,events] of eventsByMatch)
-   eventsByMatch.set(id,dedupeFotMobTimelineAgainstPrimary(events));
+   // Supplemental provider incidents remain explicitly display-only here;
+   // only reconciled complete timelines are promoted into financial facts.
+   const supplementalRows=(await runQuery(`select match_id,provider,provider_event_id,kind,team,minute,added_minute,seconds,
+       player_name,card_color,raw
+      from app_supplemental_match_incident
+     where match_id=any($1::bigint[]) and provider=any($2::text[]) and active=true
+       and kind=any($3::text[]) and team in ('home','away') and minute is not null
+     order by match_id,minute,added_minute nulls first,seconds nulls first,source_order`,
+     [matchIds,['livescore','cloudbet','worldcup26','bsd','apifootball','sportapi','goalapi'],['goal','corner','card']])).rows;
+   for(const row of supplementalRows){
+    const id=String(row.match_id),eventId=String(row.provider_event_id);
+    if(!eventsByMatch.has(id))eventsByMatch.set(id,[]);
+    const events=eventsByMatch.get(id);
+    const provider=String(row.provider??'supplemental');
+    if(events.some(event=>event.provider===provider&&event.id===eventId))continue;
+    const added=Number(row.added_minute)||0;
+    let raw=row.raw??{};
+    if(typeof raw==='string'){try{raw=JSON.parse(raw);}catch{raw={};}}
+    events.push({id:eventId,provider,kind:String(row.kind),team:String(row.team),
+     minute:Number(row.minute),addedMinute:added,
+     minuteLabel:added>0?`${Number(row.minute)}+${added}`:String(row.minute),
+     seconds:row.seconds==null?null:Number(row.seconds),playerName:row.player_name??null,
+     cardColor:row.card_color??null,ownGoal:raw?.ownGoal===true||raw?.isOwnGoal===true,
+     verified:false,displayOnly:true});
+   }
+   for(const [id,events] of eventsByMatch)
+    eventsByMatch.set(id,dedupeSupplementalTimelineAgainstPrimary(events));
 
   // Match-level Dashboard evidence is shared by every ticket on the fixture.
   // The all-ticket endpoint already returns these rows; this queue must do the
