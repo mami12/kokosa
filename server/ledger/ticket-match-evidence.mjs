@@ -1,3 +1,5 @@
+import {buildCanonicalMatchState} from './canonical-match-state.mjs';
+
 /**
  * Attach fixture-level evidence to ticket responses.
  *
@@ -16,6 +18,7 @@ export function attachTicketMatchEvidence(tickets, {
 } = {}) {
   for (const ticket of tickets ?? []) {
     const matchEvidenceById = {};
+    const canonicalMatchStateById = {};
     const legacyAttached = new Set();
 
     for (const line of ticket.lines ?? []) {
@@ -28,6 +31,11 @@ export function attachTicketMatchEvidence(tickets, {
       };
 
       matchEvidenceById[matchId] = evidence;
+      canonicalMatchStateById[matchId] = buildCanonicalMatchState(matchId,{
+        eventCoverage:evidence.eventCoverage,
+        eventTimeline:evidence.eventTimeline,
+        dashboardObservations:evidence.dashboardObservations
+      });
       line.matchEvidenceKey = matchId;
       // Coverage was already attached to every line; keep that public contract.
       line.eventCoverage = evidence.eventCoverage;
@@ -42,6 +50,7 @@ export function attachTicketMatchEvidence(tickets, {
     }
 
     ticket.matchEvidenceById = matchEvidenceById;
+    ticket.canonicalMatchStateById = canonicalMatchStateById;
   }
 
   return tickets;
