@@ -93,7 +93,8 @@ assert.equal(requirement.type,'event-sequence');
 
 const execute=async(sql,args=[])=>{
  if(sql.startsWith('with covered as'))return {rows:[{
-  home:2,away:3,total:5,count_home:2,count_away:3,through_minute:92,
+  home:3,away:3,total:6,count_home:3,count_away:3,
+  normal_home:2,normal_away:3,through_minute:120,
   complete:true,phase_ambiguous:false,open_recovery_gap:false,
   observed_at:'2026-11-08T19:42:01Z',confirmed_at:'2026-11-08T19:42:00Z',
   second_poll_at:'2026-11-08T19:42:01Z'
