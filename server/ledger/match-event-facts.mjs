@@ -1022,7 +1022,14 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
   return gradeCornerComparisonFacts(c,facts,{complete:true});
  }
  if(c.kind==='card-comparison'){
-  if(!(c.half===1?completedScope:full)||c.event!=='card'||data.phase_ambiguous===true)return null;
+  if(!(c.half===1?completedScope:normalFull)||c.event!=='card'||data.phase_ambiguous===true)return null;
+  // Normal card markets use the official regulation-time counters. Do not
+  // compare the full event archive (which may also contain ET/shootout cards)
+  // with the 90-minute Dashboard result.
+  const normalHome=Number(data.normal_home),normalAway=Number(data.normal_away);
+  const officialHome=Number(result?.cards_home),officialAway=Number(result?.cards_away);
+  if(![normalHome,normalAway,officialHome,officialAway].every(Number.isSafeInteger)||
+     normalHome!==officialHome||normalAway!==officialAway)return null;
   const {rows:facts}=await execute(`select minute,seconds,team,phase,card_color
     from app_match_event_fact where match_id=$1 and provider=$2
       and kind='card' and active=true`,[line.match_id,provider]);
