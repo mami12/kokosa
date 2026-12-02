@@ -229,4 +229,27 @@ assert.equal(await gradeStoredEventContract(dashboardRedLine,
  {execute:unverifiedDashboard}),null,
  'Dashboard red-card comparisons stay PENDING when card-color verification is missing');
 
+// First-half Most Cards can settle at the confirmed HT boundary, without
+// waiting for a full-time result or using unverified second-half counters.
+const halftimeCards=cards.filter(f=>f.phase==='1H'||f.phase==='First Half'||f.phase==='45+2');
+const halftimeExecute=async(sql,args=[])=>{
+ if(sql.startsWith('with covered as'))return {rows:[{
+  home:2,away:1,total:3,count_home:2,count_away:1,
+  normal_home:2,normal_away:1,through_minute:47,
+  complete:false,phase_ambiguous:false,open_recovery_gap:false,
+  observed_at:'2026-11-08T19:42:01Z',confirmed_at:'2026-11-08T19:42:00Z',
+  second_poll_at:'2026-11-08T19:42:01Z',card_colors_verified:true
+ }]};
+ if(sql.includes('app_match_half_result'))return {rows:[{confirmed_at:'2026-11-08T19:42:00Z'}]};
+ if(sql.includes('select minute,seconds,team,phase,card_color'))return {rows:halftimeCards};
+ if(sql.includes('select provider from app_match_event_coverage'))return {rows:[]};
+ throw Error('Unexpected halftime SQL '+sql.slice(0,150));
+};
+assert.equal(await gradeStoredEventContract({
+ id:'00000000-0000-4000-8000-000000000006',
+ match_id:102,
+ live_contract:firstHalfMost
+},null,{execute:halftimeExecute}),'WON',
+ 'A verified first-half card comparison can settle at HT without an FT result');
+
 console.log('PASS full-time/period/color card comparisons, primary and Dashboard chronology settlement');
