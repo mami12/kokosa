@@ -1,22 +1,22 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {reviewReason,manualReviewQueue,dedupeFotMobTimelineAgainstPrimary} from '../server/ledger/manual-review-queue.mjs';
+import {reviewReason,manualReviewQueue,dedupeSupplementalTimelineAgainstPrimary} from '../server/ledger/manual-review-queue.mjs';
 import {manualSettlement} from '../server/ledger/financial-monitoring.mjs';
 import {SETTLEMENT_REVIEW_SQL} from '../server/ledger/settlement-review.mjs';
 
 const now=Date.parse('2026-11-05T20:00:00Z');
 
-const sameMinuteTimeline=dedupeFotMobTimelineAgainstPrimary([
+const sameMinuteTimeline=dedupeSupplementalTimelineAgainstPrimary([
  {id:'z-corner-1',provider:'zizobet',kind:'corner',team:'home',minute:12,seconds:720},
  {id:'z-corner-2',provider:'zizobet',kind:'corner',team:'home',minute:12,seconds:742},
- {id:'fm-corner-1',provider:'fotmob',kind:'corner',team:'home',minute:12,seconds:721},
- {id:'fm-corner-2',provider:'fotmob',kind:'corner',team:'home',minute:12,seconds:743},
+ {id:'cb-corner-1',provider:'cloudbet',kind:'corner',team:'home',minute:12,seconds:721},
+ {id:'fm-corner-2',provider:'cloudbet',kind:'corner',team:'home',minute:12,seconds:743},
 ]);
 assert.equal(sameMinuteTimeline.length,2,
  'Two distinct corners in one minute remain two incidents after cross-provider deduplication');
-assert.ok(sameMinuteTimeline.every(event=>event.alsoReportedBy?.includes('fotmob')),
- 'Each deduplicated primary event records that FotMob reported the same incident');
+assert.ok(sameMinuteTimeline.every(event=>event.alsoReportedBy?.includes('cloudbet')),
+ 'Each deduplicated primary event records that Cloudbet reported the same incident');
 const base={line_id:'line-a',ticket_id:'ticket-a',match_id:123,
  market_key:'corner-five',line:'11-15',outcome_key:'Yes',
  market_name:'Corner in minutes 11-15',outcome_name:'Yes',match_name:'Home - Away',
@@ -108,13 +108,13 @@ const runQuery=async(sql,params)=>{
  }
  if(sql.includes('from app_supplemental_match_incident')){
  return {rows:[
-  {match_id:123,provider_event_id:'fotmob-goal-12',kind:'goal',team:'home',minute:12,
-   added_minute:0,seconds:720,player_name:'FotMob Scorer',card_color:null,raw:{ownGoal:false}},
-  {match_id:123,provider_event_id:'fotmob-corner-31-duplicate',kind:'corner',team:'away',minute:31,
+  {match_id:123,provider_event_id:'cloudbet-goal-12',kind:'goal',team:'home',minute:12,
+   added_minute:0,seconds:720,player_name:'Cloudbet Scorer',card_color:null,raw:{ownGoal:false}},
+  {match_id:123,provider_event_id:'cloudbet-corner-31-duplicate',kind:'corner',team:'away',minute:31,
    added_minute:0,seconds:1872,player_name:null,card_color:null,raw:{}},
-  {match_id:123,provider_event_id:'fotmob-card-40-duplicate',kind:'card',team:'home',minute:40,
+  {match_id:123,provider_event_id:'cloudbet-card-40-duplicate',kind:'card',team:'home',minute:40,
    added_minute:0,seconds:2409,player_name:'Booked Player',card_color:'yellow',raw:{}},
-  {match_id:123,provider_event_id:'fotmob-corner-33',kind:'corner',team:'away',minute:33,
+  {match_id:123,provider_event_id:'cloudbet-corner-33',kind:'corner',team:'away',minute:33,
    added_minute:0,seconds:1980,player_name:null,card_color:null,raw:{}}
  ]};
 }
@@ -190,7 +190,7 @@ assert.deepEqual(queue.items[0].penaltyShootoutResult,{
 assert.equal(queue.items[0].placementSnapshot.scoreHome,1);
 assert.equal(queue.items[0].placementSnapshot.scoreAway,0);
 assert.equal(queue.items[0].eventTimeline.length,7,
- 'Zizobet and separately archived FotMob events remain visible in Admin');
+ 'Zizobet and separately archived Cloudbet events remain visible in Admin');
 assert.equal(queue.items[0].eventTimeline[0].minute,12);
 assert.equal(queue.items[0].eventTimeline[1].minute,24);
 assert.equal(queue.items[0].eventTimeline[1].playerName,'Test Scorer');
@@ -198,16 +198,16 @@ assert.equal(queue.items[0].eventTimeline[1].canonicalEventId,'zizobet:123:goal:
  'Provider chronology carries the canonical identity used to deduplicate it against Dashboard');
 assert.equal(queue.items[0].eventTimeline[2].kind,'corner');
 assert.equal(queue.items[0].eventTimeline[2].provider,'zizobet');
-assert.ok(queue.items[0].eventTimeline[2].alsoReportedBy?.includes('fotmob'),
- 'An event reported by both Zizobet and FotMob is represented once and retains source overlap');
+assert.ok(queue.items[0].eventTimeline[2].alsoReportedBy?.includes('cloudbet'),
+ 'An event reported by both Zizobet and Cloudbet is represented once and retains source overlap');
 assert.ok(!queue.items[0].eventTimeline.some(event=>
- event.provider==='fotmob'&&event.kind==='corner'&&event.minute===31),
- 'A duplicate FotMob corner does not inflate the Admin chronology');
+ event.provider==='cloudbet'&&event.kind==='corner'&&event.minute===31),
+ 'A duplicate Cloudbet corner does not inflate the Admin chronology');
 assert.ok(queue.items[0].eventTimeline.find(event=>
- event.provider==='zizobet'&&event.kind==='card'&&event.minute===40)?.alsoReportedBy?.includes('fotmob'),
+ event.provider==='zizobet'&&event.kind==='card'&&event.minute===40)?.alsoReportedBy?.includes('cloudbet'),
  'Matching card copies are collapsed while the source overlap remains auditable');
 assert.equal(queue.items[0].eventTimeline[2].verified,false,'archived but unconfirmed incidents remain visible and clearly labelled');
-assert.equal(queue.items[0].eventTimeline[3].provider,'fotmob');
+assert.equal(queue.items[0].eventTimeline[3].provider,'cloudbet');
 assert.equal(queue.items[0].eventTimeline[3].displayOnly,true);
 assert.equal(queue.items[0].eventTimeline[4].kind,'card');
 assert.equal(queue.items[0].eventTimeline[4].cardColor,'yellow');
@@ -224,10 +224,10 @@ assert.equal(dashboardGoalCoverage.dashboardCountComplete,true,
  'Manual review exposes the independent Dashboard final-count proof');
 assert.deepEqual([dashboardGoalCoverage.dashboardCountHome,dashboardGoalCoverage.dashboardCountAway],[2,1]);
 assert.equal(queue.items[0].eventTimelineSource,'MULTI_PROVIDER');
-assert.ok(queue.items[0].eventTimeline.some(event=>event.provider==='fotmob'&&event.kind==='goal'&&event.verified===false),
- 'FotMob goals are visible as advisory rows, not financial facts');
-assert.ok(queue.items[0].eventTimeline.some(event=>event.provider==='fotmob'&&event.kind==='corner'&&event.displayOnly===true),
- 'FotMob corners are visible in Admin without being marked verified');
+assert.ok(queue.items[0].eventTimeline.some(event=>event.provider==='cloudbet'&&event.kind==='goal'&&event.verified===false),
+ 'Cloudbet goals are visible as advisory rows, not financial facts');
+assert.ok(queue.items[0].eventTimeline.some(event=>event.provider==='cloudbet'&&event.kind==='corner'&&event.displayOnly===true),
+ 'Cloudbet corners are visible in Admin without being marked verified');
 assert.equal(queue.items[2].lineStatus,'VOID');
 assert.match(observedSql,/app_settlement_override/);
 assert.deepEqual(observedParams,[25,0,false]);
@@ -314,9 +314,9 @@ assert.ok(adminQueueUi.includes('Konfirmimi i ngjarjeve për këtë ndeshje'),
  'all-status ticket groups keep the match event verification audit visible');
 assert.ok(adminQueueUi.includes('penaltyShootoutResult: matchLine.penaltyShootoutResult ?? null'),
  'the grouped match view displays the separate shootout result when one is confirmed');
-assert.ok(adminQueueUi.includes("fotmob: 'FOTMOB · verifikim alternativ'") &&
+assert.ok(adminQueueUi.includes("cloudbet: 'CLOUDBET · verifikim alternativ'") &&
  adminQueueUi.includes("'zizobet-dashboard': 'ZIZOBET DASHBOARD · numëruesi kryesor'"),
- 'the audit distinguishes Zizobet Timeline, Zizobet Dashboard counters and FotMob');
+ 'the audit distinguishes Zizobet Timeline, Zizobet Dashboard counters and Cloudbet');
 assert.ok(adminQueueUi.includes('Numëruesi final i konfirmuar') &&
  adminQueueUi.includes('Kronologjia e plotë'),
  'the audit displays counter confirmation separately from complete incident chronology');
