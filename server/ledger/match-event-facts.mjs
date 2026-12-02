@@ -56,7 +56,7 @@ alter table app_match_event_fact add column if not exists source_clock_second in
 alter table app_match_event_fact add column if not exists aiscore_player_id text;
 alter table app_match_event_fact add column if not exists aiscore_player_name text;
 alter table app_match_event_fact add column if not exists aiscore_verified boolean not null default false;
- -- Retire legacy FotMob actor columns in existing databases.
+ -- Retire legacy actor-source columns in existing databases.
  alter table app_match_event_fact drop column if exists fotmob_player_name;
  alter table app_match_event_fact drop column if exists fotmob_verified;
 alter table app_match_event_fact add column if not exists supplemental_player_name text;
