@@ -54,6 +54,9 @@ const verifiedShootout={source:'ZIZOBET',home_score:3,away_score:4,
 const qualification=qualificationResultWithShootoutWinner(afterExtraTime,verifiedShootout);
 assert.deepEqual([qualification.home_score,qualification.away_score,
  qualification.penalty_winner],[1,1,'away']);
+assert.deepEqual([qualification.penaltyShootout.homeScore,
+ qualification.penaltyShootout.awayScore,qualification.penaltyShootout.source],
+ [3,4,'ZIZOBET'],'qualification audit retains the separate confirmed shootout score');
 assert.equal(gradeQualification({market_name:'To Qualify',outcome_name:'Away'},qualification),'WON',
  'qualification uses the post-extra-time draw and the verified penalty winner');
 assert.equal(gradeQualification({market_name:'To Qualify',outcome_name:'Home'},qualification),'LOST');
