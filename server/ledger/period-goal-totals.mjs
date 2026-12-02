@@ -22,6 +22,10 @@ const aliases=(name,known)=>[
 export function isPeriodGoalTotal(line){
  const name=norm(line?.market_name??line?.marketName??line?.name);
  if(anyTeamToScoreTitle(name))return true;
+ // Extra-time totals are a separate scope; they must never use the default
+ // regulation-time score or the penalty-shootout tally.
+ if(/\b(?:extra time|overtime|after extra time)\b/.test(name)&&
+    /\b(?:goals?|total|exact|over|under|multigoals?|number of)\b/.test(name))return true;
  // A correlated offer is never a simple goal total. Otherwise a native
  // Double Chance + Totals quote is held as "unmapped goal total" before
  // its complete two-leg settlement contract can be frozen.
@@ -61,6 +65,12 @@ export function parsePeriodGoalTotal(line,teams={}){
  const embedded=(numTitle&&!hasOverUnder)?real(numTitle[1]):null;
  if(numTitle)name=name.slice(0,-numTitle[0].length).trim();
  let half=0;
+ const extraTimePrefix=name.match(/^(?:after\s+)?(?:extra\s+time|overtime|aet|et)\b/);
+ const extraTimeSuffix=name.match(/\b(?:in|during|after)?\s*(?:extra\s+time|overtime|aet|et)$/);
+ const explicitExtraTime=Boolean(extraTimePrefix||extraTimeSuffix);
+ if(extraTimePrefix)name=name.slice(extraTimePrefix[0].length).trim();
+ else if(extraTimeSuffix)name=name.slice(0,-extraTimeSuffix[0].length).trim();
+ if(explicitExtraTime)half=3;
  const pre=name.match(/^(?:1st|first|2nd|second)\s+half\b/);
  const post=name.match(/\b(?:1st|first|2nd|second)\s+half$/);
  const halftime=name.match(/^(?:half time|halftime)\b/);
@@ -75,8 +85,12 @@ export function parsePeriodGoalTotal(line,teams={}){
   half=/^(?:1st|first)/.test(post[0])?1:2;
   name=name.slice(0,-post[0].length).trim();
  }else name=name.replace(/^(?:full time|match)\b/,'').trim();
- const explicit=Number(line.period??0);
- if(![0,1,2].includes(explicit)||half&&explicit&&explicit!==half)return null;
+ const rawPeriod=Number(line.period??line.accepted_contract?.providerPeriod??0);
+ // Extra time is a semantic title scope, not an inferred numeric provider
+ // period. A hidden/stale period 3 on an ordinary market still means 90 min.
+ const explicit=Number.isInteger(rawPeriod)&&[1,2].includes(rawPeriod)?rawPeriod:0;
+ if(explicitExtraTime&&explicit!==0)return null;
+ if(half&&explicit&&explicit!==half)return null;
  if(half===0)half=explicit;
  let side=null;
  const sorted=aliases(name,teams).sort((a,b)=>b[1].length-a[1].length);
@@ -132,13 +146,25 @@ export function parsePeriodGoalTotal(line,teams={}){
 }
 export function gradePeriodGoalTotal(c,result){
  if(c?.kind!=='period-goal-total'||!result||
-    ![0,1,2].includes(c.half)||c.side!=null&&!['home','away'].includes(c.side))return null;
- const [fh,fa,hh,ha]=[result.home_score,result.away_score,
-  result.half_home_score,result.half_away_score].map(score);
- if(fh===null||fa===null||c.half&&
-    (hh===null||ha===null||hh>fh||ha>fa))return null;
- const home=c.half===1?hh:c.half===2?fh-hh:fh;
- const away=c.half===1?ha:c.half===2?fa-ha:fa;
+    ![0,1,2,3].includes(c.half)||c.side!=null&&!['home','away'].includes(c.side))return null;
+ let home=null,away=null;
+ if(c.half===3){
+  const periods=result.statistics?.periods;
+  const extra=periods?.extraTime;
+  const proof=extra?._evidence;
+  const pair=extra?.score??extra?.goals;
+  if(proof?.confirmed!==true||String(proof.source??'').toUpperCase()!=='ZIZOBET_DASHBOARD_PERIOD_DELTA'||
+     !pair)return null;
+  home=score(pair.home);away=score(pair.away);
+  if(home===null||away===null)return null;
+ }else{
+  const [fh,fa,hh,ha]=[result.home_score,result.away_score,
+   result.half_home_score,result.half_away_score].map(score);
+  if(fh===null||fa===null||c.half&&
+     (hh===null||ha===null||hh>fh||ha>fa))return null;
+  home=c.half===1?hh:c.half===2?fh-hh:fh;
+  away=c.half===1?ha:c.half===2?fa-ha:fa;
+ }
  const goals=c.side==='home'?home:c.side==='away'?away:home+away;
  if(c.selection==='range')return Number.isSafeInteger(c.min)&&Number.isSafeInteger(c.max)&&
    c.min>=0&&c.max>=c.min?(goals>=c.min&&goals<=c.max?'WON':'LOST'):null;

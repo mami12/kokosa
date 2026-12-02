@@ -41,3 +41,36 @@ export function gradePenaltyShootoutWinningMargin(line, result) {
   return winner === selectedSide && (atLeast ? margin >= amount : margin === amount)
     ? 'WON' : 'LOST';
 }
+
+
+/** A shootout total is its own score line and never includes the football score. */
+export function isPenaltyShootoutTotalGoalsMarket(line = {}) {
+  const name = normalise(line.market_name ?? line.marketName);
+  return /\bpenalt(?:y|ies)\s+shootout\b/.test(name) &&
+    /\b(?:total goals?|goals? total)\b/.test(name) &&
+    !/\bwinning margins?\b/.test(name);
+}
+
+export function gradePenaltyShootoutTotalGoals(line, result) {
+  if (!isPenaltyShootoutTotalGoalsMarket(line)) return null;
+  const home = integer(result?.home_score ?? result?.homeScore);
+  const away = integer(result?.away_score ?? result?.awayScore);
+  if (home === null || away === null || home === away) return null;
+
+  const selection = String(line.outcome_name ?? line.outcome_key ?? '')
+    .trim().toLowerCase().replace(/,/g, '.').replace(/\s+/g, ' ');
+  const over = selection.match(/^(?:over|more than)(?:\s*(\d+(?:\.\d+)?))?$/);
+  const under = selection.match(/^(?:under|less than)(?:\s*(\d+(?:\.\d+)?))?$/);
+  const stated = over?.[1] != null || under?.[1] != null
+    ? Number(over?.[1] ?? under?.[1]) : null;
+  const rawLine = line.line ?? line.specifier;
+  const quoted = rawLine == null || String(rawLine).trim() === '' ? null : Number(rawLine);
+  const target = quoted !== null && Number.isFinite(quoted) ? quoted : stated;
+  if ((!over && !under) || !Number.isFinite(target) || target < 0 ||
+      !Number.isSafeInteger(target * 2) ||
+      stated !== null && quoted !== null && Number.isFinite(quoted) && stated !== quoted) return null;
+
+  const total = home + away;
+  if (total === target && Number.isInteger(target)) return 'VOID';
+  return (over ? total > target : total < target) ? 'WON' : 'LOST';
+}

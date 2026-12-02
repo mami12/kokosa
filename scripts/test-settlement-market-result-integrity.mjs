@@ -24,7 +24,10 @@ assert.equal(grade('Odd/Even','Odd',{period:1}),'WON');
 assert.equal(grade('Odd/Even','Even',{period:0}),'WON');
 assert.equal(grade('Correct Score','0:1',{period:1}),'WON');
 assert.equal(grade('Correct Score','3:0',{period:2}),'WON');
-assert.equal(grade('1X2','1',{period:3}),null);
+assert.equal(scorePeriodOf(choice('1X2','1',{period:3})),0,
+ 'a provider period code alone does not turn an ordinary market into extra time');
+assert.equal(grade('1X2','1',{period:3}),'WON',
+ 'an unnamed 1X2 market still uses the 90-minute result when period metadata is stale');
 assert.equal(grade('1st Half Result','1',{period:2}),null);
 assert.equal(grade('1X2','1',{period:1}), 'LOST');
 assert.equal(gradeLine(choice('1X2','1',{period:1}),{...score,half_home_score:null}),null);

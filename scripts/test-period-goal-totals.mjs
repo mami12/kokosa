@@ -147,4 +147,28 @@ const restStar={market_name:'* Who wins the rest of the match',outcome_name:'Awa
 assert.equal(gradeLine(restStar,{...result,home_score:2,away_score:2}),'WON',
  'starred Who Wins the Rest uses the immutable accepted score baseline');
 
-console.log('PASS half/team/match goals O/U, exact, 3+, integer pushes, contradictory half/FT and no incident SQL');
+const extraTimeResult={...result,statistics:{periods:{extraTime:{
+ score:{home:1,away:1},
+ _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:true}
+}}}};
+const extraTimeOver=quote('Extra Time Total Goals','Over 1.5','1.5');
+assert.equal(parsePeriodGoalTotal(extraTimeOver,extraTimeResult)?.half,3);
+assert.equal(parsePeriodGoalTotal(quote('ET Total Goals','Over 1.5','1.5'),extraTimeResult)?.half,3,
+ 'ET abbreviation is an explicit extra-time scope');
+assert.equal(parsePeriodGoalTotal(quote('Extra-Time Total Goals','Over 1.5','1.5'),extraTimeResult)?.half,3,
+ 'hyphenated Extra-Time title is an explicit extra-time scope');
+assert.equal(gradePeriodGoalTotal(parsePeriodGoalTotal(extraTimeOver,extraTimeResult),extraTimeResult),'WON');
+assert.equal(gradeLine(extraTimeOver,extraTimeResult),'WON',
+ 'explicit extra-time goals use the ET-only counter pair');
+assert.equal(gradePeriodGoalTotal(parsePeriodGoalTotal(extraTimeOver,extraTimeResult),{
+ ...extraTimeResult,statistics:{periods:{extraTime:{score:{home:1,away:1},
+  _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:false}}}}
+}),null,'unconfirmed ET boundary must not settle a market');
+assert.equal(parsePeriodGoalTotal(quote('Total Goals','Over 1.5','1.5',3),extraTimeResult)?.half,0,
+ 'a period code alone cannot silently redefine an ordinary total as extra time');
+assert.equal(gradePeriodGoalTotal(
+ parsePeriodGoalTotal(quote('Total Goals','Over 1.5','1.5',3),extraTimeResult),
+ {...extraTimeResult,home_score:3,away_score:2}
+),'WON','an ordinary total with stale period=3 still uses the regular-time result');
+
+console.log('PASS half/team/match/extra-time goals O/U, exact, 3+, integer pushes, contradictory half/FT and no incident SQL');

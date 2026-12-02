@@ -661,6 +661,10 @@ export function gradeOfficialCornerPeriodContract(contract,result){
 }
 const DASHBOARD_FINAL_COUNT_KINDS=new Set(['over','under','exact','atLeast','range','team-total-goals']);
 async function gradeDashboardFinalCount(line,result,{execute,canonicalState=null}={}){
+ // The Dashboard final counters cover the full fixture, including extra time.
+ // Once ET is explicit, regular-time totals must use the 90-minute projection
+ // or a verified regular-time event chronology, never these combined counters.
+ if(canonicalState?.periodScopes?.extraTimeDetected===true)return null;
  const c=line?.live_contract;
  const requirement=marketEvidenceRequirement(line);
  if(requirement.type!=='final-counter'||requirement.scope!=='full_time'||
