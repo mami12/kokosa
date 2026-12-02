@@ -282,6 +282,7 @@ try{
   h.service.observeMatch(rows[0]);h.service.observeMatch(rows[1]);
   await h.service.tick();
   assert.equal(h.calls.length,0,'Unbet, unopened LIVE matches must not call supplemental APIs');
+  await h.bet(101);
   await h.service.warm(rows[0]);
   const initial=h.calls.length;
   assert.ok(initial>0,'Opening one match allows targeted supplemental statistics');
