@@ -503,7 +503,7 @@ export function parseElapsedClockEvent(line){
  const name=norm(line.market_name??line.marketName??line.name);
  const m=name.match(/^(\d{1,3})\s*[-–]\s*(\d{1,3}):([0-5]\d)\s*min\.?\s*[-–]\s*(goals?|corners?|cards?|bookings?)$/);
  if(!m||m[3]!=='59')return null;
- const band=elapsedMinuteBand(name),event=typeOf(m[4]),choice=yesNo(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
+ const band=elapsedMinuteBand(name),event=typeOf(m[4]),choice=yesNo(line);
  if(!band||!event||!['goal','corner','card'].includes(event)||choice===null)return null;
  return {version:1,kind:'window',event,choice,...band,normalTimeOnly:true,
   ...(band.half==null?{}:{phaseScoped:true})};
@@ -569,8 +569,7 @@ export function parseClockWindowEvent(line){
   else if(from>45&&from<90&&to>=from&&to<=90)half=2;
   else return null;
  }
- const event=typeOf(m[6]),label=norm(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
- const choice=yesNo(label);
+ const event=typeOf(m[6]),choice=yesNo(line);
  if(!event||!['goal','corner','card'].includes(event)||choice===null)return null;
  return {version:1,kind:'window',event,choice,from,to,
   ...(half==null?{}:{half,phaseScoped:true}),normalTimeOnly:true,...(stoppageEnd?{stoppageEnd:true}:{})};
