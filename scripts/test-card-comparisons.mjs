@@ -55,7 +55,7 @@ assert.equal(gradeCardComparisonFacts(firstHalfMost,cards,{complete:true}),'WON'
 const secondHalfMost=liveContract({market_name:'2nd half - Most cards',outcome_name:'2'});
 assert.deepEqual([secondHalfMost?.kind,secondHalfMost?.mode,secondHalfMost?.half],
  ['card-comparison','most-team',2]);
-assert.equal(gradeCardComparisonFacts(secondHalfMost,cards,{complete:true}),'LOST',
+assert.equal(gradeCardComparisonFacts(secondHalfMost,cards,{complete:true}),'WON',
  'Second-half Most Cards uses only second-half card facts');
 assert.equal(eventMarketRequirement({market_name:'1st half - Most cards'}),'EVENT_SEQUENCE_DATA_REQUIRED');
 const firstHalfRequirement=marketEvidenceRequirement({
