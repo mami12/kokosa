@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
- liveScoreFixtures,cloudbetFixtures,worldCupScoreboardFixtures,worldCupMetaIsFresh,
+ liveScoreFixtures,cloudbetFixtures,worldCupScoreboardFixtures,worldCupMetaIsFresh,worldCupLeagueIsAvailable,
  normalizeTriggeredIncidentPayload,incidentFixtureMatches
 } from '../server/stats-providers/triggered-live-incidents.mjs';
 import {teamsMatch} from '../server/stats-providers/adapters.mjs';
@@ -64,6 +64,10 @@ const freshNow=Date.parse('2026-12-02T19:00:00.000Z');
 assert.equal(worldCupMetaIsFresh({lastSyncedAt:new Date(freshNow-60000).toISOString()},freshNow),true);
 assert.equal(worldCupMetaIsFresh({lastSyncedAt:new Date(freshNow-6*60000).toISOString()},freshNow),false);
 assert.equal(worldCupMetaIsFresh({},freshNow),false,'unknown metadata freshness must fail closed');
+assert.equal(worldCupLeagueIsAvailable({leagues:{'eng.1':{available:true}}},'eng.1'),true);
+assert.equal(worldCupLeagueIsAvailable({leagues:{'eng.1':{available:false}}},'eng.1'),false);
+assert.equal(worldCupLeagueIsAvailable({leagues:{'esp.1':{available:true}}},'eng.1'),false,
+ 'worldcup26 is queried only for leagues explicitly marked available');
 
 const incidents=normalizeTriggeredIncidentPayload('livescore',fixture,{
  Tr1:2,Tr2:0,
@@ -85,7 +89,7 @@ const incidents=normalizeTriggeredIncidentPayload('livescore',fixture,{
   {name:'Red Cards',home:0,away:1}
  ]
 });
-assert.equal(incidents.score.home,1);
+assert.equal(incidents.score.home,2);
 assert.equal(incidents.score.away,0);
 assert.equal(incidents.events.length,4,
  'shoot-out kicks are not normal match goals');
@@ -113,7 +117,8 @@ const generic=normalizeTriggeredIncidentPayload('cloudbet',
 },{statistics:[
  {name:'Corner Kicks',home:1,away:0},
  {name:'Yellow Cards',home:0,away:1},
- {name:'Red Cards',home:0,away:0}
+ {name:'Red Cards',home:0,away:0},
+ {name:'Total Cards',home:0,away:1}
 ]});
 assert.equal(generic.events.length,2);
 assert.equal(generic.events[0].kind,'corner');
