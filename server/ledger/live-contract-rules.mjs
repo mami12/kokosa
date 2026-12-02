@@ -451,7 +451,7 @@ export function parseIntervalCount(line) {
 }
 /** Zizobet also quotes elapsed-clock bands as "1 - 14:59 min.". */
 function elapsedMinuteBand(name){
- const m=String(name??'').match(/^(\\d{1,3})\\s*[-–]\\s*(\\d{1,3}):([0-5]\\d)\\s*min\\.?/);
+ const m=String(name??'').match(/^(\d{1,3})\s*[-–]\s*(\d{1,3}):([0-5]\d)\s*min\.?/);
  if(!m||m[3]!=='59')return null;
  const start=Number(m[1]),end=Number(m[2]);
  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<1||end<start||end>90)return null;
@@ -462,7 +462,7 @@ function elapsedMinuteBand(name){
 }
 export function parseElapsedClockTotal(line){
  const name=norm(line.market_name??line.marketName??line.name);
- const m=name.match(/^(\\d{1,3})\\s*[-–]\\s*(\\d{1,3}):([0-5]\\d)\\s*min\\.?\\s*[-–]\\s*(?:(home|away)\\s+team\\s+)?(total|goals?|corners?|cards?)(?:\\s+(home|away)\\s+team)?$/);
+ const m=name.match(/^(\d{1,3})\s*[-–]\s*(\d{1,3}):([0-5]\d)\s*min\.?\s*[-–]\s*(?:(home|away)\s+team\s+)?(total|goals?|corners?|cards?)(?:\s+(home|away)\s+team)?$/);
  if(!m||m[3]!=='59'||m[4]&&m[6])return null;
  const band=elapsedMinuteBand(name);
  if(!band)return null;
@@ -470,8 +470,8 @@ export function parseElapsedClockTotal(line){
  if(!event||!['goal','corner','card'].includes(event))return null;
  const label=norm(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
  const rawLine=number(line.line??line.specifier);
- const over=label.match(/^over(?:\\s+(\\d+(?:[.,]\\d+)?))?$/);
- const under=label.match(/^under(?:\\s+(\\d+(?:[.,]\\d+)?))?$/);
+ const over=label.match(/^over(?:\s+(\d+(?:[.,]\d+)?))?$/);
+ const under=label.match(/^under(?:\s+(\d+(?:[.,]\d+)?))?$/);
  if(over||under){
   const named=number((over??under)[1]?.replace(',','.'));
   const values=[named,rawLine].filter(v=>v!==null);
@@ -480,22 +480,22 @@ export function parseElapsedClockTotal(line){
   return {version:1,kind:'window-total',event,...(side?{side}:{}),...band,
    choice:over?'over':'under',threshold:values[0],...(band.half==null?{}:{phaseScoped:true})};
  }
- const exact=label.match(/^(?:exact(?:ly)?\\s+)?(\\d{1,3})$/);
+ const exact=label.match(/^(?:exact(?:ly)?\s+)?(\d{1,3})$/);
  if(exact)return {version:1,kind:'window-total',event,...(side?{side}:{}),...band,
   choice:'exact',target:Number(exact[1]),...(band.half==null?{}:{phaseScoped:true})};
- const range=label.match(/^(\\d{1,3})\\s*(?:-|–|—|to)\\s*(\\d{1,3})$/);
+ const range=label.match(/^(\d{1,3})\s*(?:-|–|—|to)\s*(\d{1,3})$/);
  if(range&&Number(range[2])>=Number(range[1]))return {
   version:1,kind:'window-total',event,...(side?{side}:{}),...band,
   choice:'range',min:Number(range[1]),max:Number(range[2]),...(band.half==null?{}:{phaseScoped:true})
  };
- const atLeast=label.match(/^(\\d{1,3})\\s*(?:\\+|or more)$/);
+ const atLeast=label.match(/^(\d{1,3})\s*(?:\+|or more)$/);
  if(atLeast)return {version:1,kind:'window-total',event,...(side?{side}:{}),...band,
   choice:'atLeast',target:Number(atLeast[1]),...(band.half==null?{}:{phaseScoped:true})};
  return null;
 }
 export function parseElapsedClockEvent(line){
  const name=norm(line.market_name??line.marketName??line.name);
- const m=name.match(/^(\\d{1,3})\\s*[-–]\\s*(\\d{1,3}):([0-5]\\d)\\s*min\\.?\\s*[-–]\\s*(goals?|corners?|cards?|bookings?)$/);
+ const m=name.match(/^(\d{1,3})\s*[-–]\s*(\d{1,3}):([0-5]\d)\s*min\.?\s*[-–]\s*(goals?|corners?|cards?|bookings?)$/);
  if(!m||m[3]!=='59')return null;
  const band=elapsedMinuteBand(name),event=typeOf(m[4]),choice=yesNo(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
  if(!band||!event||!['goal','corner','card'].includes(event)||choice===null)return null;
