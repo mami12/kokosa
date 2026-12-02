@@ -1,0 +1,228 @@
+import {query} from '../db.mjs';
+import {getResult,getPenaltyShootoutResult} from './results.mjs';
+import {marketEvidenceRequirement} from './market-evidence-requirements.mjs';
+
+const safeObject=value=>{
+ if(value&&typeof value==='object'&&!Array.isArray(value))return value;
+ if(typeof value==='string'){try{const parsed=JSON.parse(value);return parsed&&typeof parsed==='object'?parsed:{};}catch{}}
+ return {};
+};
+const count=value=>value!=null&&value!==''&&Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):null;
+const pair=(home,away)=>({home:count(home),away:count(away)});
+const validPair=value=>value&&value.home!==null&&value.away!==null;
+const iso=value=>{
+ if(!value)return null;
+ const parsed=new Date(value);
+ return Number.isFinite(parsed.getTime())?parsed.toISOString():null;
+};
+const sortEvents=events=>[...(events??[])].sort((a,b)=>
+ Number(a.phaseOrder??0)-Number(b.phaseOrder??0)||
+ (Number.isFinite(Number(a.seconds))?Number(a.seconds):Number(a.minute)*60)-
+ (Number.isFinite(Number(b.seconds))?Number(b.seconds):Number(b.minute)*60)||
+ String(a.id??'').localeCompare(String(b.id??'')));
+
+function canonicalCoverage(rows=[]) {
+ const result={};
+ for(const row of rows){
+  const kind=String(row.kind??'');
+  const provider=String(row.provider??'');
+  if(!kind||!provider)continue;
+  result[`${provider}:${kind}`]={
+   provider,kind,complete:row.complete===true,confirmedAt:row.confirmed_at??row.confirmedAt??null,
+   confirmed:row.confirmed_at!=null||row.confirmed===true,
+   throughMinute:count(row.through_minute??row.throughMinute),
+   countHome:count(row.count_home??row.countHome),countAway:count(row.count_away??row.countAway),
+   dashboardCountHome:count(row.dashboard_count_home??row.dashboardCountHome),
+   dashboardCountAway:count(row.dashboard_count_away??row.dashboardCountAway),
+   dashboardYellowHome:count(row.dashboard_yellow_home??row.dashboardYellowHome),
+   dashboardYellowAway:count(row.dashboard_yellow_away??row.dashboardYellowAway),
+   dashboardRedHome:count(row.dashboard_red_home??row.dashboardRedHome),
+   dashboardRedAway:count(row.dashboard_red_away??row.dashboardRedAway),
+   dashboardCountComplete:row.dashboard_count_complete===true||row.dashboardCountComplete===true,
+   dashboardCountConfirmedAt:row.dashboard_count_confirmed_at??row.dashboardCountConfirmedAt??null,
+   cardColorsVerified:row.card_colors_verified===true||row.cardColorsVerified===true
+  };
+ }
+ return result;
+}
+
+function canonicalObservation(row) {
+ return {
+  id:count(row.id),observationType:String(row.observation_type??row.observationType??'event'),
+  kind:String(row.kind??''),team:row.team??null,cardColor:row.card_color??row.cardColor??null,
+  observedAt:row.observed_at??row.observedAt??null,
+  observedClockMinute:count(row.observed_clock_minute??row.observedClockMinute),
+  observedClockSecond:count(row.observed_clock_second??row.observedClockSecond),
+  beforeCount:count(row.before_count??row.beforeCount),afterCount:count(row.after_count??row.afterCount),
+  counterOrdinal:count(row.counter_ordinal??row.counterOrdinal),phase:row.phase??null,
+  displayMinute:count(row.display_minute??row.displayMinute),
+  eventMinute:count(row.event_minute??row.eventMinute),
+  eventSeconds:count(row.event_seconds??row.eventSeconds),
+  providerEventId:row.provider_event_id??row.providerEventId??null,
+  playerName:row.player_name??row.playerName??null,
+  status:String(row.status??'unknown'),
+  confirmationSource:row.confirmation_source??row.confirmationSource??null,
+  finalConfirmation:row.final_confirmation??row.finalConfirmation??null,
+  finalConfirmedAt:row.final_confirmed_at??row.finalConfirmedAt??null,
+  retractedAt:row.retracted_at??row.retractedAt??null,
+  retractionReason:row.retraction_reason??row.retractionReason??null
+ };
+}
+
+function canonicalSnapshot(row) {
+ return {
+  id:count(row.id),observedAt:row.observed_at??row.observedAt??null,
+  phase:row.phase??null,finished:row.finished===true,
+  observedClockMinute:count(row.observed_clock_minute??row.observedClockMinute),
+  observedClockSecond:count(row.observed_clock_second??row.observedClockSecond),
+  score:pair(row.score_home??row.scoreHome,row.score_away??row.scoreAway),
+  corners:pair(row.corners_home??row.cornersHome,row.corners_away??row.cornersAway),
+  yellow:pair(row.yellow_home??row.yellowHome,row.yellow_away??row.yellowAway),
+  red:pair(row.red_home??row.redHome,row.red_away??row.redAway),
+  fouls:pair(row.fouls_home??row.foulsHome,row.fouls_away??row.foulsAway)
+ };
+}
+
+function canonicalEvent(row) {
+ return {
+  id:String(row.provider_event_id??row.providerEventId??row.id??''),
+  provider:String(row.provider??''),
+  kind:String(row.kind??''),
+  team:row.team??null,minute:count(row.minute),seconds:row.seconds==null?null:Number(row.seconds),
+  phase:row.phase??null,player:row.player_name??row.playerName??row.player??null,
+  playerId:row.player_id??row.playerId??null,
+  cardColor:row.card_color??row.cardColor??null,
+  ownGoal:typeof (row.own_goal??row.ownGoal)==='boolean'?(row.own_goal??row.ownGoal):null,
+  penalty:typeof row.penalty==='boolean'?row.penalty:null,
+  status:row.status??(row.active===false?'retracted':'confirmed'),
+  confirmed:row.confirmed===true||row.confirmed_at!=null||row.verified===true,
+  canonicalEventId:row.canonical_event_id??row.canonicalEventId??null
+ };
+}
+
+/**
+ * The only canonical shape used by the settlement engine and the admin
+ * evidence surfaces. Inputs may be preloaded by a batch endpoint to avoid
+ * per-ticket queries; all consumers still pass through this normalizer.
+ */
+export function buildCanonicalMatchState(matchId,data={}) {
+ const id=String(matchId);
+ const result=data.result??null;
+ const stats=safeObject(result?.statistics);
+ const periodStats=safeObject(stats.periods);
+ const storedHalf=data.halfTime??data.half_time??null;
+ const storedHalfProof=safeObject(storedHalf?.evidence);
+ const halfHome=count(result?.half_home_score??storedHalf?.half_home_score??storedHalf?.home);
+ const halfAway=count(result?.half_away_score??storedHalf?.half_away_score??storedHalf?.away);
+ const ft=pair(result?.home_score,result?.away_score);
+ const ht=pair(halfHome,halfAway);
+ const second=validPair(ft)&&validPair(ht)&&ht.home<=ft.home&&ht.away<=ft.away
+  ?{home:ft.home-ht.home,away:ft.away-ht.away}:pair(null,null);
+ const yellow=pair(stats.yellow?.home,stats.yellow?.away);
+ const red=pair(stats.red?.home,stats.red?.away);
+ const cards=pair(result?.cards_home,result?.cards_away);
+ if(!validPair(cards)&&validPair(yellow)&&validPair(red)){
+  cards.home=yellow.home+red.home;cards.away=yellow.away+red.away;
+ }
+ const counters={
+  goals_home:ft.home,goals_away:ft.away,
+  goals_home_1h:ht.home,goals_away_1h:ht.away,
+  goals_home_2h:second.home,goals_away_2h:second.away,
+  corners_home:count(result?.corners_home),corners_away:count(result?.corners_away),
+  corners_home_1h:count(periodStats.firstHalf?.corners?.home),corners_away_1h:count(periodStats.firstHalf?.corners?.away),
+  corners_home_2h:count(periodStats.secondHalf?.corners?.home),corners_away_2h:count(periodStats.secondHalf?.corners?.away),
+  yellow_home:yellow.home,yellow_away:yellow.away,red_home:red.home,red_away:red.away,
+  cards_home:cards.home,cards_away:cards.away,
+  cards_home_1h:count(periodStats.firstHalf?.cards?.home),cards_away_1h:count(periodStats.firstHalf?.cards?.away),
+  cards_home_2h:count(periodStats.secondHalf?.cards?.home),cards_away_2h:count(periodStats.secondHalf?.cards?.away),
+  fouls_home:count(stats.fouls?.home),fouls_away:count(stats.fouls?.away),
+  fouls_home_1h:count(periodStats.firstHalf?.fouls?.home),fouls_away_1h:count(periodStats.firstHalf?.fouls?.away),
+  fouls_home_2h:count(periodStats.secondHalf?.fouls?.home),fouls_away_2h:count(periodStats.secondHalf?.fouls?.away)
+ };
+ const observations=(data.dashboardObservations??data.observations??[]).map(canonicalObservation);
+ const snapshots=(data.dashboardSnapshots??data.snapshots??[]).map(canonicalSnapshot);
+ const coverage=canonicalCoverage(data.eventCoverage??data.coverage??[]);
+ const eventFacts=(data.eventFacts??data.events??[]).map(canonicalEvent).filter(event=>event.id&&event.kind);
+ const timeline=sortEvents(data.eventTimeline??result?.event_evidence?.events??[]);
+ const events=sortEvents(eventFacts.length?eventFacts:timeline.map(canonicalEvent));
+ const penaltyRow=data.penalties??data.penaltyShootout??null;
+ const penalties=penaltyRow?{
+  home:count(penaltyRow.home_score??penaltyRow.homeScore),
+  away:count(penaltyRow.away_score??penaltyRow.awayScore),
+  homeTeam:penaltyRow.home_team??penaltyRow.homeTeam??null,
+  awayTeam:penaltyRow.away_team??penaltyRow.awayTeam??null,
+  winner:count(penaltyRow.home_score??penaltyRow.homeScore)>count(penaltyRow.away_score??penaltyRow.awayScore)?'home':
+    count(penaltyRow.away_score??penaltyRow.awayScore)>count(penaltyRow.home_score??penaltyRow.homeScore)?'away':null,
+  margin:Math.abs((count(penaltyRow.home_score??penaltyRow.homeScore)??0)-(count(penaltyRow.away_score??penaltyRow.awayScore)??0)),
+  source:penaltyRow.source??null,recordedAt:penaltyRow.recorded_at??penaltyRow.recordedAt??null,
+  baseHomeScore:count(penaltyRow.base_home_score??penaltyRow.baseHomeScore),
+  baseAwayScore:count(penaltyRow.base_away_score??penaltyRow.baseAwayScore)
+ }:null;
+ const source=String(result?.source??'').toUpperCase();
+ const scoreConfirmed=validPair(ft)&&['ZIZOBET','ADMIN'].includes(source);
+ const finalResult={
+  status:scoreConfirmed?'confirmed':result?'unverified':'unavailable',
+  source:result?.source??null,
+  confirmedAt:result?.settled_at??result?.finished_at??null,
+  finishedAt:result?.finished_at??null,
+  score:ft
+ };
+ const countReadiness={};
+ for(const [key,value] of Object.entries(coverage)){
+  countReadiness[key]={
+   ready:value.dashboardCountComplete&&value.dashboardCountConfirmedAt!=null,
+   dashboardCountComplete:value.dashboardCountComplete,
+   confirmedAt:value.dashboardCountConfirmedAt
+  };
+ }
+ const perMarketReadiness={
+  fullTimeScore:scoreConfirmed,
+  firstHalfScore:validPair(ht)&&!!(storedHalf?.confirmed_at??storedHalf?.confirmedAt??result?._halfTimeEvidenceConfirmedAt),
+  secondHalfScore:validPair(second)&&validPair(ht),
+  penalties:Boolean(penalties&&penalties.source),
+  counters:countReadiness,
+  chronology:Object.fromEntries(Object.entries(coverage).map(([key,value])=>[
+   key,{ready:value.complete&&value.confirmed,complete:value.complete,confirmed:value.confirmed}
+  ]))
+ };
+ return {
+  match_id:id,
+  score:{home:ft.home,away:ft.away,ht_home:ht.home,ht_away:ht.away,ft_home:ft.home,ft_away:ft.away,second_half_home:second.home,second_half_away:second.away},
+  counters,
+  events,
+  penalties,
+  final_result:finalResult,
+  evidence:{
+   source:source||null,eventCoverage:coverage,eventFacts,timeline,
+   dashboardObservations:observations,dashboardSnapshots:snapshots,
+   halfTime:storedHalf?{...storedHalf,evidence:storedHalfProof}:null,
+   statistics:stats
+  },
+  per_market_readiness:perMarketReadiness,
+  result
+ };
+}
+
+/**
+ * Get the current match state once for a settlement decision. Admin list APIs
+ * can pass the same preloaded evidence into buildCanonicalMatchState above.
+ */
+export async function getCanonicalMatchState(matchId,{execute=query,preloaded=null}={}) {
+ const id=Number(matchId);
+ if(!Number.isSafeInteger(id)||id<=0)return null;
+ if(preloaded)return buildCanonicalMatchState(id,preloaded);
+ const result=await getResult(id,{execute});
+ if(!result)return null;
+ const [penalties,halfTime,coverageRows,observationRows,snapshotRows,eventRows]=await Promise.all([
+  getPenaltyShootoutResult(id,{execute}).catch(()=>null),
+  execute("select match_id,home_team,away_team,half_home_score,half_away_score,source,first_seen_at,confirmed_at,statistics,evidence from app_match_half_result where match_id=$1 and confirmed_at is not null",[id]).then(r=>r.rows[0]??null).catch(()=>null),
+  execute("select provider,kind,through_minute,complete,confirmed_at,count_home,count_away,card_colors_verified,dashboard_count_home,dashboard_count_away,dashboard_yellow_home,dashboard_yellow_away,dashboard_red_home,dashboard_red_away,dashboard_count_complete,dashboard_count_confirmed_at from app_match_event_coverage where match_id=$1",[id]).then(r=>r.rows).catch(()=>[]),
+  execute("select id,observation_type,kind,team,card_color,observed_at,observed_clock_minute,observed_clock_second,before_count,after_count,counter_ordinal,phase,display_minute,event_minute,event_seconds,provider_event_id,player_name,status,confirmation_source,final_confirmation,final_confirmed_at,retracted_at,retraction_reason from app_zizobet_dashboard_observation where match_id=$1 order by observed_at,id",[id]).then(r=>r.rows).catch(()=>[]),
+  execute("select id,observed_at,phase,finished,observed_clock_minute,observed_clock_second,score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away,fouls_home,fouls_away from app_zizobet_dashboard_snapshot where match_id=$1 order by observed_at,id",[id]).then(r=>r.rows).catch(()=>[]),
+  execute("select provider,provider_event_id,kind,team,minute,seconds,player_name,player_id,card_color,own_goal,phase,active from app_match_event_fact where match_id=$1 and active=true order by minute,seconds nulls last,provider_event_id",[id]).then(r=>r.rows).catch(()=>[])
+ ]);
+ return buildCanonicalMatchState(id,{
+  result,penalties,halfTime,coverage:coverageRows,observations:observationRows,
+  snapshots:snapshotRows,eventFacts:eventRows
+ });
+}
