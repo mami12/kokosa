@@ -1057,13 +1057,18 @@ const dashboardDbFlagOnly=dashboardFinishedResultParameters({
  home:'Home FC',away:'Away FC'
 },{
  match_id:8897,finished:true,score_home:3,score_away:2,
- observed_at:at(3999),phase:'second',
- payload:{phase:'second',counters:{corner:{home:6,away:4}}}
+ corners_home:6,corners_away:4,yellow_home:2,yellow_away:1,red_home:1,red_away:0,
+ fouls_home:10,fouls_away:12,observed_at:at(3999),phase:'second',
+ payload:{phase:'second'}
 });
 assert.ok(dashboardDbFlagOnly,
  'a persisted finished=true Dashboard snapshot must not be rejected because raw payload omitted finished');
 assert.deepEqual(dashboardDbFlagOnly.slice(0,9),[8897,'Home FC','Away FC',3,2,6,4,null,null],
  'final score columns are a durable fallback when the raw payload omits score');
+assert.deepEqual(JSON.parse(dashboardDbFlagOnly[9]),{
+ corners:{home:6,away:4},yellow:{home:2,away:1},red:{home:1,away:0},
+ cards:{home:3,away:1},fouls:{home:10,away:12}
+},'durable Dashboard counter columns backfill final corners, cards and fouls when payload counters are absent');
 
 assert.equal(dashboardFinishedResultParameters({home:'Home FC',away:'Away FC'},{
  match_id:8900,finished:true,observed_at:at(4001),phase:'extra_time_1',
