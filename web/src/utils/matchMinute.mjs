@@ -2,8 +2,8 @@ const phaseKey = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g
 
 const FIRST_HALF = new Set(['first', '1', '1h', 'h1', '1sthalf', 'firsthalf', 'half1', 'firstperiod', '1stperiod', 'period1']);
 const SECOND_HALF = new Set(['second', '2', '2h', 'h2', '2ndhalf', 'secondhalf', 'half2', 'secondperiod', '2ndperiod', 'period2']);
-const EXTRA_TIME_FIRST = new Set(['extra_time_1', 'et1', '1sthalfofextratime', 'firsthalfofextratime']);
-const EXTRA_TIME_SECOND = new Set(['extra_time_2', 'et2', '2ndhalfofextratime', 'secondhalfofextratime']);
+const EXTRA_TIME_FIRST = new Set(['extratime1', 'et1', '1sthalfofextratime', 'firsthalfofextratime']);
+const EXTRA_TIME_SECOND = new Set(['extratime2', 'et2', '2ndhalfofextratime', 'secondhalfofextratime']);
 
 /** Format stoppage time only when the match phase makes it unambiguous. */
 export function formatMatchMinute(minute, phase = null) {
