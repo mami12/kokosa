@@ -33,7 +33,7 @@ export async function createLiveSettlementPreviews({
   const dashboardCounterFrame=frame?.source==='zizobet-dashboard'&&
    frame.dashboardObservation===true&&
    ['sequence','race','half-race','half-next-event','window','window-total','nth-time',
-    'over','under','atLeast','exact','range','team-total-goals'].includes(contract?.kind);
+    'half-total','period-goal-total','over','under','atLeast','exact','range','team-total-goals'].includes(contract?.kind);
   if(!frame||(frame.source!=='zizobet'&&!dashboardCounterFrame)){
    await clear(row.line_id);held++;continue;
   }
