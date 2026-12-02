@@ -41,8 +41,13 @@ const candidate=(raw,section={},provider)=>{
  const leagueName=first(v.CompN,v.competitionName,v.competition_name,v.leagueName,v.league_name,
   name(v.competition),name(v.league),name(v.tournament),name(s.competition),s.CompN);
  const stageName=first(v.Snm,s.Snm,v.stageName,s.stageName);
+ const countryCode=String(first(v.Ccd,s.Ccd,v.countryCode,v.country_code,'')).trim().toUpperCase();
+ const countryByCode={ENG:'England',GBR:'United Kingdom',SCO:'Scotland',WAL:'Wales',NIR:'Northern Ireland',
+  ITA:'Italy',ESP:'Spain',GER:'Germany',DEU:'Germany',FRA:'France',POR:'Portugal',PRT:'Portugal',
+  NED:'Netherlands',NLD:'Netherlands',BEL:'Belgium',TUR:'Turkey',USA:'United States',MEX:'Mexico',
+  ARG:'Argentina',BRA:'Brazil',ALB:'Albania',GRE:'Greece',GRC:'Greece'};
  const countryName=first(v.Cnm,s.Cnm,v.Csnm,s.Csnm,v.countryName,v.country_name,
-  name(v.country),name(v.region),v.Rnm,s.Rnm,v.Ctry);
+  name(v.country),name(v.region),v.Rnm,s.Rnm,v.Ctry,countryByCode[countryCode]);
  const europeanCup=/^(?:champions-league|europa-league|conference-league|uefa-champions-league|uefa-europa-league)$/i
   .test(String(first(v.Ccd,s.Ccd,'')).replace(/[^a-z-]/gi,''));
  const comp=first(leagueName,europeanCup?countryName:stageName,countryName);
@@ -154,8 +159,8 @@ const labelOf=e=>String(first(e.type,e.eventType,e.event_type,e.incidentType,e.i
  .replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]+/g,' ').toLowerCase().trim();
 function kindOf(e){
  const label=labelOf(e),card=String(first(e.cardType,e.card_type,e.card,e.cardColor,e.card_color,'')??'').toLowerCase();
- if(/shoot ?out|penalt(?:y|ies)\s*(?:kick|scored|missed)|\bspot kick\b|penalty shootout/.test(label))return null;
- if(/own goal|goal|score(?:d| change)?|penalty goal/.test(label))return 'goal';
+ if(/shoot ?out|penalty shootout|penalt(?:y|ies)\s*(?:miss|missed)/.test(label))return null;
+ if(/own goal|goal|score(?:d| change)?|penalty goal|penalty kick|scoring play/.test(label))return 'goal';
  if(/corner/.test(label))return 'corner';
  if(/red card|second yellow|yellow card|booking|caution|sending off|dismissal/.test(label)||
   /yellow|red/.test(card))return 'card';
@@ -298,13 +303,19 @@ export function normalizeTriggeredIncidentPayload(provider,fixture,detail,statis
   scoreMatch?.[2]);
  const phase=phaseOf(first(detail?.phase,detail?.period,detail?.Eps,detail?.status,detail?.event?.status));
  const completeKinds=[];
+ const cardTotals=stats.cards??(stats.yellow&&stats.red?{
+  home:Number(stats.yellow.home)+Number(stats.red.home),
+  away:Number(stats.yellow.away)+Number(stats.red.away)
+ }:null);
  for(const kind of ['goal','corner','card']){
-  const totals=kind==='corner'?stats.corners:kind==='card'?stats.cards:null;
-  if(!totals)continue;
+  const totals=kind==='goal'
+   ?{home:scoreHome==null?null:Number(scoreHome),away:scoreAway==null?null:Number(scoreAway)}
+   :kind==='corner'?stats.corners:cardTotals;
+  if(!totals||!Number.isSafeInteger(totals.home)||!Number.isSafeInteger(totals.away))continue;
   const matching=events.filter(event=>event.kind===kind&&event.phase!=='penalties');
-  if(matching.length===Number(totals.home)+Number(totals.away)&&
-    matching.filter(event=>event.team==='home').length===Number(totals.home)&&
-    matching.filter(event=>event.team==='away').length===Number(totals.away)){
+  if(matching.length===totals.home+totals.away&&
+    matching.filter(event=>event.team==='home').length===totals.home&&
+    matching.filter(event=>event.team==='away').length===totals.away){
    if(kind!=='card'||matching.every(event=>['yellow','red'].includes(event.cardColor)))completeKinds.push(kind);
   }
  }
@@ -318,7 +329,7 @@ export function normalizeTriggeredIncidentPayload(provider,fixture,detail,statis
 export function incidentFixtureMatches(row,fixture){
  if(!row||!fixture||!fixture.id||!teamsMatch(row.home,fixture.home)||!teamsMatch(row.away,fixture.away))return false;
  const expected=Date.parse(row.start_at??row.startAt??''),actual=Date.parse(fixture.start??'');
- if(!Number.isFinite(expected)||!Number.isFinite(actual)||Math.abs(expected-actual)>2*60*60*1000)return false;
+ if(!Number.isFinite(expected)||!Number.isFinite(actual)||Math.abs(expected-actual)>30*60*1000)return false;
  const expectedCompetition=first(row.tournament_name,row.competition,row.league_name);
  const actualCompetition=first(fixture.competition,fixture.league,fixture.tournament);
  if(expectedCompetition&&actualCompetition&&canonical(expectedCompetition)!==canonical(actualCompetition))return false;
