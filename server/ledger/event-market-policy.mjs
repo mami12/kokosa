@@ -15,7 +15,7 @@ export function eventMarketRequirement(market = {},teams={}) {
   if(/\bto score\b/.test(name)&&!(/\bboth (?:teams?|sides?)\b/.test(name)||
       /^which team to score$/.test(name)||
       /^(?:home(?: team)?|away(?: team)?|team [12]) to score$/.test(name)))return 'PLAYER_EVENT_DATA_REQUIRED';
-  if(/^(?:(?:1st|first|2nd|second) half )?(?:most (?:red |yellow )?cards?|which team (?:gets|receives) most (?:red |yellow )?cards?)$|^(?:highest scoring hal(?:f|ve|ves) in (?:red |yellow )?cards?|half with (?:the )?most (?:red |yellow )?cards?|most (?:red |yellow )?cards? in (?:the )?half|both teams? to receive (?:red |yellow )?cards?|both teams? receive (?:red |yellow )?cards?|card shown in both halves|cards? in both halves|both halves? to have a card)$/.test(name.replace(/[-–:]+/g,' ').replace(/\s+/g,' ').trim()))return 'EVENT_SEQUENCE_DATA_REQUIRED';
+  // Card comparison markets are now supported by the verified Zizobet card chronology.
   if (/^booking\s*bet$/.test(name)) return null;
   if (/^when will (?:the )?(?:goal \d+|next goal) be scored\b/.test(name))return 'TIMED_EVENT_DATA_REQUIRED';
   if (/\b(?:minutes?|mins?|time of|scoring time|timed? goal|goal time|koha e|minuten?|minuta)\b/.test(name) ||
