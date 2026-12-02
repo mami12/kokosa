@@ -318,12 +318,16 @@ try{
  }};
  const standardCards={market_name:'Total Cards',line:'2.5',outcome_name:'Under 2.5'};
  const extraTimeCards={market_name:'Extra Time Total Cards',line:'1.5',outcome_name:'Over 1.5'};
+ const hyphenExtraTimeCards={market_name:'Extra-Time Total Cards',line:'1.5',outcome_name:'Over 1.5'};
+ const abbreviatedExtraTimeCorners={market_name:'ET Total Corners',line:'3.5',outcome_name:'Over 3.5'};
  const extraTimeCorners={market_name:'Extra Time Total Corners',line:'3.5',outcome_name:'Over 3.5'};
  assert.equal(statisticMarketContract(standardCards).period,0);
  assert.equal(statisticMarketContract({...standardCards,period:3}).period,0,
   'a provider period code alone cannot switch an unnamed market into ET');
  assert.equal(gradeStatisticLine(standardCards,phaseTotals),'WON');
  assert.equal(statisticMarketContract(extraTimeCards).period,3);
+ assert.equal(statisticMarketContract(hyphenExtraTimeCards).period,3);
+ assert.equal(statisticMarketContract(abbreviatedExtraTimeCorners).period,3);
  assert.equal(gradeStatisticLine(extraTimeCards,phaseTotals),'WON');
  assert.equal(statisticMarketContract(extraTimeCorners).stat,'corners');
  assert.equal(statisticMarketContract(extraTimeCorners).period,3);
