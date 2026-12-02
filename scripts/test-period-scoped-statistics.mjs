@@ -60,9 +60,13 @@ const penaltyResult={
  source:'ZIZOBET',home_score:4,away_score:3,
  base_home_score:3,base_away_score:2
 };
+facts[0].canonical_event_id='canonical-shared-goal';
+const crossSourceDuplicate={
+ ...facts[0],provider:'zizobet',provider_event_id:'timeline-shared-goal'
+};
 const grouped=buildPeriodStatistics({
  snapshots:[{phase:'extra_time_1',observed_clock_minute:105}],
- eventFacts:facts,coverage,result,penaltyResult
+ eventFacts:[...facts,crossSourceDuplicate],coverage,result,penaltyResult
 });
 assert.equal(grouped.extraTimeOccurred,true);
 assert.equal(grouped.penaltiesOccurred,true);
