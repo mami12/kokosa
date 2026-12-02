@@ -88,7 +88,7 @@ export async function persistHalfTimeCandidate(candidate,{execute=query}={}) {
   "statistics=case when app_match_half_result.source=excluded.source and app_match_half_result.signature=excluded.signature then coalesce(app_match_half_result.statistics,'{}'::jsonb)||excluded.statistics else excluded.statistics end,",
   "evidence=case when app_match_half_result.source=excluded.source and app_match_half_result.signature=excluded.signature then coalesce(app_match_half_result.evidence,'{}'::jsonb)||excluded.evidence else excluded.evidence end,",
   'observed_at=excluded.observed_at',
-  'where excluded.observed_at>app_match_half_result.observed_at',
+  "where excluded.observed_at>app_match_half_result.observed_at and not (app_match_half_result.source='ZIZOBET' and excluded.source='ZIZOBET_DASHBOARD')",
   'returning confirmed_at,correction_count'
  ].join(' ');
  const r=await execute(statement,[candidate.matchId,candidate.homeTeam,candidate.awayTeam,
