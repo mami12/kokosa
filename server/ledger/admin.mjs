@@ -554,6 +554,12 @@ const listTickets = (scoped) =>
           "and provider in ('zizobet','zizobet-dashboard','fotmob') and kind in ('goal','corner','card','foul') "+
           "order by match_id,kind,provider",[matchIds])).rows;
         const byMatch=new Map(),eventsByMatch=new Map();
+        const resultRows=(await query("select * from app_match_result where match_id=any($1::bigint[])",[matchIds])).rows;
+        const resultByMatch=new Map(resultRows.map(row=>[String(row.match_id),row]));
+        const penaltyRows=(await query("select match_id,home_team,away_team,home_score,away_score,base_home_score,base_away_score,source,recorded_at from app_match_penalty_result where match_id=any($1::bigint[])",[matchIds])).rows;
+        const penaltyByMatch=new Map(penaltyRows.map(row=>[String(row.match_id),row]));
+        const halfRows=(await query("select match_id,home_team,away_team,half_home_score,half_away_score,source,first_seen_at,confirmed_at,statistics,evidence from app_match_half_result where match_id=any($1::bigint[])",[matchIds])).rows;
+        const halfTimeByMatch=new Map(halfRows.map(row=>[String(row.match_id),row]));
         for(const row of coverage){
           const id=String(row.match_id);
           if(!byMatch.has(id))byMatch.set(id,[]);
@@ -692,7 +698,10 @@ const listTickets = (scoped) =>
         attachTicketMatchEvidence(tickets,{
           coverageByMatch:byMatch,
           timelineByMatch:eventsByMatch,
-          dashboardByMatch
+          dashboardByMatch,
+          resultByMatch,
+          penaltyByMatch,
+          halfTimeByMatch
         });
       }catch(error){
         console.warn('[admin tickets] event coverage lookup failed:',error?.message??error);
