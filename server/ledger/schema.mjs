@@ -21,6 +21,13 @@ import {SUPPLEMENTAL_INCIDENT_SQL} from '../stats-providers/supplemental-inciden
  * Every statement is idempotent and CREATE-only: nothing that already exists is altered.
  * Tables are prefixed `app_` so they cannot collide with the board's own tables.
  */
+export const MATCH_RESULT_FINISHED_AT_MIGRATION_SQL = `
+alter table app_match_result add column if not exists finished_at timestamptz;
+update app_match_result set finished_at=now() where finished_at is null;
+alter table app_match_result alter column finished_at set default now();
+alter table app_match_result alter column finished_at set not null;
+`;
+
 export const LEDGER_SQL = `
 create table if not exists app_user (
   id            uuid primary key default gen_random_uuid(),
@@ -272,6 +279,10 @@ create table if not exists app_match_result (
   finished_at  timestamptz not null default now(),
   settled_at   timestamptz
 );
+-- Older installations may already have this table without finished_at.
+-- The verifier reads this field on every automatic settlement pass; without
+-- an additive migration every proposal fails even though final results exist.
+${MATCH_RESULT_FINISHED_AT_MIGRATION_SQL}
 alter table app_match_result add column if not exists statistics jsonb not null default '{}';
 
 alter table app_match_result add column if not exists half_home_score int;
