@@ -29,6 +29,9 @@ create table if not exists app_supplemental_match_incident (
  primary key(match_id,provider,provider_event_id,kind)
 );
 alter table app_supplemental_match_incident add column if not exists active boolean not null default true;
+alter table app_supplemental_match_incident add column if not exists phase text;
+alter table app_supplemental_match_incident add column if not exists own_goal boolean;
+alter table app_supplemental_match_incident add column if not exists penalty boolean;
 create index if not exists app_supplemental_match_incident_lookup
  on app_supplemental_match_incident(match_id,kind,minute,added_minute);
 create table if not exists app_supplemental_match_snapshot (
@@ -42,7 +45,7 @@ create table if not exists app_supplemental_match_snapshot (
 );
 `;
 const kinds=new Set(['goal','corner','card','foul','shot']);
-const providers=new Set(['fotmob','aiscore','apifootball','sportapi','goalapi','bsd','worldcup26']);
+const providers=new Set(['fotmob','aiscore','apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet']);
 const count=v=>v!==null&&v!==undefined&&v!==''&&Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):null;
 const nameOf=v=>typeof v==='string'&&v.trim()?v.trim().slice(0,200):null;
 const minutes=value=>{
@@ -328,6 +331,7 @@ export async function storeSupplementalIncidents(matchId,provider,fixtureId,rows
    player_id:row.playerId==null?null:String(row.playerId).slice(0,200),
    player_name:nameOf(row.playerName),
    card_color:row.cardColor??null,on_target:row.onTarget??null,
+   phase:row.phase??null,own_goal:row.ownGoal??null,penalty:row.penalty??null,
    raw:row.raw??{}
   }));
  // PostgreSQL cannot update the same ON CONFLICT key twice in one INSERT.
@@ -335,7 +339,7 @@ export async function storeSupplementalIncidents(matchId,provider,fixtureId,rows
  // collapse those copies before sending the batch while keeping the richest
  // available representation of that provider event.
  const identityFields=['team','minute','added_minute','seconds','source_order',
-  'player_id','player_name','card_color','on_target'];
+  'player_id','player_name','card_color','on_target','phase','own_goal','penalty'];
  const completeness=row=>identityFields.filter(field=>row[field]!=null).length;
  const uniqueByIdentity=new Map();
  for(const row of normalized){
@@ -364,9 +368,9 @@ export async function storeSupplementalIncidents(matchId,provider,fixtureId,rows
  if(valid.length){
   await execute(`insert into app_supplemental_match_incident
     (match_id,provider,provider_fixture_id,provider_event_id,kind,team,minute,
-      added_minute,seconds,source_order,player_id,player_name,card_color,on_target,raw)
+      added_minute,seconds,source_order,player_id,player_name,card_color,on_target,phase,own_goal,penalty,raw)
     select $1,$2,$3,x.provider_event_id,x.kind,x.team,x.minute,x.added_minute,
-      x.seconds,x.source_order,x.player_id,x.player_name,x.card_color,x.on_target,x.raw
+      x.seconds,x.source_order,x.player_id,x.player_name,x.card_color,x.on_target,x.phase,x.own_goal,x.penalty,x.raw
     from jsonb_to_recordset($4::jsonb) as x(
       provider_event_id text,kind text,team text,minute integer,added_minute integer,
       seconds numeric,source_order integer,player_id text,player_name text,
