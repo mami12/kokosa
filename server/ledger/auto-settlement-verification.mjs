@@ -215,7 +215,7 @@ function evidenceSignature(row,status){
    {yellowCard:live.teams?.yellowCard,redCard:live.teams?.redCard}):
   scoped?{[event]:live.teams?.[event]}:live.teams??{};
  const liveFrame={
-  source:live.source??null,
+  source:halfScoped?'HALFTIME':live.source??null,
   teams:framePair,
   // A 2H score/counter change must not restart a completed 1H market's hold.
   // A Dashboard correction still restarts it, regardless of which phase it was logged in.
