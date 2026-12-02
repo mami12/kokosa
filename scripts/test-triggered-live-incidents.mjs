@@ -16,6 +16,7 @@ assert.equal(ticketIncidentEndpoints.cloudbet.live,'/events?live=true&locale=en&
 assert.equal(ticketIncidentEndpoints.cloudbet.details,'/events/{eventId}?entities=all&locale=en');
 assert.equal(providerUrls.worldcup26,'https://worldcup26.ir');
 assert.equal(ticketIncidentEndpoints.worldcup26.meta,'/get/soccer/meta');
+assert.equal(ticketIncidentEndpoints.worldcup26.fixtures,'/get/soccer/{league}/fixtures?status=all');
 assert.equal(ticketIncidentEndpoints.worldcup26.scoreboard,
  '/get/soccer/{league}/scoreboard?dates={yyyymmdd}');
 assert.equal(ticketIncidentEndpoints.worldcup26.plays,
