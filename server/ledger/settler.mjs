@@ -2247,7 +2247,7 @@ export async function settleMatch(matchId) {
     // has an aggregate-stat parser. Dashboard counters reconciled against the
     // final Zizobet totals are valid proof for aggregate goal/corner/card/foul
     // contracts; skipping this path left those accepted tickets PENDING.
-    if(settlementLine.live_contract&&
+    if(!dashboardHalfHandled&&settlementLine.live_contract&&
        SUPPORTED_FACT_KINDS.has(settlementLine.live_contract.kind)){
       status=await gradeStoredEventContract(settlementLine,result,{execute:query});
     }
