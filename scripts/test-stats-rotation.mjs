@@ -234,7 +234,7 @@ try{
  // Shared 10-minute schedule works without viewers, through restart and without duplicate tickets.
  {
   let count=4;
-  const h=await harness({stats:()=>({...totals,home:{...totals.home,shotsOnTarget:count}})});
+  const h=await harness({env:{BSD_API_KEY:'test-key'},stats:()=>({...totals,home:{...totals.home,shotsOnTarget:count}})});
   await h.bet(101);await h.bet(101,'another-bet');
   await Promise.all([h.service.tick(),h.service.warmStatistics(row()),h.service.warmStatistics(row())]);
   assert.equal(h.calls.length,1,'A single scoreboard stats request, no auxiliary goal play-by-play');
@@ -265,7 +265,7 @@ try{
   const oldFetch=globalThis.fetch;globalThis.fetch=async()=>new Response('{}',{status:503});
   try{await h.service.tick();}finally{globalThis.fetch=oldFetch;}
   const review=(await database.query('select payload from app_stat_review where match_id=101')).rows[0].payload;
-  const configured=new Set(['bsd','worldcup26','sportapi','goalapi','apifootball','fotmob']);
+  const configured=new Set(['bsd','sportapi','goalapi','apifootball']);
   assert.deepEqual(new Set(review.attempted),configured,'Every configured final-stat provider gets an independent attempt');
   assert.ok(review.sources.some(source=>source.provider==='ZIZOBET'));
   assert.ok(review.sources.some(source=>source.provider==='bsd'));
