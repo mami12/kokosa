@@ -14,6 +14,36 @@ const minute=contract('Yellow card in minutes 10-20','Yes');
 assert.equal(yellow?.cardColor,'yellow');assert.equal(red?.cardColor,'red');
 assert.equal(minute?.cardColor,'yellow');assert.equal(scorer?.kind,'player-goal');
 assert.equal(contract('Second Yellow Cards','Over','0.5'),null);
+
+const genericRedYes=contract('Red card','Yes');
+const genericRedNo=contract('Red card','No');
+assert.deepEqual([genericRedYes?.kind,genericRedYes?.event,genericRedYes?.cardColor,genericRedYes?.target],
+ ['atLeast','card','red',1]);
+assert.deepEqual([genericRedNo?.kind,genericRedNo?.event,genericRedNo?.cardColor,genericRedNo?.target],
+ ['exact','card','red',0]);
+const homeRed=contract('Hometeam red card','Yes');
+const awayRed=contract('Awayteam red card','No');
+assert.deepEqual([homeRed?.kind,homeRed?.event,homeRed?.side,homeRed?.cardColor,homeRed?.target],
+ ['atLeast','card','home','red',1]);
+assert.deepEqual([awayRed?.kind,awayRed?.event,awayRed?.side,awayRed?.cardColor,awayRed?.target],
+ ['exact','card','away','red',0]);
+const firstHalfRed=contract('1st half - Red card','Yes');
+const firstHalfHomeRed=contract('1st half - Hometeam red card','Yes');
+const firstHalfAwayRed=contract('1st half - Awayteam red card','No');
+assert.deepEqual([firstHalfRed?.kind,firstHalfRed?.half,firstHalfRed?.cardColor],
+ ['half-exact-count',1,'red']);
+assert.deepEqual([firstHalfHomeRed?.kind,firstHalfHomeRed?.half,firstHalfHomeRed?.side,
+ firstHalfHomeRed?.cardColor],['half-exact-count',1,'home','red']);
+assert.deepEqual([firstHalfAwayRed?.kind,firstHalfAwayRed?.half,firstHalfAwayRed?.side,
+ firstHalfAwayRed?.cardColor,firstHalfAwayRed?.target],
+ ['half-exact-count',1,'away','red',0]);
+const homeTotal=contract('Hometeam total cards','Over','2.5');
+const awayTotal=contract('Awayteam total cards','Under','3.5');
+assert.deepEqual([homeTotal?.kind,homeTotal?.event,homeTotal?.side],
+ ['over','card','home']);
+assert.deepEqual([awayTotal?.kind,awayTotal?.event,awayTotal?.side],
+ ['under','card','away']);
+
 const frame=(color='yellow_card',ownGoal=false)=>({
  Match:{Score:'1:0',MatchTimeExtended:'25:00',EventStatus:6,CornersTeam1:0,CornersTeam2:0,
   YellowCardsTeam1:color==='yellow_card'?1:0,YellowCardsTeam2:0,
