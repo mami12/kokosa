@@ -2100,7 +2100,7 @@ export async function settleMatch(matchId) {
   if(!lines.length)return {matchId:String(matchId),settled:0};
   const needsPenaltyResult=lines.some(isPenaltyShootoutWinningMarginMarket);
   const canonicalState=await getCanonicalMatchState(matchId,{
-    includeEvidence:false,includePenalty:needsPenaltyResult
+    includeEvidence:true,includePenalty:needsPenaltyResult
   });
   let result=canonicalState?.result??null;
   if (!result) return { matchId: String(matchId), settled: 0, reason: 'no result stored yet' };
@@ -2248,7 +2248,7 @@ export async function settleMatch(matchId) {
     // contracts; skipping this path left those accepted tickets PENDING.
     if(!dashboardHalfHandled&&settlementLine.live_contract&&
        SUPPORTED_FACT_KINDS.has(settlementLine.live_contract.kind)){
-      status=await gradeStoredEventContract(settlementLine,result,{execute:query});
+      status=await gradeStoredEventContract(settlementLine,result,{execute:query,canonicalState});
     }
     if(!['WON','LOST','VOID'].includes(status)&&hasRequiredSettlementEvidence(settlementLine,result)){
       status=gradeLine(settlementLine,result);
