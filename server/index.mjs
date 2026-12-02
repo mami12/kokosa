@@ -33,7 +33,7 @@ import {mergeTeamStats} from './match-statistics.mjs';
 import {pool as financialDatabase} from './db.mjs';
 import {withDatabaseRequest} from './database-request-context.mjs';
 import {createFinancialResetRouter} from './ledger/financial-reset.mjs';
-import { settleAll, voidUnresolved, configureAutomaticSettlementDelay } from './ledger/settler.mjs';
+import { settleAll, voidUnresolved, configureAutomaticSettlementDelay, settleLiveMatchMilestones } from './ledger/settler.mjs';
 import { isFinished, archiveFinishedMatch, captureFinishedMatches } from './ledger/results.mjs';
 import { createPendingResultTracker } from './pending-results.mjs';
 import {
@@ -143,6 +143,39 @@ function trackBackground(task) {
   backgroundTasks.add(pending);
   void pending.finally(() => backgroundTasks.delete(pending)).catch(() => {});
   return pending;
+}
+
+// Trigger match-scoped milestone settlement as soon as primary evidence has
+// been archived. Coalesce repeated updates and cap concurrent match passes so
+// a busy Dashboard cannot saturate the ledger connection pool.
+const liveMilestoneActive=new Set();
+const liveMilestonePending=new Set();
+const liveMilestoneRerun=new Set();
+const liveMilestoneConcurrency=Math.max(1,Math.min(4,
+ Math.trunc(Number(process.env.LIVE_MILESTONE_CONCURRENCY)||3)));
+function drainLiveMilestoneQueue(){
+ while(!shuttingDown&&liveMilestoneActive.size<liveMilestoneConcurrency&&liveMilestonePending.size){
+  const id=liveMilestonePending.values().next().value;
+  liveMilestonePending.delete(id);
+  if(liveMilestoneActive.has(id)){liveMilestoneRerun.add(id);continue;}
+  liveMilestoneActive.add(id);
+  trackBackground((async()=>{
+   try{await settleLiveMatchMilestones(id);}
+   catch(error){console.warn('[settle] live milestone check failed for',id,error?.message??error);}
+   finally{
+    liveMilestoneActive.delete(id);
+    if(liveMilestoneRerun.delete(id))liveMilestonePending.add(id);
+    drainLiveMilestoneQueue();
+   }
+  })());
+ }
+}
+function scheduleLiveMilestoneSettlement(matchId) {
+ const id=Number(matchId);
+ if(!Number.isSafeInteger(id)||id<=0||!ledgerReady||shuttingDown)return;
+ if(liveMilestoneActive.has(id))liveMilestoneRerun.add(id);
+ else liveMilestonePending.add(id);
+ drainLiveMilestoneQueue();
 }
 
 // prices for one selection can arrive from two books at once ("10:…" and "12:L:…"): keep one
@@ -1245,6 +1278,7 @@ async function boot() {
         const newlyConfirmed=Array.isArray(info?.newlyConfirmed)?info.newlyConfirmed:[];
         const timelineChanged=info?.timelineChanged===true;
         if(newlyConfirmed.length||timelineChanged){
+          scheduleLiveMilestoneSettlement(info?.matchId);
           const kinds=Array.isArray(info?.kinds)?info.kinds.join(','):'event';
           trackBackground(runSettlement(`confirmed Zizobet ${kinds} history for ${info?.matchId??'match'}`));
         }
@@ -1266,6 +1300,7 @@ async function boot() {
           catch(error){console.warn('[stats] ticket-scoped incident trigger:',payload?.matchId,error?.message);}
           try{await archiveZizobetDashboardObservation(payload);}
           catch(error){console.warn('[zizobet] Dashboard observation:',payload?.matchId,error?.message);}
+          scheduleLiveMilestoneSettlement(payload?.matchId);
         })());
       },
       onInfo:async info=>{
@@ -1275,6 +1310,7 @@ async function boot() {
         if(Array.isArray(info.events)&&info.events.length){
           try{await archiveObservedZizobetTimeline(info.matchId,info.events);}
           catch(error){console.warn('[zizobet] live frontend timeline archive:',info.matchId,error?.message);}
+          scheduleLiveMilestoneSettlement(info.matchId);
         }
         if(info.homeScore==null&&info.matchTimeMs==null)return applyMatchInfo(info);
         infoBuffer.set(info.matchId,mergeInfo(infoBuffer.get(info.matchId),info));

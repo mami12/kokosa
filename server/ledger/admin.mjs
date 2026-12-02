@@ -525,14 +525,21 @@ adminRouter.post('/admin/settlement-check/place', ...admin, guard(async (req, re
   if (!uuidPattern.test(String(runId ?? ''))) throw badRequest('Identifikuesi i kontrollit nuk është i vlefshëm. Rifresko dhe provo përsëri.');
   const player = await ledger.getUserById(playerId);
   if (!player || player.role !== 'PLAYER' || player.status !== 'ACTIVE') throw badRequest('Zgjidh një llogari lojtari aktive.');
-  const matches = await settlementCheckSelections(matchIds, req.app.locals.loadMatchDetailsFully ?? (ids => Promise.all(ids.map(id => req.app.locals.loadMatchDetailFully?.(id))))), placed = [], skipped = [];
-  for (const match of matches) for (const selection of match.selections) {
-    try {
-      const ticket = await bets.placeBet({user:player,stake:automatedCheckStake,selections:[selection],clientRequestId:checkRequestId(String(runId).toLowerCase(),selection.outcomeId)});
-      placed.push({id:ticket.id,bookingCode:ticket.bookingCode,matchId:match.id});
-    } catch (error) { skipped.push({matchId:match.id,outcomeId:selection.outcomeId,reason:error?.message ?? 'Kuota nuk u pranua.'}); }
-  }
-  res.json({stakePerTicket:automatedCheckStake,placed,skipped,totalStake:placed.length * automatedCheckStake});
+  const matches = await settlementCheckSelections(matchIds, req.app.locals.loadMatchDetailsFully ?? (ids => Promise.all(ids.map(id => req.app.locals.loadMatchDetailFully?.(id)))));
+  const selections = matches.flatMap(match => match.selections.map(selection => ({
+    ...selection,
+    matchId:String(match.id),
+    clientRequestId:checkRequestId(String(runId).toLowerCase(),selection.outcomeId),
+  })));
+  const result = await bets.placeSettlementCheckSingles({
+    user:player,stake:automatedCheckStake,selections,
+  });
+  res.json({
+    stakePerTicket:automatedCheckStake,
+    placed:result.placed,
+    skipped:result.skipped,
+    totalStake:result.placed.length*automatedCheckStake,
+  });
 }));
 
 /* ----------------------------------------------------------------- tickets */

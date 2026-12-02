@@ -26,7 +26,7 @@ import { isDecidedLiveOutcome, isYbetsNativeOffer } from './decided-markets.mjs'
 import {isExcludedOfferMarket} from '../market-policy.mjs';
 import {eventMarketRequirement} from './event-market-policy.mjs';
 import {assertMarketEnabled} from './market-catalog-store.mjs';
-import { chargeManagerCommission, refundManagerCommission } from './manager-finance.mjs';
+import { chargeManagerCommission, refundManagerCommission, getManagerCommissionRates, managerCommission, managerCommissionPercent } from './manager-finance.mjs';
 import { assertPlayerCanBet } from './player-controls.mjs';
 import { ticketTypeForSelectionCount, totalOddsForSelections, potentialPayout as calculatePotentialPayout } from './ticket-pricing.mjs';
 import { isResultBttsMarket, parseResultBttsOutcome } from './result-btts.mjs';
@@ -76,6 +76,20 @@ const loadOdds = async (id, executor) => config.oddsStore === 'db'
   ? (await executor('select * from odds_current where match_id = $1 order by is_base desc, grp_order, period, market_key, line, outcome_key',[id])).rows
   : getOddsForMatches([id]);
 
+const readCached = async (cache, key, loader) => {
+  if (!cache) return loader();
+  if (!cache.has(key)) cache.set(key, Promise.resolve().then(loader));
+  return cache.get(key);
+};
+
+async function mapLimit(items, limit, fn) {
+  const values=[...items],output=new Array(values.length);let next=0;
+  const workers=Array.from({length:Math.min(values.length,Math.max(1,limit))},async()=>{
+    while(true){const index=next++;if(index>=values.length)return;output[index]=await fn(values[index],index);}
+  });
+  await Promise.all(workers);return output;
+}
+
 /**
  * Freeze only counters that were actually observed by the primary live feed.
  * A future PREMATCH fixture has a real zero baseline; a LIVE fixture with a
@@ -95,7 +109,7 @@ export function acceptedCountersForMatch(match,{at=Date.now(),unstartedPrematch=
  * Turns one selection from the client ({ outcomeId, oddsAtPlacement }) into the row we
  * will store, using our own live price. Throws a 400 with a user-facing message.
  */
-async function resolveSelectionInternal(selection, {executor = query} = {}) {
+async function resolveSelectionInternal(selection, {executor = query, cache = null} = {}) {
   const builder = parseBuilderId(selection?.outcomeId);
   if (builder) return resolveBuilderSelection(selection,builder,{executor});
   // idle mode: while the feed is paused (or starting again) the prices on the board have not
@@ -108,7 +122,7 @@ async function resolveSelectionInternal(selection, {executor = query} = {}) {
   if (!parsed) throw badRequest('Zgjedhja nuk u njoh. Rifresko faqen dhe provo përsëri.');
 
   const matchId = Number(parsed.matchId);
-  const match = await loadMatch(matchId,executor);
+  const match = await readCached(cache?.matches,matchId,()=>loadMatch(matchId,executor));
   if (!match) throw badRequest('Ndeshja nuk është më e disponueshme.');
   if(isSyntheticFootballMatch(match))throw Object.assign(badRequest('Kjo ndeshje virtuale nuk ofrohet.'),{code:'MATCH_NOT_OFFERED',outcomeId:selection.outcomeId});
   // Zizobet's match-wide suspended flag is an authoritative provider
@@ -120,7 +134,7 @@ async function resolveSelectionInternal(selection, {executor = query} = {}) {
     phaseFromStatus(match.feed_status)==='FT'||
     ['ended','finished','cancelled'].includes(String(match.status??'').toLowerCase());
 
-  const quotedOffers = await loadOdds(matchId,executor);
+  const quotedOffers = await readCached(cache?.odds,matchId,()=>loadOdds(matchId,executor));
   const selectedRow = quotedOffers.find(
     (o) => o.market_key === parsed.marketKey && String(o.line ?? '') === String(parsed.line ?? '') && o.outcome_key === parsed.outcomeKey,
   );
@@ -1138,6 +1152,258 @@ export async function placeBet({ user, stake, selections = [], ticketType = null
     client.release();
   }
 }
+
+
+/**
+ * The settlement-check tool creates many independent 100 Lek singles. Resolve
+ * and revalidate with bounded concurrency, then persist accepted tickets,
+ * lines and wallet rows in one short transaction. Per-outcome request IDs make
+ * retries safe when the browser times out after the server commits.
+ */
+export function createSettlementCheckSinglesPlacer({
+ database=pool,runQuery=query,resolve=resolveSelection,
+ lockRisk=lockLiveRiskSettings,assertRisk=assertLiveBetRisk,
+ assertPlayer=assertPlayerCanBet,concurrency=8
+}={}) {
+ return async function placeSettlementCheckSingles({user,stake=100,selections=[]}={}) {
+  const amount=moneyCents(stake)/100;
+  if(amount<MIN_STAKE)throw badRequest('Shuma minimale për biletë është '+MIN_STAKE+' Lek.');
+  if(amount>50000)throw badRequest('Shuma maksimale për biletë është 50,000 Lek.');
+  if(!user||user.role!=='PLAYER'||user.status!=='ACTIVE')
+   throw Object.assign(new Error('Zgjidh një llogari lojtari aktive.'),{status:400});
+  if(!Array.isArray(selections)||!selections.length||selections.length>1500)
+   throw badRequest('Kontrolli duhet të ketë 1–1,500 kuota aktive.');
+
+  const unique=new Map(),skipped=[],placed=[];
+  for(const selection of selections){
+   const outcomeId=String(selection?.outcomeId??'');
+   const requestId=String(selection?.clientRequestId??'').toLowerCase();
+   if(!outcomeId||!requestIdPattern.test(requestId)){
+    skipped.push({matchId:String(selection?.matchId??''),outcomeId,reason:'Identifikuesi i kuotës ose i kërkesës është i pavlefshëm.'});
+    continue;
+   }
+   if(unique.has(requestId)){
+    skipped.push({matchId:String(selection?.matchId??''),outcomeId,reason:'Kuota u përsërit në listën e kontrollit.'});
+    continue;
+   }
+   unique.set(requestId,{...selection,outcomeId,clientRequestId:requestId});
+  }
+  if(!unique.size)return {placed,skipped,totalStake:0};
+  const candidates=[...unique.values()];
+  const requestIds=candidates.map(item=>item.clientRequestId);
+  // Stable over a retry even if a provider has refreshed the displayed price:
+  // the already placed single is returned, never bought a second time.
+  const payloadHash=item=>crypto.createHash('sha256')
+   .update(JSON.stringify({kind:'SETTLEMENT_CHECK_SINGLE',stake:amount,outcomeId:item.outcomeId}))
+   .digest('hex');
+  const rememberExisting=rows=>{
+   const byId=new Map(rows.map(row=>[String(row.client_request_id),row]));
+   const remaining=[];
+   for(const item of candidates){
+    const old=byId.get(item.clientRequestId);
+    if(!old){remaining.push(item);continue;}
+    if(old.request_payload_hash!==payloadHash(item))
+     throw Object.assign(new Error('Identifikuesi i kontrollit është përdorur me një kuotë tjetër. Rifresko kontrollin.'),{status:409});
+    placed.push({id:old.id,bookingCode:old.booking_code??null,matchId:String(item.matchId),reused:true});
+   }
+   return remaining;
+  };
+
+  const firstExisting=await runQuery(
+   'select id,booking_code,client_request_id,request_payload_hash from app_ticket where user_id=$1 and client_request_id=any($2::uuid[])',
+   [user.id,requestIds]);
+  const pending=rememberExisting(firstExisting.rows);
+  if(!pending.length)return {placed,skipped,totalStake:placed.length*amount};
+
+  // Reuse one authoritative match/odds snapshot per fixture. Hundreds of
+  // outcomes from two matches must not trigger hundreds of identical odds reads.
+  const resolutionCache={matches:new Map(),odds:new Map()};
+  const resolved=await mapLimit(pending,concurrency,async item=>{
+   try{
+    const line=await resolve(item,{cache:resolutionCache});
+    const price=frozenSelectionPrice(line.price);
+    const payout=systemColumnPayout(amount,[price]);
+    if(payout>500000)throw badRequest('Ka kaluar limitin e fitimit prej 500,000 Lek.');
+    return {item,line:{...line,price},payout,hash:payloadHash(item)};
+   }catch(error){
+    skipped.push({matchId:String(item.matchId),outcomeId:item.outcomeId,reason:error?.message??'Kuota nuk u pranua.'});
+    return null;
+   }
+  });
+  const ready=resolved.filter(Boolean);
+  if(!ready.length)return {placed,skipped,totalStake:placed.length*amount};
+
+  const client=await database.connect();
+  try{
+   await client.query('begin');
+   const locked=await client.query(
+    'select balance,manager_id,username,status,deleted_at from app_user where id=$1 for update',[user.id]);
+   if(!locked.rows.length||locked.rows[0].deleted_at||
+      (locked.rows[0].status&&locked.rows[0].status!=='ACTIVE'))
+    throw Object.assign(new Error('Llogaria nuk mund të vendosë baste.'),{status:403});
+
+   // A concurrent retry may have committed while this request was resolving.
+   const duplicateRows=await client.query(
+    'select id,booking_code,client_request_id,request_payload_hash from app_ticket where user_id=$1 and client_request_id=any($2::uuid[])',
+    [user.id,ready.map(row=>row.item.clientRequestId)]);
+   const duplicated=new Map(duplicateRows.rows.map(row=>[String(row.client_request_id),row]));
+   const newRows=[];
+   for(const row of ready){
+    const old=duplicated.get(row.item.clientRequestId);
+    if(old){
+     if(old.request_payload_hash!==row.hash)
+      throw Object.assign(new Error('Identifikuesi i kontrollit është përdorur me të dhëna të tjera.'),{status:409});
+     placed.push({id:old.id,bookingCode:old.booking_code??null,matchId:String(row.item.matchId),reused:true});
+    }else newRows.push(row);
+   }
+   if(!newRows.length){
+    await client.query('commit');
+    return {placed,skipped,totalStake:placed.length*amount};
+   }
+
+   // Keep partial-balance behaviour: spend 100 Lek per accepted single and
+   // report the remainder as skipped rather than aborting the whole run.
+   const balance=Number(locked.rows[0].balance);
+   const affordable=Math.max(0,Math.floor(moneyCents(balance)/moneyCents(amount)));
+   if(affordable<newRows.length){
+    for(const row of newRows.slice(affordable))
+     skipped.push({matchId:String(row.item.matchId),outcomeId:row.item.outcomeId,reason:'Bilanci i lojtarit nuk mjafton për këtë biletë 100 Lek.'});
+    newRows.length=affordable;
+   }
+   if(!newRows.length){
+    await client.query('commit');
+    return {placed,skipped,totalStake:placed.length*amount};
+   }
+
+   const riskSettings=await lockRisk(client);
+   const executor=client.query.bind(client);
+   const revalidationCache={matches:new Map(),odds:new Map()};
+   // Revalidate independently so a single changed or suspended quote does not
+   // abort hundreds of other valid settlement-check singles.
+   const checked=await mapLimit(newRows,concurrency,async row=>{
+    try{
+     const current=await resolve({...row.item,oddsAtPlacement:row.line.price,odds:row.line.price},
+      {executor,cache:revalidationCache});
+     const price=frozenSelectionPrice(current.price);
+     if(price!==row.line.price)
+      throw Object.assign(badRequest('Koeficienti ka ndryshuar gjatë vendosjes së biletës.'),{code:'ODDS_CHANGED'});
+     row.line={...current,price};
+     return row;
+    }catch(error){
+     skipped.push({matchId:String(row.item.matchId),outcomeId:row.item.outcomeId,reason:error?.message??'Kuota ndryshoi ose u pezullua.'});
+     return null;
+    }
+   });
+   const accepted=checked.filter(Boolean);
+   if(!accepted.length){
+    await client.query('commit');
+    return {placed,skipped,totalStake:placed.length*amount};
+   }
+
+   const totalStake=accepted.length*amount;
+   await assertPlayer(client,user.id,totalStake);
+   await assertRisk(client,accepted.map(row=>({stake:amount,payout:row.payout,lines:[row.line]})),riskSettings);
+   const finalBalance=Number((balance-totalStake).toFixed(2));
+   const ticketRows=accepted.map((row,index)=>({
+    id:crypto.randomUUID(),clientRequestId:row.item.clientRequestId,
+    payloadHash:row.hash,matchId:String(row.line.matchId),line:row.line,
+    payout:row.payout,balanceAfter:Number((balance-amount*(index+1)).toFixed(2))
+   }));
+
+   for(let offset=0;offset<ticketRows.length;offset+=500){
+    const batch=ticketRows.slice(offset,offset+500),params=[];
+    const tuples=batch.map((row,index)=>{
+     const base=index*9;
+     params.push(row.id,user.id,amount,row.line.price,row.payout,'SINGLE',row.clientRequestId,row.payloadHash,null);
+     return `($${base+1},$${base+2},$${base+3},$${base+4},$${base+5},$${base+6},$${base+7},$${base+8},'PENDING',$${base+9})`;
+    });
+    await client.query(
+     `insert into app_ticket(id,user_id,stake,total_odds,potential_payout,ticket_type,client_request_id,request_payload_hash,status,system_type)
+      values ${tuples.join(',')}`,params);
+   }
+
+   for(let offset=0;offset<ticketRows.length;offset+=500){
+    const batch=ticketRows.slice(offset,offset+500),params=[];
+    const tuples=batch.map((row,index)=>{
+     const line=row.line,base=index*10;
+     params.push(row.id,Number(line.matchId),line.marketKey,String(line.line??''),line.outcomeKey,
+      line.outcomeName,line.marketName,line.matchName,line.price,null);
+     return `($${base+1},$${base+2},$${base+3},$${base+4},$${base+5},$${base+6},$${base+7},$${base+8},$${base+9},'PENDING',$${base+10}::jsonb)`;
+    });
+    await client.query(
+     `insert into app_ticket_line(ticket_id,match_id,market_key,line,outcome_key,outcome_name,market_name,match_name,odds_at_placement,status,builder_legs)
+      values ${tuples.join(',')}`,params);
+   }
+
+   const contractRows=ticketRows.map(row=>{
+    const line=row.line;
+    const acceptedContract={
+     version:1,providerMarketKey:line.marketKey,providerOutcomeKey:line.outcomeKey,
+     providerPeriod:line.providerPeriod??null,
+     providerMarketName:line.marketName,providerOutcomeName:line.outcomeName,
+     line:String(line.line??''),acceptedOdds:line.price,
+     nativeMarketId:line.nativeMarketId??null,nativeOutcomeId:line.nativeOutcomeId??null,
+     nativeMarketName:line.nativeMarketName??null,nativeOutcomeName:line.nativeOutcomeName??null,
+     nativeParameters:line.nativeParameters??null,
+     nativeMarketOutcomes:line.nativeMarketOutcomes??null,
+     sourceProviderId:line.sourceProviderId??null,
+     homeTeamName:line.homeTeamName??null,awayTeamName:line.awayTeamName??null,
+     kickoffAt:line.kickoffAt??null,offerObservedAt:line.offerObservedAt??null,
+     acceptedLiveSnapshot:line.acceptedLiveSnapshot??null,
+     liveTerms:line.liveContract??null,builderLegs:line.builderLegs??null,
+     settlementHold:line.settlementHold??null
+    };
+    return {ticketId:row.id,matchId:Number(line.matchId),marketKey:line.marketKey,
+     line:String(line.line??''),outcomeKey:line.outcomeKey,
+     liveContract:line.liveContract??null,acceptedContract,
+     settlementHold:line.settlementHold??null};
+   });
+   for(let offset=0;offset<contractRows.length;offset+=500){
+    const batch=contractRows.slice(offset,offset+500);
+    await client.query(`update app_ticket_line l set
+      live_contract=x.live_contract,accepted_contract=x.accepted_contract,
+      settlement_reason=case when x.settlement_hold is not null then 'NATIVE_RULE_REVIEW' else l.settlement_reason end
+     from jsonb_to_recordset($1::jsonb) as x(
+      ticket_id uuid,match_id bigint,market_key text,line text,outcome_key text,
+      live_contract jsonb,accepted_contract jsonb,settlement_hold text)
+     where l.ticket_id=x.ticket_id and l.match_id=x.match_id
+      and l.market_key=x.market_key and l.line=x.line and l.outcome_key=x.outcome_key
+      and l.accepted_contract is null`,[JSON.stringify(batch)]);
+   }
+
+   await client.query('update app_user set balance=$2,updated_at=now() where id=$1',[user.id,finalBalance]);
+   for(let offset=0;offset<ticketRows.length;offset+=500){
+    const batch=ticketRows.slice(offset,offset+500);
+    await client.query(`insert into app_transaction(user_id,amount,type,reference_id,balance_after,description)
+     select $1,-$2,'BET_PLACED',x.ticket_id,x.balance_after,'Bast SINGLE - 1 zgjedhje'
+     from jsonb_to_recordset($3::jsonb) as x(ticket_id uuid,balance_after numeric)`,
+     [user.id,amount,JSON.stringify(batch.map(row=>({ticket_id:row.id,balance_after:row.balanceAfter})))]);
+   }
+
+   if(locked.rows[0].manager_id){
+    const rates=await getManagerCommissionRates(client);
+    const commission=managerCommission(amount,1,rates);
+    const rate=managerCommissionPercent(1,rates);
+    await client.query(`insert into app_manager_commission
+      (manager_id,player_id,kind,ticket_id,stake,selection_count,rate_pct,amount)
+     select $1,$2,'SPORT',x.ticket_id,$3,1,$4,$5
+     from jsonb_to_recordset($6::jsonb) as x(ticket_id uuid)
+     on conflict(ticket_id) do nothing`,
+     [locked.rows[0].manager_id,user.id,amount,rate,commission,
+      JSON.stringify(ticketRows.map(row=>({ticket_id:row.id})))]);
+   }
+   await client.query('commit');
+   for(const row of ticketRows)
+    placed.push({id:row.id,bookingCode:null,matchId:row.matchId,reused:false});
+  }catch(error){
+   await client.query('rollback').catch(()=>{});
+   throw error;
+  }finally{client.release();}
+  return {placed,skipped,totalStake:placed.length*amount};
+ };
+}
+
+export const placeSettlementCheckSingles=createSettlementCheckSinglesPlacer();
 
 /**
  * Places the full Cartesian expansion of same-event alternatives atomically.

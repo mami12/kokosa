@@ -19,6 +19,17 @@ const frame={
 assert.equal(primaryLiveDecision(contract,frame),'WON');
 assert.equal(primaryLiveDecision(contract,{...frame,source:'aiscore'}),null,
  'AiScore discovery cannot authorize money movements');
+const dashboardHalfFrame={source:'zizobet-dashboard',dashboardObservation:true,
+ clock:32,phase:'first',counts:{goal:1},teams:{goal:{home:1,away:0}},
+ cardColorsVerified:true,events:[],coverage:{},ended:false};
+const halfGoalUnder={version:1,kind:'half-total',event:'goal',half:1,choice:'under',threshold:0.5};
+const halfGoalOver={...halfGoalUnder,choice:'over'};
+assert.equal(primaryLiveDecision(halfGoalUnder,dashboardHalfFrame),'LOST',
+ 'A first-half Under 0.5 total loses immediately when the confirmed goal counter reaches one');
+assert.equal(primaryLiveDecision(halfGoalOver,dashboardHalfFrame),'WON',
+ 'A first-half Over 0.5 total wins immediately when the confirmed goal counter reaches one');
+assert.equal(primaryLiveDecision({...halfGoalUnder,kind:'period-goal-total',selection:'under',target:0.5},dashboardHalfFrame),'LOST',
+ 'Provider-native first-half goal totals use the same safe Dashboard counter milestone');
 assert.equal(primaryLiveDecision({...contract,baseline:null},{...frame,coverage:{}}),null,
  'Without complete PRIMARY evidence or safe delta, no winner may be guessed');
 assert.match(VERIFIED_LIVE_PROPOSALS_SQL,/app_live_event_cursor/);
