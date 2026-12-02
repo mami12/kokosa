@@ -41,20 +41,23 @@ export function providerResultPair(game,field){
   .filter(Array.isArray);
  const normalized=name=>String(name).toLowerCase().replace(/[^a-z0-9]/g,'');
  const wanted=normalized(field);
+ const aliasesForField={corners:['corner','cornerkick','cornerkicks'],yellowcards:['yellowcard','yellow'],redcards:['redcard','red'],fouls:['foul']};
+ const accepted=new Set([wanted,...(aliasesForField[wanted]??[])]);
  for(const list of lists){
   for(const item of list){
    if(!item||typeof item!=='object')continue;
    const label=item.Name??item.name??item.StatName??item.statName??item.Type??item.type??item.Key??item.key??item.Title??item.title;
-   if(normalized(label)!==wanted)continue;
+   if(!accepted.has(normalized(label)))continue;
    const pair=wholePair(item);if(pair)return pair;
   }
  }
  for(const source of containers){
-  const direct=Object.entries(source).find(([key])=>normalized(key)===wanted);
+  const direct=Object.entries(source).find(([key])=>accepted.has(normalized(key)));
   if(direct){const pair=wholePair(direct[1]);if(pair)return pair;}
-  const homeNames=[field+'Team1',field+'_Team1','Team1'+field,'Team1_'+field,
+  const fieldNames=[field,...(aliasesForField[wanted]??[])];
+  const homeNames=[...fieldNames.flatMap(name=>[name+'Team1',name+'_Team1','Team1'+name,'Team1_'+name]),
    field+'Home',field+'_HOME','HOME_'+field,field+'_HOME_SCORE'];
-  const awayNames=[field+'Team2',field+'_Team2','Team2'+field,'Team2_'+field,
+  const awayNames=[...fieldNames.flatMap(name=>[name+'Team2',name+'_Team2','Team2'+name,'Team2_'+name]),
    field+'Away',field+'_AWAY','AWAY_'+field,field+'_AWAY_SCORE'];
   const lookup=names=>{
    for(const name of names){
