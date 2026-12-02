@@ -24,7 +24,6 @@ import {isSettlementCheckFixture} from '../fixture-dates.mjs';
 import {isDecidedLiveMarket, isDecidedLiveOutcome, isDecidedLiveNumberedGoalWindow, isZizobetNativeOffer} from './decided-markets.mjs';
 import {isExcludedOfferMarket, isRetiredPlayerOfferMarket, isHandicapOfferMarket} from '../market-policy.mjs';
 import {isCurrentSettlementCheckQuote} from './settlement-check.mjs';
-import {dedupeFotMobTimelineAgainstPrimary} from './manual-review-queue.mjs';
 import {isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin} from './penalty-shootout.mjs';
 import {attachTicketMatchEvidence} from './ticket-match-evidence.mjs';
 
@@ -580,7 +579,7 @@ const listTickets = (scoped) =>
           "dashboard_count_home,dashboard_count_away,dashboard_yellow_home,dashboard_yellow_away,"+
           "dashboard_red_home,dashboard_red_away,dashboard_count_complete,dashboard_count_confirmed_at "+
           "from app_match_event_coverage where match_id=any($1::bigint[]) "+
-          "and provider in ('zizobet','zizobet-dashboard','fotmob') and kind in ('goal','corner','card','foul') "+
+          "and provider in ('zizobet','zizobet-dashboard') and kind in ('goal','corner','card','foul') "+
           "order by match_id,kind,provider",[matchIds])).rows;
         const byMatch=new Map(),eventsByMatch=new Map(),supplementalStatisticsByMatch=new Map();
         const resultRows=(await query("select * from app_match_result where match_id=any($1::bigint[])",[matchIds])).rows;
@@ -613,14 +612,13 @@ const listTickets = (scoped) =>
         const facts=(await query(`select f.match_id,f.provider,f.provider_event_id,f.kind,f.team,
             f.minute,f.seconds,
             case when f.supplemental_verified then f.supplemental_player_name
-              when f.aiscore_verified then f.aiscore_player_name
-              when f.fotmob_verified then f.fotmob_player_name else f.player_name end as player_name,
+              when f.aiscore_verified then f.aiscore_player_name else f.player_name end as player_name,
             f.card_color,f.own_goal,f.phase,f.canonical_event_id,c.confirmed_at
           from app_match_event_fact f
           left join app_match_event_coverage c
             on c.match_id=f.match_id and c.provider=f.provider and c.kind=f.kind
           where f.match_id=any($1::bigint[]) and f.active=true
-            and f.provider in ('zizobet','fotmob')
+            and f.provider='zizobet'
             and f.kind in ('goal','corner','card','foul')
           order by f.match_id,f.minute,f.seconds nulls last,f.provider_event_id`,[matchIds])).rows;
         for(const row of facts){
@@ -658,7 +656,7 @@ const listTickets = (scoped) =>
             seconds,player_name,card_color,phase,own_goal,penalty,raw
           from app_supplemental_match_incident
           where match_id=any($1::bigint[])
-            and provider in ('fotmob','livescore','cloudbet','worldcup26')
+            and provider in ('livescore','cloudbet','worldcup26')
             and active=true and kind in ('goal','corner','card')
             and team in ('home','away') and minute is not null
           order by match_id,minute,added_minute nulls first,seconds nulls first,provider,source_order`,[matchIds])).rows;
@@ -666,7 +664,7 @@ const listTickets = (scoped) =>
           const id=String(row.match_id),eventId=String(row.provider_event_id);
           if(!eventsByMatch.has(id))eventsByMatch.set(id,[]);
           const events=eventsByMatch.get(id);
-          const provider=String(row.provider??'fotmob');
+          const provider=String(row.provider??'supplemental');
           if(events.some(event=>event.provider===provider&&event.id===eventId))continue;
           let raw=row.raw??{};if(typeof raw==='string'){try{raw=JSON.parse(raw);}catch{raw={};}}
           const added=Number(row.added_minute)||0;
@@ -683,8 +681,6 @@ const listTickets = (scoped) =>
             cardColor:row.card_color??null,ownGoal,penalty,phase:row.phase??null,
             verified:false,displayOnly:true});
         }
-        for(const [id,events] of eventsByMatch)
-          eventsByMatch.set(id,dedupeFotMobTimelineAgainstPrimary(events));
         const dashboardByMatch=new Map();
         const dashboardRows=(await query(`select o.match_id,o.id,o.observation_type,o.kind,o.team,o.card_color,o.observed_at,
             o.observed_clock_minute,o.observed_clock_second,o.before_count,o.after_count,o.counter_ordinal,
@@ -736,7 +732,7 @@ const listTickets = (scoped) =>
             match_id,provider,provider_fixture_id,payload,observed_at
           from app_supplemental_match_snapshot
           where match_id=any($1::bigint[])
-            and provider in ('fotmob','livescore','cloudbet','worldcup26')
+            and provider in ('livescore','cloudbet','worldcup26')
           order by match_id,provider,observed_at desc`,[matchIds])).rows;
         for(const row of statisticSnapshots){
           const id=String(row.match_id);
