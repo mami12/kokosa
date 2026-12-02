@@ -347,7 +347,11 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
   const coverage = item.eventCoverage ?? [];
   const dashboardObservations = item.dashboardObservations ?? [];
   const coverageLabels: Record<string, string> = { goal: 'Gola', corner: 'Kornera', card: 'Kartona', foul: 'Faulle' };
-  const providerLabels: Record<string, string> = { zizobet: 'ZIZOBET · burimi kryesor', fotmob: 'FOTMOB · verifikim alternativ' };
+  const providerLabels: Record<string, string> = {
+    zizobet: 'ZIZOBET · burimi kryesor',
+    'zizobet-dashboard': 'ZIZOBET DASHBOARD · numëruesi kryesor',
+    fotmob: 'FOTMOB · verifikim alternativ'
+  };
   const providers = [...new Set([
     ...coverage.map(entry => String(entry.provider ?? 'zizobet').toLowerCase()),
     ...events.map(event => String(event.provider ?? 'zizobet').toLowerCase()),
@@ -398,10 +402,23 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                 {sourceCoverage.map(entry => (
                   <span key={provider + ':' + entry.kind} className="inline-flex items-center gap-1.5 rounded-md border border-tertiary bg-primary/70 px-2 py-1 text-[10px] text-text-secondary">
                     <span className="font-semibold text-white">{coverageLabels[entry.kind] ?? entry.kind}</span>
-                    <span>{entry.countHome}–{entry.countAway}</span>
-                    <span>deri në {entry.throughMinute}′</span>
-                    <span className={entry.complete ? 'text-emerald-300' : 'text-amber-300'}>{entry.complete ? 'E plotë' : 'Pjesore'}</span>
-                    <span className={entry.confirmed ? 'text-emerald-300' : 'text-amber-300'}>{entry.confirmed ? 'Konfirmuar' : 'Pakonfirmuar'}</span>
+                    <span>{provider === 'zizobet-dashboard' &&
+                      entry.dashboardCountHome != null && entry.dashboardCountAway != null
+                        ? entry.dashboardCountHome + '–' + entry.dashboardCountAway
+                        : entry.countHome + '–' + entry.countAway}</span>
+                    {entry.throughMinute != null && <span>deri në {entry.throughMinute}′</span>}
+                    {provider === 'zizobet-dashboard' ? (
+                      <span className={entry.dashboardCountComplete && entry.dashboardCountConfirmedAt
+                        ? 'text-emerald-300' : 'text-amber-300'}>
+                        {entry.dashboardCountComplete && entry.dashboardCountConfirmedAt
+                          ? 'Numëruesi final i konfirmuar' : 'Numëruesi final i pakonfirmuar'}
+                      </span>
+                    ) : (
+                      <>
+                        <span className={entry.complete ? 'text-emerald-300' : 'text-amber-300'}>{entry.complete ? 'Kronologjia e plotë' : 'Kronologjia pjesore'}</span>
+                        <span className={entry.confirmed ? 'text-emerald-300' : 'text-amber-300'}>{entry.confirmed ? 'Konfirmuar' : 'Pakonfirmuar'}</span>
+                      </>
+                    )}
                     {entry.cardColorsVerified !== undefined && (
                       <span className={entry.cardColorsVerified ? 'text-emerald-300' : 'text-amber-300'}>
                         {entry.cardColorsVerified ? 'Ngjyra të verifikuara' : 'Ngjyra të paverifikuara'}
