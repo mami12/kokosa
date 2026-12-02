@@ -84,7 +84,7 @@ assert.equal(gradeStatisticLine(extraCorners,regular),'WON',
 const stoppedAfterSecondExtraHalf=buildMatchPeriodScopes({
  snapshots:[
   {...snapshots[0],id:20,observedAt:'2026-12-02T12:00:00.000Z'},
-  {...snapshots[2],id:21,observedClockMinute:118,finished:false,
+  {...snapshots[2],id:21,observedClockMinute:120,finished:false,
    observedAt:'2026-12-02T12:12:00.000Z'},
   {...snapshots[3],id:22,observedAt:'2026-12-02T12:14:00.000Z'}
  ],
@@ -93,6 +93,20 @@ const stoppedAfterSecondExtraHalf=buildMatchPeriodScopes({
 assert.equal(stoppedAfterSecondExtraHalf.extraTimeSnapshot,21,
  'the explicit transition to penalties closes the second extra-time period');
 assert.deepEqual(stoppedAfterSecondExtraHalf.extraTime.score,{home:1,away:1});
+
+const incompleteExtraTimeBeforeShootout=buildMatchPeriodScopes({
+ snapshots:[
+  {...snapshots[0],id:25,observedAt:'2026-12-02T12:30:00.000Z'},
+  {...snapshots[2],id:26,observedClockMinute:118,finished:false,
+   observedAt:'2026-12-02T12:42:00.000Z'},
+  {...snapshots[3],id:27,observedAt:'2026-12-02T12:44:00.000Z'}
+ ],
+ events:[],observations:[]
+});
+assert.equal(incompleteExtraTimeBeforeShootout.extraTimeSnapshot,null,
+ 'a move into penalties cannot complete an ET snapshot that stopped at 118 minutes');
+assert.equal(incompleteExtraTimeBeforeShootout.extraTime,null,
+ 'a late ET snapshot without 120-minute clock or finished flag must remain ungradeable');
 
 const stoppedAfterFirstExtraHalf=buildMatchPeriodScopes({
  snapshots:[
