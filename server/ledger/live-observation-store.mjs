@@ -50,10 +50,10 @@ export function normalizeLiveFrame(data){
     secondHalf:{home:resultFullCorners.home-resultHalfCorners.home,
      away:resultFullCorners.away-resultHalfCorners.away},
     fullTime:resultFullCorners}:null;
- const fouls={home:whole(game.FoulsTeam1),away:whole(game.FoulsTeam2)};
+ const fouls=providerResultPair(game,'Fouls')??{home:whole(game.FoulsTeam1),away:whole(game.FoulsTeam2)};
  const offsides={home:whole(game.OffsidesTeam1??game.OffsideTeam1),away:whole(game.OffsidesTeam2??game.OffsideTeam2)};
- const yellows={home:whole(game.YellowCardsTeam1),away:whole(game.YellowCardsTeam2)};
- const reds={home:whole(game.RedCardsTeam1),away:whole(game.RedCardsTeam2)};
+ const yellows=providerResultPair(game,'YellowCards')??providerResultPair(game,'YellowCard')??providerResultPair(game,'Yellow')??{home:whole(game.YellowCardsTeam1),away:whole(game.YellowCardsTeam2)};
+ const reds=providerResultPair(game,'RedCards')??providerResultPair(game,'RedCard')??providerResultPair(game,'Red')??{home:whole(game.RedCardsTeam1),away:whole(game.RedCardsTeam2)};
  const cards=yellows.home==null||yellows.away==null||reds.home==null||reds.away==null?null:
    {home:yellows.home+reds.home,away:yellows.away+reds.away};
  const events=Array.isArray(timelineRows)?
