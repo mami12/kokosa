@@ -85,11 +85,14 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   return values.has(String(id));
  };
  const dashboardIncidentChanges=async payload=>{
-  const supplied=(Array.isArray(payload?.changes)?payload.changes:[]).filter(change=>
+  const validChange=change=>
    ['goal','corner','card'].includes(String(change?.kind??'').toLowerCase())&&
-   Number.isSafeInteger(Number(change?.beforeCount))&&Number.isSafeInteger(Number(change?.afterCount))&&
-   Number(change.afterCount)>Number(change.beforeCount));
-  if(supplied.length)return supplied;
+   change?.beforeCount!=null&&change?.afterCount!=null&&
+   Number.isSafeInteger(Number(change.beforeCount))&&Number.isSafeInteger(Number(change.afterCount))&&
+   Number(change.afterCount)>Number(change.beforeCount);
+  // The feed explicitly supplies the per-counter deltas. An all-negative/
+  // correction frame must not fall through and be reinterpreted as a new event.
+  if(Array.isArray(payload?.changes))return payload.changes.filter(validChange);
   const id=Number(payload?.matchId);
   if(!Number.isSafeInteger(id)||id<=0)return [];
   const at=payload?.observedAt??new Date(now()).toISOString();
@@ -100,7 +103,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   if(!previous)return [];
   const changes=[],push=(kind,team,before,after,cardColor=null)=>{
    const a=Number(before),b=Number(after);
-   if(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a!==b)
+   if(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&b>a)
     changes.push({kind,team,beforeCount:a,afterCount:b,delta:b-a,cardColor});
   };
   const pair=(value,side)=>value&&value[side]!=null?Number(value[side]):null;
