@@ -75,15 +75,8 @@ assert.match(adminSource,/Promise\.all\(ids\.map\(async id/,
  'the settlement check must isolate refresh work per selected fixture');
 assert.match(adminSource,/await refreshAll\?\.\(\[id\]\)/,
  'each selected fixture must receive an awaited full-detail refresh');
-assert.match(adminSource,/withOdds\(rows,\s*Date\.now\(\),\s*\{\s*board:\s*false\s*\}\)/,
- 'the settlement check must serialize all available markets, not the board projection');
-assert.match(adminSource,/loadMatchDetailsFully\s*\?\?/,
- 'the two selected fixtures must use the shared full-market batch loader');
-const serverSource=fs.readFileSync(new URL('../server/index.mjs',import.meta.url),'utf8');
-assert.match(serverSource,/loadMatchDetailsFully=async values/,
- 'the server must expose a batch loader for full match details');
-assert.match(serverSource,/Promise\.all\(ids\.map\(id=>collector\?\.focus\?\.\(id\)\)\)/,
- 'the full-market snapshots for both selected matches must load concurrently');
+assert.match(adminSource,/withOdds\(\[current\],\s*Date\.now\(\),\s*\{\s*board:\s*false\s*\}\)/,
+ 'each selected fixture must serialize its full market snapshot, not the board projection');
 
 const totalFamilies=[
  {market_name:'Total Goals'},
