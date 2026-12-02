@@ -133,6 +133,10 @@ for update of l
 function contractIsFirstHalf(row){
  const accepted=parseJson(row?.accepted_contract)??{};
  const contract=parseJson(row?.live_contract)??accepted.liveContract??accepted.contract??null;
+ // First-half race/next-event markets can resolve as soon as their threshold
+ // is proven. They must not wait for the HT archive simply because they carry
+ // a half=1 label; their chronological H1 facts are verified below instead.
+ if(['half-race','half-next-event'].includes(contract?.kind))return false;
  const name=String(row?.market_name??'');
  return contract?.half===1||Number(row?.period)===1||
   /(?:^|[^a-z0-9])(?:1st|first)\s*[- .]*half(?:[^a-z0-9]|$)|(?:^|[^a-z0-9])1h(?:[^a-z0-9]|$)/i.test(name);
@@ -147,7 +151,8 @@ function evidenceSignature(row,status){
  const firstHalfMarket=contract?.half===1||Number(row.period)===1||
   /(?:^|[^a-z0-9])(?:1st|first)\s*[- .]*half(?:[^a-z0-9]|$)|(?:^|[^a-z0-9])1h(?:[^a-z0-9]|$)/i.test(marketName);
  const halfStatistics=parseJson(row.half_time_statistics)??{};
- const halfScoped=firstHalfMarket&&row.half_time_confirmed_at!=null&&
+ const firstHalfMilestone=['half-race','half-next-event'].includes(contract?.kind);
+ const halfScoped=firstHalfMarket&&!firstHalfMilestone&&row.half_time_confirmed_at!=null&&
   row.half_time_first_seen_at!=null&&row.half_time_signature;
  const penaltyMarket=/\bpenalt(?:y|ies)\s+shootout\b/i.test(marketName)&&
   /\bwinning\s+margins?\b/i.test(marketName);
@@ -155,12 +160,13 @@ function evidenceSignature(row,status){
  const allCoverage=parseJson(row.coverage)??[];
  const allFacts=parseJson(row.event_facts)??[];
  const allStatistics=parseJson(row.statistics)??{};
- const coverage=halfScoped?[]:scoped?allCoverage.filter(item=>item?.[1]===event):allCoverage;
- const eventFacts=halfScoped?allFacts.filter(item=>{
+ const coverage=firstHalfMarket?[]:scoped?allCoverage.filter(item=>item?.[1]===event):allCoverage;
+ const firstHalfFacts=allFacts.filter(item=>{
   const phase=String(item?.[9]??'').toLowerCase().replace(/[^a-z0-9]/g,'');
   return ['1','h1','1h','1sthalf','firsthalf','first','period1'].includes(phase)&&
    (!scoped||item?.[2]===event)&&(event!=='card'||!cardColor||item?.[7]===cardColor);
- }).map(item=>item.slice(0,10)):scoped?allFacts.filter(item=>{
+ }).map(item=>item.slice(0,10));
+ const eventFacts=firstHalfMarket?firstHalfFacts:scoped?allFacts.filter(item=>{
   const kind=item?.[2];
   if(kind!==event)return false;
   return event!=='card'||!cardColor||item?.[7]===cardColor;
@@ -174,6 +180,10 @@ function evidenceSignature(row,status){
    signatureFirstSeenAt:row.half_time_signature_first_seen_at??null,
    confirmedAt:row.half_time_confirmed_at??null,
    statistics:halfStatistics};
+ }else if(firstHalfMilestone){
+  // First-half race/next-event decisions are anchored to H1 incidents and
+  // correction revision, not the cumulative match counters that continue in 2H.
+  result={firstHalfFacts:eventFacts};
  }else if(event==='goal'){
   result={source:row.result_source??null,home:row.home_score??null,away:row.away_score??null,
    ...(contract?.half===1||contract?.kind==='half-total'||contract?.kind==='period-goal-total'
@@ -210,12 +220,12 @@ function evidenceSignature(row,status){
     recordedAt:row.penalty_recorded_at??null}};
  }
  const live=parseJson(row.live_frame)??{};
- const framePair=halfScoped?{}:event==='card'?
+ const framePair=firstHalfMarket?{}:event==='card'?
   (cardColor?{[cardColor+'Card']:live.teams?.[cardColor+'Card']}:
    {yellowCard:live.teams?.yellowCard,redCard:live.teams?.redCard}):
   scoped?{[event]:live.teams?.[event]}:live.teams??{};
  const liveFrame={
-  source:halfScoped?'HALFTIME':live.source??null,
+  source:halfScoped?'HALFTIME':firstHalfMilestone?'FIRST_HALF':live.source??null,
   teams:framePair,
   // A 2H score/counter change must not restart a completed 1H market's hold.
   // A Dashboard correction still restarts it, regardless of which phase it was logged in.
@@ -230,7 +240,7 @@ function evidenceSignature(row,status){
    builderLegs:parseJson(row.builder_legs)
   },
   result,
-  coverage:penaltyMarket||halfScoped?[]:coverage,
+  coverage:penaltyMarket||firstHalfMarket?[]:coverage,
   eventFacts:penaltyMarket?[]:eventFacts,
   liveFrame:penaltyMarket?{}:liveFrame
  });
