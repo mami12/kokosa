@@ -80,6 +80,17 @@ assert.deepEqual(grouped.periods.extraTime.cards,{home:1,away:1});
 assert.deepEqual(grouped.periods.regularTime.fouls,{home:7,away:7});
 assert.deepEqual(grouped.periods.extraTime.fouls,{home:3,away:2});
 
+const mismatchedGoalScore=buildPeriodStatistics({
+ snapshots:[{phase:'extra_time_1',observed_clock_minute:105}],
+ eventFacts:[...facts,crossSourceDuplicate],coverage,
+ result:{...result,home_score:4},penaltyResult
+});
+assert.equal(mismatchedGoalScore.evidence.goalPhasesReconciled,false);
+assert.equal(mismatchedGoalScore.periods.regularTime.goals,undefined);
+assert.equal(mismatchedGoalScore.periods.extraTime.goals,undefined);
+assert.deepEqual(mismatchedGoalScore.periods.regularTime.corners,{home:4,away:2},
+ 'a goal mismatch must not erase independently reconciled corner counters');
+
 const enriched={
  ...result,
  statistics:{periods:grouped.periods},
