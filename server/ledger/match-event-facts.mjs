@@ -490,10 +490,15 @@ export function gradeHalfTotalFacts(contract,facts,{complete=false,cardColorsVer
   if(!Number.isSafeInteger(minute)||minute<0||minute>130||
      (seconds!==null&&(!Number.isFinite(seconds)||seconds<0))||
      !['home','away'].includes(fact?.team))return null;
-  const phase=String(fact?.phase??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  const rawPhase=String(fact?.phase??'').trim();
+  const phase=rawPhase.toLowerCase().replace(/[^a-z0-9]/g,'');
   let half;
-  if(first.has(phase)){if(minute>75)return null;half=1;}
-  else if(second.has(phase)){if(minute<45)return null;half=2;}
+  if(first.has(phase)||/^45\d{1,2}$/.test(phase)||/^45\s*\+\s*\d*$/i.test(rawPhase)){
+   if(minute>75)return null;half=1;
+  }
+  else if(second.has(phase)||/^90\d{1,2}$/.test(phase)||/^90\s*\+\s*\d*$/i.test(rawPhase)){
+   if(minute<45)return null;half=2;
+  }
   else if(phase)return null; // unknown phase, extra-time, penalties, etc
   else if(minute<45)half=1;
   else if(minute>45&&minute<=90)half=2;
