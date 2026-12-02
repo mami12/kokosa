@@ -126,6 +126,14 @@ if(sql.includes('from app_zizobet_match_incident z')){
     card_colors_verified:false,provider_event_id:'goal-24',event_kind:'goal',
     team:'home',minute:24,seconds:1450,player_name:'Test Scorer',card_color:null,
     own_goal:false,phase:'2'},
+   {match_id:123,coverage_provider:'zizobet-dashboard',coverage_kind:'goal',
+    through_minute:90,complete:false,confirmed_at:null,count_home:0,count_away:0,
+    card_colors_verified:false,dashboard_count_home:2,dashboard_count_away:1,
+    dashboard_yellow_home:null,dashboard_yellow_away:null,
+    dashboard_red_home:null,dashboard_red_away:null,dashboard_count_complete:true,
+    dashboard_count_confirmed_at:new Date(now).toISOString(),provider_event_id:null,
+    event_kind:null,team:null,minute:null,seconds:null,player_name:null,card_color:null,
+    own_goal:null,phase:null},
    {match_id:123,coverage_kind:'corner',through_minute:90,complete:true,
     confirmed_at:null,count_home:4,count_away:2,
     card_colors_verified:false,provider_event_id:'corner-31',event_kind:'corner',
@@ -204,7 +212,12 @@ assert.equal(queue.items[0].eventTimeline[6].minuteLabel,'90+4');
 assert.equal(queue.items[0].eventTimeline[6].verified,false,
  'The 90+4 native incident is visible but remains explicitly unconfirmed');
 assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='card').cardColorsVerified,true);
-assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='goal').countHome,2);
+assert.equal(queue.items[0].eventCoverage.find(item=>item.kind==='goal'&&item.provider==='zizobet').countHome,2);
+const dashboardGoalCoverage=queue.items[0].eventCoverage.find(item=>
+ item.kind==='goal'&&item.provider==='zizobet-dashboard');
+assert.equal(dashboardGoalCoverage.dashboardCountComplete,true,
+ 'Manual review exposes the independent Dashboard final-count proof');
+assert.deepEqual([dashboardGoalCoverage.dashboardCountHome,dashboardGoalCoverage.dashboardCountAway],[2,1]);
 assert.equal(queue.items[0].eventTimelineSource,'MULTI_PROVIDER');
 assert.ok(queue.items[0].eventTimeline.some(event=>event.provider==='fotmob'&&event.kind==='goal'&&event.verified===false),
  'FotMob goals are visible as advisory rows, not financial facts');
