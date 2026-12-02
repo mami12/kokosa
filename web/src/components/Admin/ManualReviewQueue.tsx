@@ -385,7 +385,6 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
   const providerLabels: Record<string, string> = {
     zizobet: 'ZIZOBET · burimi kryesor',
     'zizobet-dashboard': 'ZIZOBET DASHBOARD · numëruesi kryesor',
-    fotmob: 'FOTMOB · verifikim alternativ',
     livescore: 'LIVESCORE · verifikim alternativ',
     cloudbet: 'CLOUDBET · verifikim alternativ',
     worldcup26: 'WORLDCUP26 · arkiv alternativ'
