@@ -66,7 +66,7 @@ assert.equal(worldCupMetaIsFresh({lastSyncedAt:new Date(freshNow-6*60000).toISOS
 assert.equal(worldCupMetaIsFresh({},freshNow),false,'unknown metadata freshness must fail closed');
 
 const incidents=normalizeTriggeredIncidentPayload('livescore',fixture,{
- Tr1:1,Tr2:0,
+ Tr1:2,Tr2:0,
  Incs:{
   '1':[
    {IT:'G',Min:90,AddedMin:3,Aid:11,Pn:'Home Scorer',Sor:1},
