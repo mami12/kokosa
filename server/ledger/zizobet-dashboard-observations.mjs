@@ -117,7 +117,7 @@ function dashboardFrame(payload){
   source:'zizobet-dashboard',
   clock:minute==null?null:minute+(second==null?0:second/60),
   observedClock:{minute,second},
-  phase:payload.phase==='first'||payload.phase==='second'?payload.phase:null,
+  phase:['first','second','extra_time','extra_time_1','extra_time_2','penalties'].includes(payload.phase)?payload.phase:null,
   correctionRevision:asInt(payload.correctionRevision)??0,
   counts:{
    goal:score?score.home+score.away:null,
@@ -165,7 +165,9 @@ async function syncConfirmedDashboardFacts(client,matchId,{observedAt,clockMinut
    const normalizedPhase=String(row.phase??phase??'').toLowerCase();
    const factPhase=normalizedPhase==='first'?'H1':
     normalizedPhase==='second'?'H2':
-    normalizedPhase==='extra_time'?'ET':row.phase??null;
+    normalizedPhase==='extra_time'?'ET':
+    normalizedPhase==='extra_time_1'?'ET1':
+    normalizedPhase==='extra_time_2'?'ET2':row.phase??null;
    await client.query(`insert into app_match_event_fact
     (match_id,provider,provider_event_id,kind,team,minute,seconds,sequence,
      player_name,card_color,own_goal,phase,active,dashboard_observation_id,
@@ -305,7 +307,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
  const pair=(value)=>validPair(value)?{home:Number(value.home),away:Number(value.away)}:null;
  const score=pair(payload.score),corners=pair(payload.counters?.corner),
   yellow=pair(payload.counters?.yellow),red=pair(payload.counters?.red),fouls=pair(payload.counters?.foul);
- const phase=['first','second','extra_time','penalties'].includes(payload.phase)?payload.phase:null;
+ const phase=['first','second','extra_time','extra_time_1','extra_time_2','penalties'].includes(payload.phase)?payload.phase:null;
  const client=await database.connect();
  let stored=0,frames=0,snapshots=0;
  try{
