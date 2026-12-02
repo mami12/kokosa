@@ -44,7 +44,7 @@ const requestIds=[
 try{
  await db.exec(LEDGER_SQL);
  const player=(await runQuery(
-  "insert into app_user(username,password_hash,role,status,balance) values($1,'isolated','PLAYER','ACTIVE',500) returning id",
+  "insert into app_user(username,password_hash,role,status,balance) values($1,'isolated','PLAYER','ACTIVE',500) returning id,role,status,balance",
   [playerName]
  )).rows[0];
  const selections=[
