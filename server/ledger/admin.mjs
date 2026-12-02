@@ -171,6 +171,7 @@ async function settlementCheckSelections(matchIds, refreshAll) {
   const matches = [];
 
   for (const {current,quoted} of usable) {
+    try {
     const match = toClientMatch(quoted);
     if (!['LIVE', 'PREMATCH'].includes(match.status) || match.isSuspended || match.isHidden) throw badRequest('Zgjidh vetëm ndeshje aktive live ose para fillimit.');
     const isLiveMatch = match.status === 'LIVE' || current.service === 'LIVE' || current.live === true;
@@ -211,8 +212,15 @@ async function settlementCheckSelections(matchIds, refreshAll) {
         selections.push({ outcomeId: outcome.id, oddsAtPlacement: Number(outcome.odds) });
       }
     }
+    // A fixture with no active quotes is not useful for this run. Keep the
+    // other selected fixture instead of failing the whole preview.
+    if (!selections.length) continue;
     matches.push({id:match.id,name:`${match.homeTeam?.name ?? match.homeTeam ?? ''} vs ${match.awayTeam?.name ?? match.awayTeam ?? ''}`.trim(),status:match.status,marketCount:selectedMarkets.size,selections});
+    } catch (error) {
+      console.warn('[settlement-check] skipping unusable fixture', current.match_id ?? current.id, '-', error?.message);
+    }
   }
+  if (!matches.length) throw badRequest('Asnjëra nga ndeshjet nuk dha kuota aktive për kontroll.');
   return matches;
 }
 
