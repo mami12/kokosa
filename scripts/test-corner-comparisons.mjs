@@ -90,4 +90,26 @@ const execute=async(sql,args)=>{
 assert.equal(await gradeStoredEventContract({id:'00000000-0000-4000-8000-000000000003',
  match_id:99,live_contract:half},{home_score:2,away_score:0,corners_home:4,corners_away:2},
  {execute}),'WON','Verified 1H/2H corner counts settle draw of halves');
+// Zizobet's "1st Half - Cornerbet" is the same 1/X/2 market family,
+ // but it must use only the first-half corner chronology (45+ included).
+for(const [selection,expected] of [
+ ['1','WON'],['X','LOST'],['2','LOST']
+]){
+ const contract=liveContract({market_name:'1st Half - Cornerbet',outcome_name:selection});
+ assert.deepEqual({kind:contract?.kind,event:contract?.event,mode:contract?.mode,
+  half:contract?.half,side:contract?.side,drawOffered:contract?.drawOffered},
+  {kind:'corner-comparison',event:'corner',mode:'period-result',
+   half:1,side:selection==='1'?'home':selection==='2'?'away':'none',drawOffered:true});
+ assert.equal(gradeCornerComparisonFacts(contract,events,{complete:true}),expected,
+  'First-half Cornerbet '+selection);
+}
+const firstHalfCornerbetDraw=liveContract({market_name:'1st Half - Cornerbet',outcome_name:'X'});
+assert.equal(gradeCornerComparisonFacts(firstHalfCornerbetDraw,[
+ {team:'home',minute:12,phase:'H1'},
+ {team:'away',minute:26,phase:'H1'},
+ {team:'home',minute:45,phase:'H1'},
+ {team:'away',minute:47,phase:'H1'}
+],{complete:true}),'WON',
+ 'Cornerbet draw is decided from the two first-half teams only');
+
 console.log('PASS most corners by half, team wins corners both halves, corners 1X2 and quoted draw variants');
