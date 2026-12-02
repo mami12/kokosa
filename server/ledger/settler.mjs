@@ -55,6 +55,7 @@ import {isBookingBetMarket,gradeBookingBet} from './bookingbet.mjs';
 import {verifyAutomaticSettlementBatch,AUTO_SETTLEMENT_HOLD_MS,AUTO_SETTLEMENT_RECHECK_MS,AUTO_SETTLEMENT_MAX_GAP_MS} from './auto-settlement-verification.mjs';
 import {reconcileZizobetDashboardFinalObservations,reconcileZizobetDashboardPenaltyResults} from './zizobet-dashboard-observations.mjs';
 import {isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin} from './penalty-shootout.mjs';
+import {pendingEvidenceReason as resolvePendingEvidenceReason} from './market-evidence-requirements.mjs';
 
 const legacyHandicapResult=(line,result)=>{
  const saved=line?.live_contract?.kind==='score-handicap'?line.live_contract:null;
@@ -2000,7 +2001,7 @@ async function mapLimit(items,limit,fn){
  * The codes deliberately describe unproven prerequisites, not a guessed cause.
  */
 export function pendingEventReason(line,result){
- const contract=line?.live_contract;
+ const contract=line?.live_contract??line?.accepted_contract;
  if(!result)return 'FINAL_RESULT_OR_LIVE_FACTS_UNVERIFIED';
  if(!contract){
   const name=String(line?.market_name??'').toLowerCase();
@@ -2008,15 +2009,9 @@ export function pendingEventReason(line,result){
    return 'NO_LIVE_CONTRACT';
   return 'NO_SETTLEMENT_RULE';
  }
- if(contract.kind==='player-goal')return 'PLAYER_IDENTITY_OR_PARTICIPATION_UNVERIFIED';
- if(contract.kind==='half-first-event')return 'FIRST_HALF_EVENT_PHASE_OR_COVERAGE_UNVERIFIED';
- if(['sequence','race','nth-time','team-nth-time','lead-up','interval-handicap','window-first-event','window-parity'].includes(contract.kind))
-   return 'EVENT_ORDER_OR_COVERAGE_UNVERIFIED';
  if(contract.kind==='interval-result'||contract.startExclusive===true)
-   return 'EVENT_SECOND_OR_COVERAGE_UNVERIFIED';
- if(contract.event==='card'&&contract.cardColor)
-   return 'CARD_COLOR_OR_TIMELINE_UNVERIFIED';
- return 'EVENT_TIMELINE_OR_TOTAL_UNVERIFIED';
+  return 'EVENT_SECOND_OR_COVERAGE_UNVERIFIED';
+ return resolvePendingEvidenceReason(line,result);
 }
 async function recordPendingReasons(items,runQuery=query){
  const grouped=new Map();
