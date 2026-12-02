@@ -58,18 +58,21 @@ function fakeDatabase(){
    }
    if(sql.startsWith('insert into app_zizobet_dashboard_observation')){
     const [matchId,key,observationType,kind,team,color,observedAt,clockMinute,clockSecond,
-     beforeCount,afterCount,ordinal,phase,displayMinute,status,canonicalEventId,primarySource,payload]=args;
+     beforeCount,afterCount,ordinal,phase,displayMinute,eventMinute,eventSeconds,
+     status,canonicalEventId,primarySource,payload]=args;
     if(observations.some(row=>row.observation_key===key))return {rowCount:0,rows:[]};
     const row={id:observations.length+1,match_id:Number(matchId),observation_key:key,
      observation_type:observationType,kind,team,card_color:color,observed_at:observedAt,
      observed_clock_minute:clockMinute,observed_clock_second:clockSecond,
      before_count:beforeCount,after_count:afterCount,counter_ordinal:ordinal,phase,
-     display_minute:displayMinute,minute_source:'zizobet_dashboard',
-     event_minute:null,event_seconds:null,provider_event_id:null,player_name:null,
+     display_minute:displayMinute,event_minute:eventMinute,event_seconds:eventSeconds,
+     minute_source:'zizobet_dashboard',provider_event_id:null,player_name:null,
      retracted_at:null,retraction_reason:null,status,confirmation_source:null,
      canonical_event_id:canonicalEventId,primary_source:primarySource,
      final_confirmation:null,final_confirmed_at:null,payload:JSON.parse(payload)};
     observations.push(row);
+    return {rowCount:1,rows:[{id:row.id}]};
+   }
     return {rowCount:1,rows:[{id:row.id}]};
    }
    if(sql.startsWith('select id,kind,card_color,observed_at')||sql.startsWith('select id,kind,team,card_color,observed_at')){
@@ -472,7 +475,11 @@ assert.equal(finalGoal.final_confirmation,'RESULT_FT+ZIZOBET_FINAL_STATS');
 assert.equal(finalGoal.final_confirmed_at,'2026-12-01T09:00:00.000Z');
 assert.equal(finalGoal.canonical_event_id,'zizobet:8804:goal:home:none:1');
 assert.equal(finalGoal.display_minute,95);
-assert.equal(finalGoal.event_minute,null);
+assert.equal(finalGoal.event_minute,95,
+ 'The Dashboard event clock is stored as event minute, not just a display label');
+assert.equal(finalGoal.event_seconds,95*60,
+ 'Dashboard event seconds preserve the match-clock timestamp');
+assert.equal(finalGoal.minute_source,'zizobet_dashboard');
 assert.equal(finalGoal.provider_event_id,null);
 
 // 8. Aggregate count corrections can be reconciled against authoritative FT totals,
