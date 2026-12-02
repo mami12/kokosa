@@ -932,6 +932,7 @@ export function hasRequiredSettlementEvidence(line, result) {
   // coincidentally similar legacy market-name fallback.
   if(line?.accepted_contract?.settlementHold)
     return (gradeHeldNativeCombo(line,result)??gradeVerifiedHeldNativeFinalRule(line,result))!==null;
+  if(line?.live_contract?.kind==='card-comparison'||line?.live_contract?.phaseScoped===true)return false;
   line=withFrozenPeriod(line);
   line={...line,market_name:String(line.market_name??'').replace(/^\s*\*+\s*/,'').trim()};
   const aggregateCornerStatus=gradeFinalAggregateCornerTotal(line,result);
@@ -1090,6 +1091,9 @@ export function gradeLine(line, result) {
   if(String(result?.source??'').toUpperCase()==='FEED'&&settlementStatisticFields(line).length&&!result?._zizobetVerified)return null;
   if(line?.accepted_contract?.settlementHold)
     return gradeHeldNativeCombo(line,result)??gradeVerifiedHeldNativeFinalRule(line,result);
+  // Phase-scoped clock contracts and card comparisons are graded only by the
+  // verified primary event-fact ledger, never by legacy final-score fallbacks.
+  if(line?.live_contract?.kind==='card-comparison'||line?.live_contract?.phaseScoped===true)return null;
   line=withFrozenPeriod(line);
   line={...line,market_name:String(line.market_name??'').replace(/^\s*\*+\s*/,'').trim()};
   if(isBookingBetMarket(line))return gradeBookingBet(line,result);

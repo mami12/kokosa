@@ -32,8 +32,19 @@ for(const example of [
  line('Total home team corners in minutes 16-20 and penalties'),
  {...line('Total home team corners in minutes 16-20'),period:2},
  line(homeName,'Mystery'),
- line('30:00 - 45+ min. - Total home team corners (0.5)')
 ])assert.equal(liveContract(example),null,'Fail closed: '+example.market_name);
+
+const stoppageHome=liveContract(line('30:00 - 45+ min. - Total home team corners (0.5)'));
+assert.deepEqual({
+ kind:stoppageHome?.kind,event:stoppageHome?.event,side:stoppageHome?.side,
+ from:stoppageHome?.from,to:stoppageHome?.to,half:stoppageHome?.half,
+ phaseScoped:stoppageHome?.phaseScoped,stoppageEnd:stoppageHome?.stoppageEnd,
+ choice:stoppageHome?.choice,threshold:stoppageHome?.threshold
+},{
+ kind:'window-total',event:'corner',side:'home',from:30,to:45,half:1,
+ phaseScoped:true,stoppageEnd:true,choice:'over',threshold:0.5
+},'A team-specific 30:00-45+ corner total is a first-half phase-scoped interval');
+
 
 const at=Date.parse('2026-11-08T17:15:00Z');
 const prematch={service:'PREMATCH',start_at:'2030-01-01T19:00:00Z',home:'Viktoria Plzen',away:'Sparta Prague'};

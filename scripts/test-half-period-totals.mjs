@@ -95,6 +95,24 @@ const yellow=liveContract(bet('1st half - Yellow cards Home team (1.5)','Over','
 assert.equal(gradeHalfTotalFacts(yellow,cards,{complete:true,cardColorsVerified:true}),'WON');
 assert.equal(gradeHalfTotalFacts(yellow,cards,{complete:true,cardColorsVerified:false}),null,
   'Color-scoped cards require independently verified card color');
+const stoppageFacts=[
+ {team:'home',minute:40,phase:'1H',card_color:'yellow'},
+ {team:'home',minute:47,phase:'45+2',card_color:'yellow'},
+ {team:'away',minute:58,phase:'2H',card_color:'yellow'},
+ {team:'away',minute:92,phase:'90+2',card_color:'yellow'}
+];
+assert.equal(gradeHalfTotalFacts(yellow,stoppageFacts,
+ {complete:true,cardColorsVerified:true}),'WON',
+ '45+2 yellow card belongs to first-half totals');
+const secondHalfYellow=liveContract(bet('2nd half - Yellow cards (0.5)','Over','0.5',2));
+assert.equal(gradeHalfTotalFacts(secondHalfYellow,stoppageFacts,
+ {complete:true,cardColorsVerified:true}),'WON',
+ '90+2 yellow card belongs to second-half totals');
+const secondHalfRed=liveContract(bet('2nd half - Red cards (0.5)','Over','0.5',2));
+assert.equal(gradeHalfTotalFacts(secondHalfRed,stoppageFacts,
+ {complete:true,cardColorsVerified:true}),'LOST',
+ '45+2 red card must not inflate second-half red-card totals');
+
 
 const makeDB=({facts=corners,complete=true,verified=true,event='corner'}={})=>{
  const count=side=>facts.filter(f=>f.team===side).length;

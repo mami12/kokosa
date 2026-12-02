@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {LEDGER_SQL} from '../server/ledger/schema.mjs';
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
-import {parseIntervalCount,parseNumberedGoalWindow} from '../server/ledger/live-contract-rules.mjs';
+import {parseIntervalCount,parseNumberedGoalWindow,parseClockWindowTotal} from '../server/ledger/live-contract-rules.mjs';
 
 const db=new PGlite();
 const observed=new Date('2026-11-12T20:00:00Z');
@@ -173,5 +173,63 @@ try{
  assert.equal(await grade(overBand),'LOST','four goals already exceed the upper bound of 1-3');
  checked++;
 
- console.log('PASS '+checked+' LIVE PostgreSQL grading checks: purchased event baselines, four kinds, total-vs-ordinal, and 90-0');
+ 
+ // Clock-formatted stoppage windows must include their own 45+/90+ incidents,
+ // while excluding events from the opposite half. This exercises the real
+ // PostgreSQL event-fact grader, not just parser acceptance.
+ const addPhased=async(match,event,key,team,minute,phase)=>{
+  await run("insert into app_match_event_fact\n   (match_id,provider,provider_event_id,kind,team,minute,seconds,phase,active)\n   values($1,'zizobet',$2,$3,$4,$5,$6,$7,true)",
+   [match,key,event,team,minute,minute*60+12,phase]);
+ };
+ const completeCoverage=async(match,event,home,away,through)=>{
+  await setCoverage(match,event,home,away,through);
+  await run("update app_match_event_coverage set complete=true\n   where match_id=$1 and provider='zizobet' and kind=$2",[match,event]);
+ };
+ const gradeFinal=(line,result)=>gradeStoredEventContract(line,result,{execute:run});
+
+ const firstStoppage=97013;
+ await run('insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)',[firstStoppage,observed]);
+ await addPhased(firstStoppage,'corner','h1-32','home',32,'1H');
+ await addPhased(firstStoppage,'corner','h1-45plus2','away',47,'45+2');
+ await addPhased(firstStoppage,'corner','h2-58','home',58,'2H');
+ await addPhased(firstStoppage,'corner','h2-90plus2','away',92,'90+2');
+ await completeCoverage(firstStoppage,'corner',2,2,92);
+ const firstHalfWindow=parseClockWindowTotal({market_name:'30:00 - 45+ min. - Total corners',
+  outcome_name:'Over',line:'1.5'});
+ assert.deepEqual({kind:firstHalfWindow?.kind,from:firstHalfWindow?.from,to:firstHalfWindow?.to,
+  half:firstHalfWindow?.half,phaseScoped:firstHalfWindow?.phaseScoped,stoppageEnd:firstHalfWindow?.stoppageEnd},
+  {kind:'window-total',from:30,to:45,half:1,phaseScoped:true,stoppageEnd:true});
+ const cornerResult={source:'ZIZOBET',home_score:0,away_score:0,corners_home:2,corners_away:2};
+ assert.equal(await gradeFinal({id,match_id:firstStoppage,live_contract:firstHalfWindow},cornerResult),'WON',
+  '45+2 corner belongs to the first-half 30:00–45+ interval');
+ const firstHalfUnder=parseClockWindowTotal({market_name:'30:00 - 45+ min. - Total corners',
+  outcome_name:'Under',line:'2.5'});
+ assert.equal(await gradeFinal({id,match_id:firstStoppage,live_contract:firstHalfUnder},cornerResult),'WON',
+  'H2 and 90+ corners do not inflate the first-half Under total');
+ const firstHalfOver=parseClockWindowTotal({market_name:'30:00 - 45+ min. - Total corners',
+  outcome_name:'Over',line:'2.5'});
+ assert.equal(await gradeFinal({id,match_id:firstStoppage,live_contract:firstHalfOver},cornerResult),'LOST',
+  'The first-half interval closes against its own two confirmed corners, not whole-match corners');
+ checked+=3;
+
+ const secondStoppage=97014;
+ await run('insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)',[secondStoppage,observed]);
+ await addPhased(secondStoppage,'goal','h2-82','home',82,'2H');
+ await addPhased(secondStoppage,'goal','h2-90plus2','away',92,'90+2');
+ await completeCoverage(secondStoppage,'goal',1,1,92);
+ const secondHalfWindow=parseClockWindowTotal({market_name:'75:00 - 90+ min. - Total goals',
+  outcome_name:'Over',line:'1.5'});
+ assert.deepEqual({kind:secondHalfWindow?.kind,from:secondHalfWindow?.from,to:secondHalfWindow?.to,
+  half:secondHalfWindow?.half,phaseScoped:secondHalfWindow?.phaseScoped,stoppageEnd:secondHalfWindow?.stoppageEnd},
+  {kind:'window-total',from:75,to:90,half:2,phaseScoped:true,stoppageEnd:true});
+ const goalResult={source:'ZIZOBET',home_score:1,away_score:1};
+ assert.equal(await gradeFinal({id,match_id:secondStoppage,live_contract:secondHalfWindow},goalResult),'WON',
+  '90+2 goal belongs to the second-half 75:00–90+ interval');
+ const secondHalfUnder=parseClockWindowTotal({market_name:'75:00 - 90+ min. - Total goals',
+  outcome_name:'Under',line:'2.5'});
+ assert.equal(await gradeFinal({id,match_id:secondStoppage,live_contract:secondHalfUnder},goalResult),'WON',
+  'The 75:00–90+ Under uses only the second-half and stoppage chronology');
+ checked+=2;
+
+console.log('PASS '+checked+' LIVE PostgreSQL grading checks: purchased event baselines, four kinds, total-vs-ordinal, and 90-0');
 }finally{await db.close();}

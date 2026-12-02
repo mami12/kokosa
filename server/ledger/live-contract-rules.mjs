@@ -6,6 +6,7 @@ import {goalTotalContract} from './goal-total-contract.mjs';
 import {parseParityMarket} from './parity-markets.mjs';
 import {parseMultiCornerContract} from './multi-corners.mjs';
 import {parseCornerComparison} from './corner-comparisons.mjs';
+import {parseCardComparison} from './card-comparisons.mjs';
 import {parseHandicapContract} from './handicap-contracts.mjs';
 import {parsePlayerOrdinalScorer} from './player-ordinal-scorer.mjs';
 import {parsePlayerGoalSpecial} from './player-goal-specials.mjs';
@@ -220,30 +221,72 @@ export function parseOrdinalGoalTime(line,counts={}){
  * A period/result is scored ONLY from goals in that interval, from the full
  * primary timeline, once its ending second has elapsed and goals reconcile.
  */
+/** Normalize clock-based market windows without collapsing 45+/90+ into the next half. */
+function clockWindowBounds(title){
+ const m=String(title??'').match(/^(\d{1,3}):([0-5]\d)\s*[-–]\s*(?:(\d{1,3}):([0-5]\d)|(45|90)\+)\s*min\.?/);
+ if(!m||m[2]!=='00')return null;
+ const from=Number(m[1]);
+ let to,half,stoppageEnd=false;
+ if(m[5]!=null){
+  const boundary=Number(m[5]);
+  if(boundary===45&&from<45){half=1;to=45;stoppageEnd=true;}
+  else if(boundary===90&&from>45&&from<90){half=2;to=90;stoppageEnd=true;}
+  else return null;
+ }else{
+  if(m[4]!=='59')return null;
+  to=Number(m[3]);
+  if(from<45&&to<45)half=1;
+  else if(from===45&&to<60)half=null; // The bucket can contain 45+ from 1H and the start of 2H.
+  else if(from>45&&from<90&&to>=from&&to<=90)half=2;
+  else return null;
+ }
+ if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<from)return null;
+ return {from,to,half,stoppageEnd};
+}
 export function parseTimedResultMarket(line){
  const raw=norm(line.market_name??line.marketName??line.name);
- // Relative 2H intervals need a separately verified period clock. Do not
- // silently map 00:00 to the first half of an already-started second half.
- const title=raw.replace(/^(?:1st|first) half\s*[-–:.]\s*/,'');
+ const side=sideOf(line.outcome_name??line.outcomeName)??sideOf(line.outcome_key??line.outcomeKey);
+ if(!side)return null;
+ const clock=clockWindowBounds(raw);
+ if(clock&&/\s[-–]\s*(?:result|1x2)$/.test(raw)){
+  return {version:1,kind:'interval-result',event:'goal',side,
+   fromSeconds:clock.from*60,
+   toExclusiveSeconds:(clock.to+1)*60,
+   ...(clock.half==null?{}:{half:clock.half,phaseScoped:true}),
+   ...(clock.stoppageEnd?{from:clock.from,to:clock.to,stoppageEnd:true}:{})};
+ }
+ const elapsed=elapsedMinuteBand(raw);
+ if(elapsed&&/\s[-–]\s*(?:result|1x2)$/.test(raw)){
+  return {version:1,kind:'interval-result',event:'goal',side,
+   fromSeconds:elapsed.from*60,toExclusiveSeconds:(elapsed.to+1)*60,
+   ...(elapsed.half==null?{}:{half:elapsed.half,phaseScoped:true})};
+ }
+ // "Match Result after N Minutes" is a score-at-time contract over the first N
+ // complete minute buckets, not an ordinary full-time result alias.
+ const after=raw.match(/^(?:match\s+)?result after (\d{1,3}) minutes?$/);
+ if(after){
+  const minutes=Number(after[1]);
+  if(!Number.isInteger(minutes)||minutes<1||minutes>90)return null;
+  return {version:1,kind:'interval-result',event:'goal',side,
+   fromSeconds:0,toExclusiveSeconds:minutes*60,
+   ...(minutes<45?{half:1,phaseScoped:true}:{})};
+ }
+ const title=raw.replace(/^(?:1st|first) half\s*[-–:.]?\s*/,'');
  if(/^(?:2nd|second) half\b/.test(title))return null;
  const match=title.match(/^(?:(\d{1,3}):([0-5]\d)|(\d{1,3}))\s*[-–]\s*(\d{1,3}):([0-5]\d)\s*(?:min(?:ute)?s?\.?)?\s*[-–]\s*(?:result|1x2)$/);
  if(match){
   const from=match[3]!=null?(Number(match[3])===1?0:(Number(match[3])-1)*60):Number(match[1])*60+Number(match[2]);
   const end=Number(match[4])*60+Number(match[5])+1;
-  if(from>=0&&end>from&&end<=130*60&&from%60===0&&end%60===0){
-   const side=sideOf(line.outcome_name??line.outcomeName)??sideOf(line.outcome_key??line.outcomeKey);
-   if(side)return {version:1,kind:'interval-result',event:'goal',side,fromSeconds:from,toExclusiveSeconds:end};
-  }
+  if(from>=0&&end>from&&end<=130*60&&from%60===0&&end%60===0)
+   return {version:1,kind:'interval-result',event:'goal',side,fromSeconds:from,toExclusiveSeconds:end};
  }
  const alt=title.match(/^(?:(\d{1,2})\s*minutes?\s*[-–]\s*)?result(?:\s+from)?\s+(?:(\d{1,3}):([0-5]\d)|first value)\s*(?:to|[-–])\s*(?:(\d{1,3}):([0-5]\d)|second value(?::00)?)\s*min/);
  if(alt){
   const width=alt[1]?Number(alt[1]):10;
   const from=alt[2]!=null?Number(alt[2])*60+Number(alt[3]):0;
   const end=alt[4]!=null?Number(alt[4])*60+Number(alt[5]):from+width*60;
-  if(from>=0&&end>from&&end<=130*60){
-   const side=sideOf(line.outcome_name??line.outcomeName)??sideOf(line.outcome_key??line.outcomeKey);
-   if(side)return {version:1,kind:'interval-result',event:'goal',side,fromSeconds:from,toExclusiveSeconds:end};
-  }
+  if(from>=0&&end>from&&end<=130*60)
+   return {version:1,kind:'interval-result',event:'goal',side,fromSeconds:from,toExclusiveSeconds:end};
  }
  return null;
 }
@@ -412,6 +455,60 @@ export function parseIntervalCount(line) {
   choice:'atLeast',target:Number(atLeast[1])};
  return null;
 }
+/** Zizobet also quotes elapsed-clock bands as "1 - 14:59 min.". */
+function elapsedMinuteBand(name){
+ const m=String(name??'').match(/^(\d{1,3})\s*[-–]\s*(\d{1,3}):([0-5]\d)\s*min\.?/);
+ if(!m||m[3]!=='59')return null;
+ const start=Number(m[1]),end=Number(m[2]);
+ if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<1||end<start||end>90)return null;
+ const from=start===1?0:start-1;
+ const to=end;
+ const half=from<45&&to<45?1:from>45&&to<=90?2:null;
+ return {from,to,half};
+}
+export function parseElapsedClockTotal(line){
+ const name=norm(line.market_name??line.marketName??line.name);
+ const m=name.match(/^(\d{1,3})\s*[-–]\s*(\d{1,3}):([0-5]\d)\s*min\.?\s*[-–]\s*(?:(home|away)\s+team\s+)?(total|goals?|corners?|cards?)(?:\s+(home|away)\s+team)?$/);
+ if(!m||m[3]!=='59'||m[4]&&m[6])return null;
+ const band=elapsedMinuteBand(name);
+ if(!band)return null;
+ const side=m[4]??m[6],event=/^total$/.test(m[5])?'goal':typeOf(m[5]);
+ if(!event||!['goal','corner','card'].includes(event))return null;
+ const label=norm(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
+ const rawLine=number(line.line??line.specifier);
+ const over=label.match(/^over(?:\s+(\d+(?:[.,]\d+)?))?$/);
+ const under=label.match(/^under(?:\s+(\d+(?:[.,]\d+)?))?$/);
+ if(over||under){
+  const named=number((over??under)[1]?.replace(',','.'));
+  const values=[named,rawLine].filter(v=>v!==null);
+  if(!values.length||values.some(v=>v!==values[0])||values[0]<0||
+     values[0]>300||!Number.isInteger(values[0]*2))return null;
+  return {version:1,kind:'window-total',event,...(side?{side}:{}),...band,
+   choice:over?'over':'under',threshold:values[0],...(band.half==null?{}:{phaseScoped:true})};
+ }
+ const exact=label.match(/^(?:exact(?:ly)?\s+)?(\d{1,3})$/);
+ if(exact)return {version:1,kind:'window-total',event,...(side?{side}:{}),...band,
+  choice:'exact',target:Number(exact[1]),...(band.half==null?{}:{phaseScoped:true})};
+ const range=label.match(/^(\d{1,3})\s*(?:-|–|—|to)\s*(\d{1,3})$/);
+ if(range&&Number(range[2])>=Number(range[1]))return {
+  version:1,kind:'window-total',event,...(side?{side}:{}),...band,
+  choice:'range',min:Number(range[1]),max:Number(range[2]),...(band.half==null?{}:{phaseScoped:true})
+ };
+ const atLeast=label.match(/^(\d{1,3})\s*(?:\+|or more)$/);
+ if(atLeast)return {version:1,kind:'window-total',event,...(side?{side}:{}),...band,
+  choice:'atLeast',target:Number(atLeast[1]),...(band.half==null?{}:{phaseScoped:true})};
+ return null;
+}
+export function parseElapsedClockEvent(line){
+ const name=norm(line.market_name??line.marketName??line.name);
+ const m=name.match(/^(\d{1,3})\s*[-–]\s*(\d{1,3}):([0-5]\d)\s*min\.?\s*[-–]\s*(goals?|corners?|cards?|bookings?)$/);
+ if(!m||m[3]!=='59')return null;
+ const band=elapsedMinuteBand(name),event=typeOf(m[4]),choice=yesNo(line);
+ if(!band||!event||!['goal','corner','card'].includes(event)||choice===null)return null;
+ return {version:1,kind:'window',event,choice,...band,normalTimeOnly:true,
+  ...(band.half==null?{}:{phaseScoped:true})};
+}
+
 /** Provider clock-window totals: accept ONLY complete, minute-aligned intervals.
  * For example 30:00–39:59 equals the closed buckets 30..39. Do not interpret
  * 45+ or 90+ as a numeric end: injury time requires separately verified phase
@@ -419,24 +516,63 @@ export function parseIntervalCount(line) {
  */
 export function parseClockWindowTotal(line){
  const name=norm(line.market_name??line.marketName??line.name);
- const m=name.match(/^(\d{1,3}):([0-5]\d)\s*[-–]\s*(\d{1,3}):([0-5]\d)\s*min\.?\s*[-–]\s*(?:total\s+)?(?:(home|away)\s+team\s+)?(goals?|corners?|cards?|fouls?|offsides?)(?:\s+(home|away)\s+team)?\s*(?:\((\d+(?:[.,]\d+)?)\))?$/);
- if(!m||m[2]!=='00'||m[4]!=='59'||(m[5]&&m[7]))return null;
- const from=Number(m[1]),to=Number(m[3]);
- // 45+ first-half injury time can overlap ordinary absolute minute 45;
- // no reliable period attribution currently exists for this market family.
- if(from<0||to<from||to>=45)return null;
- const event=typeOf(m[6]),side=m[5]??m[7],label=norm(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
- if(!event||!['goal','corner','card','foul'].includes(event))return null;
+ const m=name.match(/^(\d{1,3}):([0-5]\d)\s*[-–]\s*(?:(\d{1,3}):([0-5]\d)|(45|90)\+)\s*min\.?\s*[-–]\s*(?:total\s+)?(?:(home|away)\s+team\s+)?(goals?|corners?|cards?|fouls?|offsides?)(?:\s+(home|away)\s+team)?\s*(?:\((\d+(?:[.,]\d+)?)\))?$/);
+ if(!m||m[2]!=='00'||m[6]&&m[8])return null;
+ const from=Number(m[1]),end=m[5]!=null?Number(m[5]):Number(m[3]);
+ let half,stoppageEnd=false,to;
+ if(m[5]!=null){
+  const boundary=Number(m[5]);
+  if(boundary===45&&from<45){half=1;to=45;stoppageEnd=true;}
+  else if(boundary===90&&from>45&&from<90){half=2;to=90;stoppageEnd=true;}
+  else return null;
+ }else{
+  if(m[4]!=='59'||!Number.isSafeInteger(end)||end<from)return null;
+  to=end;
+  if(from<45&&to<45)half=1;
+  else if(from===45&&to<60)half=null; // The bucket can contain 45+ from 1H and the start of 2H.
+  else if(from>45&&from<90&&to>=from&&to<=90)half=2;
+  else return null;
+ }
+ const side=m[6]??m[8],event=typeOf(m[7]);
+ if(!event||!['goal','corner','card'].includes(event))return null;
+ const label=norm(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
  const over=label.match(/^over(?:\s+(\d+(?:[.,]\d+)?))?$/);
  const under=label.match(/^under(?:\s+(\d+(?:[.,]\d+)?))?$/);
  if(!over&&!under)return null;
  const named=(over??under)[1],raw=line.line??line.specifier;
  const supplied=raw!=null&&String(raw).trim()!==''?raw:null;
- const threshold=number(String(named??supplied??m[8]??'').replace(',','.'));
- const inTitle=number(String(m[8]??'').replace(',','.'));
+ const threshold=number(String(named??supplied??m[9]??'').replace(',','.'));
+ const inTitle=number(String(m[9]??'').replace(',','.'));
  if(threshold===null||threshold<0||threshold>300||!Number.isInteger(threshold*2)||
     (inTitle!==null&&inTitle!==threshold))return null;
- return {version:1,kind:'window-total',event,...(side?{side}:{}),from,to,choice:over?'over':'under',threshold};
+ return {version:1,kind:'window-total',event,...(side?{side}:{}),from,to,
+  choice:over?'over':'under',threshold,...(half==null?{}:{half,phaseScoped:true}),
+  ...(stoppageEnd?{stoppageEnd:true}:{})};
+}
+/** YES/NO clock windows such as "15:00 - 29:59 min. - Goal". */
+export function parseClockWindowEvent(line){
+ const name=norm(line.market_name??line.marketName??line.name);
+ const m=name.match(/^(\d{1,3}):([0-5]\d)\s*[-–]\s*(?:(\d{1,3}):([0-5]\d)|(45|90)\+)\s*min\.?\s*[-–]\s*(goals?|corners?|cards?|bookings?)$/);
+ if(!m||m[2]!=='00')return null;
+ const from=Number(m[1]),end=m[5]!=null?Number(m[5]):Number(m[3]);
+ let half,stoppageEnd=false,to;
+ if(m[5]!=null){
+  const boundary=Number(m[5]);
+  if(boundary===45&&from<45){half=1;to=45;stoppageEnd=true;}
+  else if(boundary===90&&from>45&&from<90){half=2;to=90;stoppageEnd=true;}
+  else return null;
+ }else{
+  if(m[4]!=='59'||!Number.isSafeInteger(end)||end<from)return null;
+  to=end;
+  if(from<45&&to<45)half=1;
+  else if(from===45&&to<60)half=null; // The bucket can contain 45+ from 1H and the start of 2H.
+  else if(from>45&&from<90&&to>=from&&to<=90)half=2;
+  else return null;
+ }
+ const event=typeOf(m[6]),choice=yesNo(line);
+ if(!event||!['goal','corner','card'].includes(event)||choice===null)return null;
+ return {version:1,kind:'window',event,choice,from,to,
+  ...(half==null?{}:{half,phaseScoped:true}),normalTimeOnly:true,...(stoppageEnd?{stoppageEnd:true}:{})};
 }
 /** Explicit full-match yellow/red card totals. The two colors never share a
  * counter when freezing the wager or grading it in PostgreSQL. */
@@ -453,6 +589,10 @@ export function parseColorCardCount(line) {
   const threshold=number(String(value[1]??line.line??line.specifier??'').replace(',','.'));
   if(threshold===null||threshold<0||threshold>300||!Number.isInteger(threshold*2))return null;
   return {version:1,kind:over?'over':'under',event:'card',cardColor:match[1],threshold};
+ }
+ if(match[1]==='red'&&['yes','no','po','jo'].includes(label)){
+  const yes=['yes','po'].includes(label);
+  return {version:1,kind:yes?'atLeast':'exact',event:'card',cardColor:'red',target:yes?1:0};
  }
  const exact=label.match(/^(?:exact(?:ly)?\s+)?(\d{1,3})$/);
  if(exact)return {version:1,kind:'exact',event:'card',cardColor:match[1],target:Number(exact[1])};
@@ -612,13 +752,12 @@ export function parseTeamCountMarket(line){
  name=name.replace(/^(?:full time|match)\s*[-–.:]?\s*/,'');
  const m=name.match(/^(?:total\s+)?(home(?: team)?|away(?: team)?|team [12])\s+(?:total\s+)?(?:(yellow|red)\s+)?(goals?|corners?|cards?|fouls?)(?:\s+(?:total|over\s*\/\s*under))?(?:\s*\((\d+(?:[.,]\d+)?)\))?$/) ??
   name.match(/^(?:total\s+)?(?:(yellow|red)\s+)?(goals?|corners?|cards?|fouls?)\s+(home(?: team)?|away(?: team)?|team [12])(?:\s+(?:total|over\s*\/\s*under))?(?:\s*\((\d+(?:[.,]\d+)?)\))?$/) ??
-  // Some native Zizobet names put the threshold after the team without
-  // parentheses, e.g. "Total Corners awayteam 2.5".
-  name.match(/^(?:total\s+)?(?:(yellow|red)\s+)?(goals?|corners?|cards?|fouls?)\s+(home(?: team)?|away(?: team)?|team [12])(?:\s+(?:total|over\s*\/\s*under))?\s+(\d+(?:[.,]\d+)?)$/); if(!m)return null;
+  name.match(/^(?:total\s+)?(?:(yellow|red)\s+)?(goals?|corners?|cards?|fouls?)\s+(home(?: team)?|away(?: team)?|team [12])(?:\s+(?:total|over\s*\/\s*under))?\s+(\d+(?:[.,]\d+)?)$/);
+ if(!m)return null;
  const first=/^(?:home|away)(?: team)?$|^team [12]$/.test(m[1]);
  const rawSide=first?m[1]:m[3];
  const side=/^(?:home|team 1)\b/.test(rawSide)?'home':
-   /^(?:away|team 2)\b/.test(rawSide)?'away':null;
+  /^(?:away|team 2)\b/.test(rawSide)?'away':null;
  const color=first?m[2]:m[1],event=typeOf(first?m[3]:m[2]),title=m[4];
  if(!['home','away'].includes(side)||!['goal','corner','card','foul'].includes(event)||
     (color&&event!=='card'))return null;
@@ -626,6 +765,10 @@ export function parseTeamCountMarket(line){
  const rawLine=number(line.line??line.specifier),inTitle=number(title?.replace(',','.'));
  const value=selection.match(/^(over|under)(?:\s+(\d+(?:[.,]\d+)?))?$/);
  const base={version:1,event,side,...(color?{cardColor:color}:{})};
+ if(color==='red'&&['yes','no','po','jo'].includes(selection)){
+  const yes=['yes','po'].includes(selection);
+  return {...base,kind:yes?'atLeast':'exact',target:yes?1:0};
+ }
  if(value){
   const named=number(value[2]?.replace(',','.'));
   const thresholds=[named,rawLine,inTitle].filter(v=>v!==null);
@@ -668,8 +811,8 @@ export const liveContract=(line,{counts={},clock=null,teams={}}={})=>{
  if((yellow&&red)||ambiguous)return null;
  const contract=parsePlayerOrdinalScorer(line)??parsePlayerGoalSpecial(line)??parsePlayerCardContract(line)??parsePlayerGoalContract(line)??parseLeadUpMarket(line)??parseWindowParity(line)??parseFirstCornerWindow(line)??parseIntervalHandicap(line)??parseSendingOffMarket(line)??parseNumberedGoalWindow(line)??parseOrdinalGoalTime(line,counts)??
   parseTimedResultMarket(line)??parseIntervalLeader(line)??
-  parseOpeningWindowTotal(line)??parseEventWindow(line,clock)??parseIntervalCount(line)??parseClockWindowTotal(line)??
-  parseHalfExactMarket(line)??parseHalfTotal(line)??(parseParityMarket(line)?.kind==='half-parity'?parseParityMarket(line):null)??parseColorCardCount(line)??parseFirstHalfCorner(line)??parseHalfEventContract(line,counts)??parseLastEvent(line)??parseSequenceBet(line,counts)??
+  parseOpeningWindowTotal(line)??parseElapsedClockEvent(line)??parseClockWindowEvent(line)??parseEventWindow(line,clock)??parseIntervalCount(line)??parseElapsedClockTotal(line)??parseClockWindowTotal(line)??
+  parseHalfExactMarket(line)??parseHalfTotal(line)??(parseParityMarket(line)?.kind==='half-parity'?parseParityMarket(line):null)??parseCardComparison(line,teams)??parseColorCardCount(line)??parseFirstHalfCorner(line)??parseHalfEventContract(line,counts)??parseLastEvent(line)??parseSequenceBet(line,counts)??
   parseTeamGoalMarket(line,teams)??parseMultiCornerContract(line)??parseCornerComparison(line)??parseTeamCountMarket(line)??parseCountMarket(line);
  // Full-time foul totals continue to use verified final statistics.
  // For explicitly bounded YES/NO foul windows ONLY, accept a native event
@@ -689,7 +832,7 @@ export const liveContract=(line,{counts={},clock=null,teams={}}={})=>{
  if(yellow||red){
   // Reject a color qualifier attached to an unrelated contract.
   if(contract.event!=='card'||!['over','under','exact','range','atLeast',
-    'window','window-total','half-total','half-exact-count','player-card'].includes(contract.kind))return null;
+    'window','window-total','half-total','half-exact-count','player-card','card-comparison'].includes(contract.kind))return null;
   return {...contract,cardColor:yellow?'yellow':'red'};
  }
  return contract;

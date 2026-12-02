@@ -68,6 +68,30 @@ assert.equal(gradeHalfExactFacts(corner('1st half - Away team exact cards','2'),
  cards,{complete:true}),'WON');
 assert.equal(gradeHalfExactFacts(corner('2nd half - Away team exact cards','1'),
  cards,{complete:true}),'WON');
+const stoppageFacts=[
+ {minute:47,seconds:47*60,team:'away',phase:'45+2',card_color:'red'},
+ {minute:58,seconds:58*60,team:'home',phase:'2H',card_color:'yellow'},
+ {minute:92,seconds:92*60,team:'away',phase:'90+2',card_color:'yellow'}
+];
+assert.equal(gradeHalfExactFacts(red,stoppageFacts,
+ {complete:true,cardColorsVerified:true}),'WON',
+ 'A red card at 45+2 belongs to first-half exact red-card markets');
+assert.equal(gradeHalfExactFacts(corner('2nd half - Away team red card','No'),
+ stoppageFacts,{complete:true,cardColorsVerified:true}),'WON',
+ 'A red card at 45+2 is not incorrectly reassigned to the second half');
+const secondHalfExactAt90Plus=corner('2nd half - Away team exact cards','1');
+assert.deepEqual({kind:secondHalfExactAt90Plus?.kind,half:secondHalfExactAt90Plus?.half,
+ side:secondHalfExactAt90Plus?.side,choice:secondHalfExactAt90Plus?.choice,target:secondHalfExactAt90Plus?.target},
+ {kind:'half-exact-count',half:2,side:'away',choice:'exact',target:1});
+assert.equal(gradeHalfExactFacts(secondHalfExactAt90Plus,
+ [{minute:92,seconds:92*60,team:'away',phase:'90+2',card_color:'yellow'}],
+ {complete:true}),'WON','An away 90+2 card counts in 2H');
+assert.equal(gradeHalfExactFacts(secondHalfExactAt90Plus,
+ [{minute:47,seconds:47*60,team:'away',phase:'45+2',card_color:'red'}],
+ {complete:true}),'LOST','An away 45+2 card is not moved into 2H');
+assert.equal(gradeHalfExactFacts(secondHalfExactAt90Plus,stoppageFacts,
+ {complete:true}),'WON','90+2 belongs to second-half exact card markets');
+
 
 assert.equal(gradeHalfExactFacts(corner('2nd half - Corner range','1-1'),[
  {minute:60,team:'away',phase:null}

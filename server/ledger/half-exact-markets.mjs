@@ -3,7 +3,7 @@
  * Booking points are deliberately excluded: they use a different point scale.
  */
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
-  .toLowerCase().replace(/^\s*\*+\s*/,'').replace(/\s+/g,' ').trim();
+  .toLowerCase().replace(/^\s*\*+\s*/,'').replace(/\b(home|away)team\b/g,'$1 team').replace(/\s+/g,' ').trim();
 const phase1=new Set(['1','h1','1h','1sthalf','firsthalf','half1','firstperiod','1stperiod','period1']);
 const phase2=new Set(['2','h2','2h','2ndhalf','secondhalf','half2','secondperiod','2ndperiod','period2']);
 const sideText=v=>/^(?:home(?: team)?|team 1)$/.test(v)?'home':
@@ -70,10 +70,15 @@ export function gradeHalfExactFacts(contract,facts,{complete=false,cardColorsVer
   if(!Number.isSafeInteger(minute)||minute<0||minute>130||
      seconds!==null&&(!Number.isFinite(seconds)||seconds<0)||
      !['home','away'].includes(fact?.team))return null;
-  const raw=String(fact?.phase??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  const rawPhase=String(fact?.phase??'').trim();
+  const raw=rawPhase.toLowerCase().replace(/[^a-z0-9]/g,'');
   let half;
-  if(phase1.has(raw)){if(minute>75)return null;half=1;}
-  else if(phase2.has(raw)){if(minute<45)return null;half=2;}
+  if(phase1.has(raw)||/^45\d{1,2}$/.test(raw)||/^45\s*\+\s*\d*$/i.test(rawPhase)){
+   if(minute>75)return null;half=1;
+  }
+  else if(phase2.has(raw)||/^90\d{1,2}$/.test(raw)||/^90\s*\+\s*\d*$/i.test(rawPhase)){
+   if(minute<45)return null;half=2;
+  }
   else if(raw)return null;
   else if(minute<45)half=1;
   else if(minute>45&&minute<=90)half=2;

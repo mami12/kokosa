@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {gradeMultiCornerFacts} from './multi-corners.mjs';
 import {gradeCornerComparisonFacts} from './corner-comparisons.mjs';
+import {gradeCardComparisonFacts} from './card-comparisons.mjs';
 import {gradeHandicapContract,gradeHalfCornerHandicapFacts} from './handicap-contracts.mjs';
 import {gradePlayerOrdinalScorerFacts} from './player-ordinal-scorer.mjs';
 import {gradePlayerGoalSpecial} from './player-goal-specials.mjs';
@@ -318,7 +319,7 @@ export async function persistVerifiedEventFacts(matchId, frame, execute, observe
  }
  return stored;
 }
-export const SUPPORTED_FACT_KINDS=new Set(['window','sequence','race','last-event','over','under','exact','atLeast','range','team-total-goals','interval-result','interval-leader','window-total','nth-time','lead-up','team-nth-time','window-first-event','window-parity','interval-handicap','player-goal','player-ordinal-goal','player-goal-special','player-card','half-combo','period-goal-total','half-first-event','half-last-event','half-race','half-next-event','half-parity','half-exact-count','multi-corners','corner-comparison','score-handicap','half-total']);
+export const SUPPORTED_FACT_KINDS=new Set(['window','sequence','race','last-event','over','under','exact','atLeast','range','team-total-goals','interval-result','interval-leader','window-total','nth-time','lead-up','team-nth-time','window-first-event','window-parity','interval-handicap','player-goal','player-ordinal-goal','player-goal-special','player-card','half-combo','period-goal-total','half-first-event','half-last-event','half-race','half-next-event','half-parity','half-exact-count','multi-corners','corner-comparison','card-comparison','score-handicap','half-total']);
 /** A complete, independently reconciled match-corner timeline is required
  * before first-half "First Corner / None" can be decided. Unlabelled stoppage
  * and minute-45+ events cannot be assigned to a half from the minute alone.
@@ -489,10 +490,15 @@ export function gradeHalfTotalFacts(contract,facts,{complete=false,cardColorsVer
   if(!Number.isSafeInteger(minute)||minute<0||minute>130||
      (seconds!==null&&(!Number.isFinite(seconds)||seconds<0))||
      !['home','away'].includes(fact?.team))return null;
-  const phase=String(fact?.phase??'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  const rawPhase=String(fact?.phase??'').trim();
+  const phase=rawPhase.toLowerCase().replace(/[^a-z0-9]/g,'');
   let half;
-  if(first.has(phase)){if(minute>75)return null;half=1;}
-  else if(second.has(phase)){if(minute<45)return null;half=2;}
+  if(first.has(phase)||/^45\d{1,2}$/.test(phase)||/^45\s*\+\s*\d*$/i.test(rawPhase)){
+   if(minute>75)return null;half=1;
+  }
+  else if(second.has(phase)||/^90\d{1,2}$/.test(phase)||/^90\s*\+\s*\d*$/i.test(rawPhase)){
+   if(minute<45)return null;half=2;
+  }
   else if(phase)return null; // unknown phase, extra-time, penalties, etc
   else if(minute<45)half=1;
   else if(minute>45&&minute<=90)half=2;
@@ -828,7 +834,8 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
       and ($5::text is null or team=$5)
       and ($17::boolean=false or (team='home' and team_ordinal>$18::int)
        or (team='away' and team_ordinal>$19::int))
-      and ($20::boolean=false or normal_time))::int as window_count,
+      and ($20::boolean=false or normal_time)
+      and ($21::int is null or phase_order=$21::int))::int as window_count,
     count(*) filter(where (
         ($10::boolean=true and coalesce(seconds,minute*60)>$11::numeric
          and coalesce(seconds,minute*60)<=$12::numeric)
@@ -838,19 +845,22 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
       and card_color=$15::text
       and ($17::boolean=false or (team='home' and team_ordinal>$18::int)
        or (team='away' and team_ordinal>$19::int))
-      and ($20::boolean=false or normal_time))::int as color_window_count,
+      and ($20::boolean=false or normal_time)
+      and ($21::int is null or phase_order=$21::int))::int as color_window_count,
     count(*) filter(where (
       ($13::boolean=true and coalesce(seconds,minute*60)>=$11::numeric
        and coalesce(seconds,minute*60)<$12::numeric)
       or ($14::boolean=true and contract_minute>=$3::numeric and contract_minute<=$4::numeric))
       and team='home' and ($17::boolean=false or team_ordinal>$18::int)
-      and ($20::boolean=false or normal_time))::int as window_home,
+      and ($20::boolean=false or normal_time)
+      and ($21::int is null or phase_order=$21::int))::int as window_home,
     count(*) filter(where (
       ($13::boolean=true and coalesce(seconds,minute*60)>=$11::numeric
        and coalesce(seconds,minute*60)<$12::numeric)
       or ($14::boolean=true and contract_minute>=$3::numeric and contract_minute<=$4::numeric))
       and team='away' and ($17::boolean=false or team_ordinal>$19::int)
-      and ($20::boolean=false or normal_time))::int as window_away,
+      and ($20::boolean=false or normal_time)
+      and ($21::int is null or phase_order=$21::int))::int as window_away,
     bool_or($10::boolean=true and seconds is null
       and (minute=floor($11::numeric/60) or minute=floor($12::numeric/60))) as rolling_boundary_uncertain,
     count(*) filter(where (own_goal=false or (own_goal is null and aiscore_verified=true))
@@ -930,14 +940,16 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
    )) as race_away_time
  from aggregate a left join covered c on true`,
  [line.match_id,c.event,
-  c.kind==='interval-result'?c.fromSeconds/60:c.from??null,
-  c.kind==='interval-result'?(c.toExclusiveSeconds-1)/60:c.to??null,
+  c.kind==='interval-result'?(c.stoppageEnd?c.from:c.fromSeconds/60):c.from??null,
+  c.kind==='interval-result'?(c.stoppageEnd?c.to:(c.toExclusiveSeconds-1)/60):c.to??null,
   c.side??null,c.playerId??null,c.playerName??null,c.target??1,line.id,
   c.kind==='window'&&c.startExclusive===true,
   c.kind==='interval-result'?c.fromSeconds:c.kind==='window'?c.from*60:null,
   c.kind==='interval-result'?c.toExclusiveSeconds:c.kind==='window'?c.to*60:null,
-  c.kind==='interval-result',c.kind==='interval-leader',c.cardColor??null,provider,
-  c.entryBaseline!=null,c.entryBaseline?.home??0,c.entryBaseline?.away??0,normalTimeOnly]);
+  c.kind==='interval-result'&&c.stoppageEnd!==true,
+  c.kind==='interval-leader'||c.stoppageEnd===true,c.cardColor??null,provider,
+  c.entryBaseline!=null,c.entryBaseline?.home??0,c.entryBaseline?.away??0,normalTimeOnly,
+  c.phaseScoped===true?Number(c.half):null]);
  const data=rows[0];
  if(!data||data.through_minute==null||data.open_recovery_gap===true)return null;
  // A partial/corrected frame must not silently reclassify a missing event.
@@ -1014,6 +1026,29 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
     from app_match_event_fact where match_id=$1 and provider=$2
       and kind='corner' and active=true`,[line.match_id,provider]);
   return gradeCornerComparisonFacts(c,facts,{complete:true});
+ }
+ if(c.kind==='card-comparison'){
+  if(c.event!=='card'||data.phase_ambiguous===true||
+     !(c.half===1?completedScope:normalFull))return null;
+  // Normal card markets use the official regulation-time counters. Do not
+  // compare the full event archive (which may also contain ET/shootout cards)
+  // with the 90-minute Dashboard result.
+  const normalHome=Number(data.normal_home),normalAway=Number(data.normal_away);
+  if(![normalHome,normalAway].every(Number.isSafeInteger))return null;
+  const officialHome=Number(result?.cards_home),officialAway=Number(result?.cards_away);
+  if(c.half===1&&firstHalfComplete&&
+     (result?.cards_home==null||result?.cards_away==null)){
+   // At the verified HT boundary, no official FT result exists yet. The
+   // complete first-half chronology must equal the coverage counters.
+   if(normalHome!==Number(data.count_home)||normalAway!==Number(data.count_away))return null;
+  }else{
+   if(![officialHome,officialAway].every(Number.isSafeInteger)||
+      normalHome!==officialHome||normalAway!==officialAway)return null;
+  }
+  const {rows:facts}=await execute(`select minute,seconds,team,phase,card_color
+    from app_match_event_fact where match_id=$1 and provider=$2
+      and kind='card' and active=true`,[line.match_id,provider]);
+  return gradeCardComparisonFacts(c,facts,{complete:true,cardColorsVerified:data.card_colors_verified===true});
  }
  if(c.kind==='multi-corners'){
   if(!full||c.event!=='corner')return null;
@@ -1143,10 +1178,14 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
   const num=Number(c.cardColor?data.color_window_count:data.window_count);
   if(num>0)return decision(c.choice);
   if(normalTimeOnly&&c.to>=90&&data.phase_ambiguous===true)return null;
-  return normalFull||through>=closesAt?decision(!c.choice):null;
+  const closed=c.stoppageEnd?(c.half===1?completedScope:normalFull):
+   (normalFull||through>=closesAt);
+  return closed?decision(!c.choice):null;
  }
  if(c.kind==='interval-result'){
-  if(!Number.isSafeInteger(c.toExclusiveSeconds)||(!normalFull&&through*60<c.toExclusiveSeconds)||
+  const closed=c.stoppageEnd?(c.half===1?completedScope:normalFull):
+   (normalFull||through*60>=c.toExclusiveSeconds);
+  if(!Number.isSafeInteger(c.toExclusiveSeconds)||!closed||
      normalTimeOnly&&c.to>=90&&data.phase_ambiguous===true)return null;
   const h=Number(data.window_home),a=Number(data.window_away);
   return decision((h>a?'home':a>h?'away':'none')===c.side);
@@ -1163,7 +1202,8 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
   const closesAt=Math.floor(Number(c.to))+1;
   if(!Number.isFinite(closesAt))return null;
   const found=Number(c.cardColor?data.color_window_count:data.window_count);
-  const closed=normalFull||through>=closesAt;
+  const closed=c.stoppageEnd?(c.half===1?completedScope:normalFull):
+   (normalFull||through>=closesAt);
   if(normalTimeOnly&&c.to>=90&&data.phase_ambiguous===true)return null;
   if(c.choice==='over'||c.choice==='under'){
    if(!Number.isFinite(c.threshold)||!Number.isInteger(c.threshold*2))return null;
