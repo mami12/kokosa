@@ -941,7 +941,8 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
   c.kind==='window'&&c.startExclusive===true,
   c.kind==='interval-result'?c.fromSeconds:c.kind==='window'?c.from*60:null,
   c.kind==='interval-result'?c.toExclusiveSeconds:c.kind==='window'?c.to*60:null,
-  c.kind==='interval-result',c.kind==='interval-leader'||c.stoppageEnd===true,c.cardColor??null,provider,
+  c.kind==='interval-result'&&c.stoppageEnd!==true,
+  c.kind==='interval-leader'||c.stoppageEnd===true,c.cardColor??null,provider,
   c.entryBaseline!=null,c.entryBaseline?.home??0,c.entryBaseline?.away??0,normalTimeOnly,
   c.phaseScoped===true?Number(c.half):null]);
  const data=rows[0];
