@@ -97,6 +97,9 @@ const penalties=projectSettlementResult({market_name:'Penalty Shootout - Total G
 assert.equal(penalties.home_score,4);
 assert.equal(penalties.away_score,3);
 assert.equal(settlementPeriodScope({market_name:'Penalty Shootout - Total Goals'}),'penalties');
+assert.equal(settlementPeriodScope({period:3}),'extra_time');
+assert.equal(settlementPeriodScope({period:4}),'penalties');
+
 
 const state=buildCanonicalMatchState('phase-test',{
  result:enriched,
