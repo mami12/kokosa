@@ -28,7 +28,7 @@ export function normalizeLiveFrame(data){
  const clock=finished?130:asClock(game),goals=score(game);
  const resultHalfCorners=providerResultPair(game,'RESULT_CORNERHT');
  const resultFullCorners=providerResultPair(game,'RESULT_CORNERFT');
- const runningCorners=providerResultPair(game,'Corners')??{
+ const runningCorners=providerResultPair(game,'Corners')??providerResultPair(game,'Corner')??providerResultPair(game,'CornerKicks')??{
   home:whole(game.CornersTeam1),away:whole(game.CornersTeam2)
  };
  // Reconcile the two native pairs against the canonical incident list.
