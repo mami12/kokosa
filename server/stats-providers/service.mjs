@@ -308,6 +308,9 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  };
  const dispatchIncidentJob=async id=>{
   const job=incidentPending.get(id);if(!job)return;
+  // The callback's timer has fired. Remove its handle so an in-flight/capacity
+  // retry can schedule a real replacement rather than seeing a stale handle.
+  incidentTimers.delete(id);
   if(incidentFlights.has(id)||incidentActive>=2){
    scheduleIncidentRetry(id);return;
   }
