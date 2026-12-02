@@ -1,4 +1,5 @@
 import {marketEvidenceRequirement} from './market-evidence-requirements.mjs';
+import {buildMatchPeriodScopes,projectRegularTimeResult} from './match-period-scopes.mjs';
 
 const safeObject=value=>{
  if(value&&typeof value==='object'&&!Array.isArray(value))return value;
@@ -254,6 +255,8 @@ export function buildCanonicalMatchState(matchId,data={}) {
   });
  }
  const events=sortEvents([...byIdentity.values()]);
+ const periodScopes=buildMatchPeriodScopes({snapshots,events,observations});
+ const settlementResult=projectRegularTimeResult(result,periodScopes);
  const penaltyRow=data.penalties??data.penaltyShootout??null;
  const penalties=penaltyRow?{
   home:count(penaltyRow.home_score??penaltyRow.homeScore),
@@ -317,6 +320,8 @@ export function buildCanonicalMatchState(matchId,data={}) {
    statistics:stats
   },
   per_market_readiness:perMarketReadiness,
+  periodScopes,
+  settlementResult,
   result
  };
 }
