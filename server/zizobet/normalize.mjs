@@ -237,7 +237,7 @@ export function infoOf(row,game,meta,{penaltyPhase=false,awaitingPenaltyPhase=fa
  if(rawExtendedClock!==''||game.MatchTime!=null)info.matchTimeHasSeconds=Boolean(clock);
  if(clock)info.matchTimeMs=(Number(clock[1])*60+Number(clock[2]))*1000;else if(game.MatchTime!=null&&text(game.MatchTime)!==''&&Number.isFinite(minute))info.matchTimeMs=minute*60000;
  const stats={home:{},away:{}};
- const runningCorners=providerResultPair(game,'Corners')??{
+ const runningCorners=providerResultPair(game,'Corners')??providerResultPair(game,'Corner')??providerResultPair(game,'CornerKicks')??{
   home:Number.isSafeInteger(Number(game.CornersTeam1))&&game.CornersTeam1!=null?Number(game.CornersTeam1):null,
   away:Number.isSafeInteger(Number(game.CornersTeam2))&&game.CornersTeam2!=null?Number(game.CornersTeam2):null
  };
