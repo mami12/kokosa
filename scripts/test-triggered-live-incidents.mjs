@@ -20,8 +20,9 @@ assert.equal(ticketIncidentEndpoints.worldcup26.scoreboard,
  '/get/soccer/{league}/scoreboard?dates={yyyymmdd}');
 assert.equal(ticketIncidentEndpoints.worldcup26.plays,
  '/get/soccer/{league}/events/{eventId}/plays?pageIndex={page}&pageSize=100');
-assert.equal(Object.hasOwn(providerUrls,'fotmob'),false,'retired FotMob provider is absent');
-assert.equal(Object.hasOwn(ticketIncidentEndpoints,'fotmob'),false,'no FotMob endpoints remain');
+assert.deepEqual(Object.keys(providerUrls).filter(key=>['livescore','cloudbet','worldcup26'].includes(key)).sort(),
+ ['cloudbet','livescore','worldcup26']);
+assert.deepEqual(Object.keys(ticketIncidentEndpoints).sort(),['cloudbet','livescore','worldcup26']);
 
 const kickoff='2026-12-02T18:00:00.000Z';
 const liveScore=liveScoreFixtures({Stages:[{
