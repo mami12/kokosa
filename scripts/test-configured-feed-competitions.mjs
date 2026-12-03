@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import {rowOf} from '../server/zizobet/normalize.mjs';
-import {isAllowedYbetsMatch} from '../server/ybets-feed.mjs';
-import {normalizeMatch,isYbetsFootball} from '../server/ybets-normalize.mjs';
 import {selectPublishedMatches} from '../server/board-settings.mjs';
 import {rankCompetitionRow} from '../server/football-competitions.mjs';
+import {resolveSportsProvider} from '../server/config.mjs';
 
 const meta={
  teams:new Map([[1,{ID:1,Name:'Home FC'}],[2,{ID:2,Name:'Away FC'}]]),
@@ -29,24 +28,10 @@ const laLigaMeta={...meta,regions:new Map([[2,{ID:2,Name:'Spain'}]]),
 const laLiga=rowOf({...zizoGame(12),Region:2},laLigaMeta,true);
 assert.ok(laLiga,'real LaLiga EA Sports remains an ordinary football fixture');
 
-const ybetsMatch=(name,slug,status=1)=>({
- id:777,type:'match',status,start_time:'2026-11-27T17:00:00Z',
- tournament:{id:20,name,sport:{key:'soccer',type:'regular'},category:{id:1,slug,name:slug}},
- competitors:{home:{name:'Home FC'},away:{name:'Away FC'}}
-});
-const approved=ybetsMatch('Premier League','england',1);
-const unlisted=ybetsMatch('League Two','england',1);
-assert.equal(normalizeMatch(approved).competition_rank!=null,true);
-assert.equal(isAllowedYbetsMatch(approved),true);
-assert.equal(normalizeMatch(unlisted).competition_rank,null);
-assert.equal(isAllowedYbetsMatch(unlisted),true,
- 'Ybets LIVE and PREMATCH temporarily allow every real football competition');
-const ybetsEsport=ybetsMatch('ePremier League','england',1);
-assert.equal(isYbetsFootball(ybetsEsport),false,'Ybets e-sport must not pass the football normalizer');
-assert.equal(normalizeMatch(ybetsEsport),null,'Ybets e-sport must not create a match row');
-assert.equal(isAllowedYbetsMatch(ybetsEsport),false,'Ybets feed must not subscribe to an e-sport fixture');
-const ybetsVirtual={...ybetsMatch('Premier League','england',1),
- tournament:{...approved.tournament,sport:{key:'soccer',type:'regular',isVirtual:true}}};
-assert.equal(normalizeMatch(ybetsVirtual),null,'Ybets virtual flags are rejected');
+assert.equal(resolveSportsProvider(undefined),'zizobet','Zizobet is the default sportsbook provider');
+assert.equal(resolveSportsProvider(' ZIZOBET '),'zizobet','provider names are normalized');
+assert.equal(resolveSportsProvider('luckybet'),'luckybet','legacy LuckyBet feed remains available');
+assert.throws(()=>resolveSportsProvider('ybets'),/SPORTS_PROVIDER must be zizobet or luckybet/,
+ 'Ybets cannot be configured as a sportsbook provider');
 
-console.log('PASS Zizobet and Ybets temporarily publish all real football competitions for LIVE and PREMATCH');
+console.log('PASS Zizobet competition publication and supported sportsbook provider validation');

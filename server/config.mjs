@@ -6,6 +6,14 @@ assertNoDatabaseMaintenance();
 const databaseDriver = (process.env.DB_DRIVER ?? 'postgres').trim().toLowerCase();
 if (!['postgres', 'local'].includes(databaseDriver)) throw new Error('DB_DRIVER must be postgres or local');
 
+export function resolveSportsProvider(value = process.env.SPORTS_PROVIDER) {
+  const provider = String(value ?? 'zizobet').trim().toLowerCase();
+  if (!['zizobet', 'luckybet'].includes(provider)) {
+    throw new Error('SPORTS_PROVIDER must be zizobet or luckybet');
+  }
+  return provider;
+}
+
 const list = (v, fallback) =>
   (v ?? fallback)
     .split(',')
@@ -13,7 +21,7 @@ const list = (v, fallback) =>
     .filter(Boolean);
 
 export const config = {
-  sportsProvider: (process.env.SPORTS_PROVIDER ?? 'zizobet').trim().toLowerCase(),
+  sportsProvider: resolveSportsProvider(process.env.SPORTS_PROVIDER),
   port: Number(process.env.PORT ?? 3000),
   nodeEnv: process.env.NODE_ENV ?? 'development',
 

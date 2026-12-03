@@ -521,7 +521,6 @@ export function serializeMatch(row, oddsRows = [], now = Date.now()) {
         return { ...ev, player: match.player, text: 'Goal: ' + match.player };
       });
     })(),
-    provider: row.raw?.provider === 'YBETS' ? 'YBETS' : undefined,
     service: row.service,
     displayOrder: row.first_seen_at ? new Date((row.service === 'LIVE' ? row.live_first_seen_at : row.prematch_first_seen_at) ?? row.first_seen_at).getTime() : undefined,
     competitionOrder: row.competition_first_seen_at ? new Date(row.competition_first_seen_at).getTime() : undefined,

@@ -44,10 +44,7 @@ import {normalizeOddsPayload,applyOddsRows,groupByMatch,providerOfferArchiveHeal
 import * as oddsStore from './odds-store.mjs';
 import { decodePushBatch } from './push-decode.mjs';
 import { startPusher } from './pusher.mjs';
-import {startYbetsFeed} from './ybets-feed.mjs';
 import {startZizoFeed,isZizoId} from './zizobet-feed.mjs';
-import {startLegacyYbetsResults} from './legacy-ybets-results.mjs';
-import {isYbetsMatchId} from './ybets-normalize.mjs';
 import { startCollector, withOdds, buildMarkets, toDbOddsShape, statsFromRow } from './collector.mjs';
 import { liveClock } from './minute.mjs';
 import { liveRiskReason, riskMinute } from './live-risk.mjs';
@@ -92,7 +89,6 @@ app.use((_req,_res,next)=>withDatabaseRequest(financialDatabase,financialDatabas
 const corsOrigin = config.allowedOrigins.includes('*') ? true : config.allowedOrigins;
 
 let collector = null;
-let legacyYbetsResults=null;
 let pusher = null;
 // A detail HTTP response reads our existing snapshot immediately. Remote full
 // markets arrive in the regular 1s feed flush; never block the user's request
@@ -119,7 +115,7 @@ app.locals.loadMatchDetailsFully=async values=>{
     .filter(id=>Number.isSafeInteger(id)&&id>0))];
   if(!ids.length)return;
   for(const id of ids)boostMatch(id);
-  if(['ybets','zizobet'].includes(String(config.sportsProvider).toLowerCase())) {
+  if(config.sportsProvider==='zizobet') {
     // Each provider snapshot is fetched concurrently; one shared flush commits
     // all selected fixtures before the caller reads their complete market grids.
     await Promise.all(ids.map(id=>collector?.focus?.(id)));
@@ -460,7 +456,6 @@ const idle = createIdleMonitor({
   onIdle: () => {
     collector?.pause?.();
     pusher?.pause?.();
-    legacyYbetsResults?.pause?.();
     stopProbe();
     // The settlement timer is independent of visitors and must remain active in idle mode.
     broadcastFeedState();
@@ -470,7 +465,6 @@ const idle = createIdleMonitor({
     armSettlement();
     collector?.resume?.();
     pusher?.resume?.();
-    legacyYbetsResults?.resume?.();
     broadcastFeedState();
   },
   onMode: () => broadcastFeedState(),
@@ -542,7 +536,7 @@ app.get('/health', (_req, res) => {
       enabled: config.prematchRefreshMs > 0,
     },
     sportsProvider: config.sportsProvider,
-    upstream: config.sportsProvider==='zizobet'?'https://zizobet.com':config.sportsProvider==='ybets'?'https://sportsbook.ybets.net':config.gateway,
+    upstream: config.sportsProvider==='zizobet'?'https://zizobet.com':config.gateway,
     at: new Date().toISOString(),
   });
 });
@@ -597,7 +591,7 @@ app.get('/api/matches/:id', async (req, res, next) => {
     const row = await getMatchById(Number(req.params.id));
     if (!row || !isPublishableFootballMatch(row) || overrides.isMatchHidden(row)) return res.status(404).json({ error: 'match not found' });
     boostMatch(row.match_id); // opened matches always get their full market list
-    if (['ybets','zizobet'].includes(config.sportsProvider) && (isYbetsMatchId(row.match_id)||isZizoId(row.match_id))) {await collector?.focus(row.match_id).catch(()=>{});await flushFeedBuffer();}
+    if (config.sportsProvider==='zizobet' && isZizoId(row.match_id)) {await collector?.focus(row.match_id).catch(()=>{});await flushFeedBuffer();}
     else pusher?.subscribeFull(row.match_id);
     const [match] = await withOdds([row],Date.now(),{displayStats:true});
     res.json(match);
@@ -1204,7 +1198,6 @@ const soonWindowMs = () => (tieredPrematch() ? Math.max(0, config.prematchSoonMi
  * "hide matches without prices" rule would keep a new fixture invisible for up to an hour.
  */
 async function subscriptionPlan() {
-  if(['ybets','zizobet'].includes(config.sportsProvider))return {live:[],prematch:[],prematchSoon:[],prematchLater:[],unpriced:[],pendingResults:pendingResults.ids().filter(id=>!isYbetsMatchId(id)&&!isZizoId(id))};
   const ids = await getSubscriptionIds({
     liveLimit: 0,
     prematchLimit: 0,
@@ -1247,9 +1240,9 @@ async function boot() {
   armSettlement();
   if (!ledgerReady) console.warn('[settle] waiting for ledger; will start automatically after DB recovery');
 
-  if(['ybets','zizobet'].includes(config.sportsProvider)) {
-    if(config.oddsStore==='db'||config.matchStore==='db')throw new Error('Ybets requires MATCH_STORE=memory and ODDS_STORE=memory; the financial database remains local.');
-    collector=(config.sportsProvider==='zizobet'?startZizoFeed:startYbetsFeed)({
+  if(config.sportsProvider==='zizobet') {
+    if(config.oddsStore==='db'||config.matchStore==='db')throw new Error('Zizobet requires MATCH_STORE=memory and ODDS_STORE=memory; the financial database remains local.');
+    collector=startZizoFeed({
       pollMs:config.pollIntervalMs,
       onMatch:row=>{
         // Lightweight registration only. External info refresh runs in its
@@ -1332,9 +1325,8 @@ async function boot() {
     });
   } else if(config.sportsProvider==='luckybet') {
     collector=startCollector({io,onCycle:()=>{idle.markLive();broadcastFeedState();}});
-  } else throw new Error('SPORTS_PROVIDER must be zizobet, ybets or luckybet');
+  } else throw new Error('SPORTS_PROVIDER must be zizobet or luckybet');
 
-  if(config.sportsProvider==='zizobet'&&process.env.LEGACY_YBETS_RESULTS==='true')legacyYbetsResults=startLegacyYbetsResults({getIds:()=>pendingResults.ids(),onFinal:(info,row)=>pendingResults.observe(info,row)});
   if (process.env.ODDS_SOCKET === 'true' && config.sportsProvider === 'luckybet') {
     const resubscribeMs = Number(process.env.RESUBSCRIBE_MS ?? 20000);
     pusher = startPusher({
@@ -1350,10 +1342,10 @@ async function boot() {
       prematchSoonMs: tieredPrematch() ? config.prematchSoonRefreshMs : resubscribeMs,
       prematchLaterMs: tieredPrematch() ? config.prematchRefreshMs : resubscribeMs,
       prematchUnpricedMs: tieredPrematch() ? config.prematchUnpricedRefreshMs : resubscribeMs,
-      onOdds: (rows) => {if(!['ybets','zizobet'].includes(config.sportsProvider))oddsBuffer.push(...rows);},
+      onOdds: (rows) => oddsBuffer.push(...rows),
       onInfo: (info) => infoBuffer.set(info.matchId, mergeInfo(infoBuffer.get(info.matchId), info)),
       onStatus: (s) => {
-        if(!['ybets','zizobet'].includes(config.sportsProvider)){oddsStatus = { ...oddsStatus, ...s };io.emit('odds:socket', oddsStatus);}
+        oddsStatus = { ...oddsStatus, ...s };io.emit('odds:socket', oddsStatus);
       },
     });
     console.log(
@@ -1384,7 +1376,6 @@ installGracefulShutdown({
     shuttingDown = true;
     idle.stop();
     collector?.stop();
-    legacyYbetsResults?.stop();
     pusher?.close();
     stopProbe();
     clearInterval(settleTimer);
@@ -1395,7 +1386,6 @@ installGracefulShutdown({
   },
   async waitForBackground() {
     await collector?.drain?.();
-    await legacyYbetsResults?.drain();
     while (backgroundTasks.size || collector?.state.running || settlementBusy || flushing || socketTasks) {
       await new Promise(resolve => setTimeout(resolve, 20));
     }

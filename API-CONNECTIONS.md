@@ -15,7 +15,7 @@ Folderi aktual: faqjaybet/faqja-mainlive (emri i mëparshëm: faqja-main). Nuk �
 
 Lista me vlerat private është vetëm në `.runtime/API-KEYS.private.md`. Nuk shërbehet nga faqja dhe nuk duhet ngarkuar në GitHub. Football-data.org nuk është integruar. Burimet përdoren me rotacion brenda kuotës së secilit; kalimi te burimi tjetër nuk rivendos dhe nuk tejkalon kufirin e burimit të parë.
 
-Lidhje të tjera ekzistuese: Betgenius përdor https://gsm-widgets.betstream.betgenius.com/v1/widget/ për playByPlay, multisportscoreboardwidget dhe teamStats, me customer googstreams dhe fixtureId. Ybets https://sportsbook.ybets.net/api/v2/ mund të kontaktohet vetëm për biletat e vjetra Ybets në pritje; nuk furnizon tabelën apo kuotat e reja. LuckyBet dhe Sportradar nuk aktivizohen si burime të reja nga ky ndryshim.
+Lidhje të tjera ekzistuese: Betgenius përdor https://gsm-widgets.betstream.betgenius.com/v1/widget/ për playByPlay, multisportscoreboardwidget dhe teamStats, me customer googstreams dhe fixtureId. LuckyBet dhe Sportradar nuk aktivizohen si burime të reja nga ky ndryshim.
 
 ## Kur bëhen kërkesat
 
