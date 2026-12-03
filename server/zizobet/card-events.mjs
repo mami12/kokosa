@@ -19,6 +19,15 @@ const describe = value => {
 };
 
 const cardType = row => clean(row?.type).replace(/\s+/g, '_');
+export function isZizobetYellowRedCardTimelineEvent(row = {}) {
+  const type = cardType(typeof row === 'string' ? {type:row} : row);
+  const details = [
+    row?.cardType,row?.card_type,row?.detail,row?.incidentType,
+    row?.incident_type,row?.description
+  ].map(describe).join(' ').toLowerCase();
+  return /yellow[_-]?red[_-]?card|second[_-]?yellow(?:[_-]?card)?/.test(type) ||
+    /yellow[\\s_-]*red[\\s_-]*card|second[\\s_-]*yellow(?:[\\s_-]*card)?/.test(details);
+}
 export function isZizobetCardEvent(row) {
   const type = cardType(row);
   return /card|booking|yellow|red/.test(type) ||
