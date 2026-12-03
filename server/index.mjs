@@ -749,27 +749,36 @@ async function applyInfoFromFeed(info) {
     statsProviders.observeMatch(updated);
     footballInformation.observeMatch(updated);
   }
-  if(ledgerReady&&updated){try{await matchSnapshots.save(updated);}catch(error){console.error('[settle] provider snapshot persistence failed:',info.matchId,error.message);}}
-  if (ledgerReady) {
-    try { await pendingResults.observe(enriched, updated); }
-    catch(error) { console.error('[settle] pending final snapshot could not be saved:',info.matchId,error.message); }
-  }
   if (updated) {
-    // Save a *feed-confirmed* FT result at the moment it arrives. Without this
-    // write, the next deploy/idle expiry can erase the only stored score and
-    // leave ticket lines PENDING indefinitely.
-    if (ledgerReady && !archivedTerminalMatches.has(String(updated.match_id)) && isFinished(updated)) {
-      try {
-        await archiveFinishedMatch(updated);
-        archivedTerminalMatches.add(String(updated.match_id));
-        void runSettlement('provider final score');
-      } catch (e) {
-        // A later FT frame or the 30s periodic pass will retry.
-        console.error('[settle] failed to preserve provider FT match', updated.match_id, e.message);
+    // Publish the authoritative in-memory match facts before optional ledger
+    // persistence. A slow Postgres write must never hold back the live clock,
+    // score, corners, cards or Timeline in an already-open browser.
+    if(!isSyntheticFootballMatch(updated)&&!overrides.isMatchHidden(updated))
+      emitScopedMatchInfo(io,updated.match_id,{ ...enriched, ...updated, at: new Date().toISOString(), stats: statsFromRow(updated),syncStream:feedStreamId,syncSequence:++matchInfoSequence });
+
+    // Keep durable settlement evidence, FT archival and risk-lock refreshes,
+    // but run them off the feed-delivery path so one slow DB operation cannot
+    // serialize updates for every other live fixture.
+    trackBackground((async()=>{
+      if(ledgerReady&&updated){
+        try{await matchSnapshots.save(updated);}
+        catch(error){console.error('[settle] provider snapshot persistence failed:',info.matchId,error.message);}
       }
-    }
-    if(!isSyntheticFootballMatch(updated)&&!overrides.isMatchHidden(updated))emitScopedMatchInfo(io,updated.match_id,{ ...enriched, ...updated, at: new Date().toISOString(), stats: statsFromRow(updated),syncStream:feedStreamId,syncSequence:++matchInfoSequence });
-    await broadcastLiveRiskLocks(info.matchId, updated);
+      if(ledgerReady){
+        try{await pendingResults.observe(enriched, updated);}
+        catch(error){console.error('[settle] pending final snapshot could not be saved:',info.matchId,error.message);}
+      }
+      if(ledgerReady&&!archivedTerminalMatches.has(String(updated.match_id))&&isFinished(updated)){
+        try{
+          await archiveFinishedMatch(updated);
+          archivedTerminalMatches.add(String(updated.match_id));
+          void runSettlement('provider final score');
+        }catch(error){
+          console.error('[settle] failed to preserve provider FT match',updated.match_id,error.message);
+        }
+      }
+      await broadcastLiveRiskLocks(info.matchId,updated);
+    })().catch(error=>console.error('[feed] deferred match persistence failed:',info.matchId,error?.message??error)));
   }
   return updated;
 }
@@ -1306,16 +1315,22 @@ async function boot() {
           scheduleLiveMilestoneSettlement(payload?.matchId);
         })());
       },
-      onInfo:async info=>{
-        // Archive the exact primary event list delivered to Match statistics and
-        // events before buffering/broadcasting it. The DB copy is observational
-        // only; financial facts still require a reconciled provider TimeLines frame.
+      onInfo:info=>{
+        // The browser must receive the provider frame without waiting for the
+        // observational DB archive. Persist the exact Timeline asynchronously;
+        // the financial path still requires independently reconciled evidence.
         if(Array.isArray(info.events)&&info.events.length){
-          try{await archiveObservedZizobetTimeline(info.matchId,info.events);}
-          catch(error){console.warn('[zizobet] live frontend timeline archive:',info.matchId,error?.message);}
-          scheduleLiveMilestoneSettlement(info.matchId);
+          trackBackground((async()=>{
+            try{await archiveObservedZizobetTimeline(info.matchId,info.events);}
+            catch(error){console.warn('[zizobet] live frontend timeline archive:',info.matchId,error?.message);}
+            scheduleLiveMilestoneSettlement(info.matchId);
+          })());
         }
-        if(info.homeScore==null&&info.matchTimeMs==null)return applyMatchInfo(info);
+        if(info.homeScore==null&&info.matchTimeMs==null){
+          trackBackground(Promise.resolve().then(()=>applyMatchInfo(info))
+            .catch(error=>console.warn('[zizobet] clock/stat frame apply:',info.matchId,error?.message)));
+          return;
+        }
         infoBuffer.set(info.matchId,mergeInfo(infoBuffer.get(info.matchId),info));
       },
       onStatus:s=>{oddsStatus={...oddsStatus,...s,provider:config.sportsProvider.toUpperCase()};io.emit('odds:socket',oddsStatus);},
