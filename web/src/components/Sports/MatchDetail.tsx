@@ -653,7 +653,7 @@ export default function MatchDetail() {
   return (
     <div className="zshop-detail space-y-2">
       <ZshopScoreboard match={scoreboardMatch ?? live}/>
-      {isLive&&<MatchIncidentTimeline match={live} observations={dashboardObservations} lang={lang}/>}
+      {isLive&&<MatchIncidentTimeline match={timelineMatch??live} observations={dashboardObservations} lang={lang}/>}
       {match?.fullMarketsReady === false && <div role="status" className="rounded-lg border border-tertiary bg-secondary px-3 py-2 text-xs text-text-secondary">
         {lang==='en'?'Loading the remaining markets for this match…':'Po ngarkohen tregjet e tjera të kësaj ndeshjeje…'}
       </div>}
