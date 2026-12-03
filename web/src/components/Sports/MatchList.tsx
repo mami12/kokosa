@@ -113,7 +113,7 @@ export default function MatchList({ tournamentId, categoryId, sportId, isLiveOnl
     refreshRef.current=refresh;
     nextPageRef.current=()=>{if(active&&!busy&&more)void fetchPage(nextOffset);};
     void fetchPage(0,true);
-    const interval=window.setInterval(refresh,30000);
+    const interval=window.setInterval(()=>{if(document.visibilityState!=='hidden')refresh();},5000);
     return()=>{active=false;refreshRef.current=null;nextPageRef.current=null;controller.abort();window.clearInterval(interval);};
   }, [tournamentId, categoryId, sportId, isLiveOnly,viewMode,dateFilter, debouncedSearch,acceptMatches,favorites]);
 
