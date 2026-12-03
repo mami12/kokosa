@@ -105,21 +105,26 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    change?.beforeCount!=null&&change?.afterCount!=null&&
    Number.isSafeInteger(Number(change.beforeCount))&&Number.isSafeInteger(Number(change.afterCount))&&
    Number(change.afterCount)>Number(change.beforeCount);
-  // The feed explicitly supplies the per-counter deltas. An all-negative/
-  // correction frame must not fall through and be reinterpreted as a new event.
-  if(Array.isArray(payload?.changes))return payload.changes.filter(validChange);
+  const explicit=Array.isArray(payload?.changes)?payload.changes.filter(validChange):[];
   const id=Number(payload?.matchId);
-  if(!Number.isSafeInteger(id)||id<=0)return [];
+  if(!Number.isSafeInteger(id)||id<=0)return explicit;
   const at=payload?.observedAt??new Date(now()).toISOString();
-  const previous=(await runQuery(
-   'select observed_at,score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away '+
-   'from app_zizobet_dashboard_snapshot where match_id=$1 and observed_at<$2::timestamptz '+
-   'order by observed_at desc,id desc limit 1',[id,at])).rows[0];
-  if(!previous)return [];
-  const changes=[],push=(kind,team,before,after,cardColor=null)=>{
+  let previous=null;
+  try{
+   previous=(await runQuery(
+    'select observed_at,score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away '+
+    'from app_zizobet_dashboard_snapshot where match_id=$1 and observed_at<$2::timestamptz '+
+    'order by observed_at desc,id desc limit 1',[id,at])).rows[0]??null;
+  }catch(error){
+   // Older/local deployments may not have the archive table during startup.
+   // Explicit Dashboard deltas remain usable even when this fallback is absent.
+   if(!explicit.length)throw error;
+  }
+  if(!previous)return explicit;
+  const persisted=[],push=(kind,team,before,after,cardColor=null)=>{
    const a=Number(before),b=Number(after);
-   if(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&b>a)
-    changes.push({kind,team,beforeCount:a,afterCount:b,delta:b-a,cardColor});
+   if(Number.isSafeInteger(a)&&a>=0&&Number.isSafeInteger(b)&&b>a)
+    persisted.push({kind,team,beforeCount:a,afterCount:b,delta:b-a,cardColor});
   };
   const pair=(value,side)=>value&&value[side]!=null?Number(value[side]):null;
   for(const team of ['home','away']){
@@ -128,7 +133,11 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    for(const [field,color] of [['yellow','yellow'],['red','red']])
     push('card',team,team==='home'?previous[field+'_home']:previous[field+'_away'],pair(payload?.counters?.[field],team),color);
   }
-  return changes;
+  // Prefer the feed's in-memory delta for a counter already represented there;
+  // use the archived baseline only to recover counters missing from that frame
+  // (for example, the first poll after a process restart).
+  const represented=new Set(explicit.map(change=>String(change.kind)+'|'+String(change.team)));
+  return [...explicit,...persisted.filter(change=>!represented.has(String(change.kind)+'|'+String(change.team)))];
  };
  const providerStoredFixture=async(matchId,provider)=>{
   try{
@@ -158,6 +167,18 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   };
   return stored;
  };
+ const markTicketIncidentAttempt=(provider,row,kinds)=>{
+  health.providers[provider]={...(health.providers[provider]??{}),
+   lastTicketIncidentAttemptAt:new Date(now()).toISOString(),
+   lastTicketIncidentMatchId:String(row.match_id),
+   lastTicketIncidentTriggerKinds:[...new Set(kinds)].sort()
+  };
+ };
+ const incidentErrorCode=(prefix,error)=>{
+  const message=String(error?.message??'');
+  return /^(?:STATS|LIVESCORE|CLOUDBET)_[A-Z0-9_]+$/.test(message)
+   ?message:prefix+'_REQUEST_FAILED';
+ };
  const liveScoreFixtureFor=async row=>{
   let fixture=await providerStoredFixture(row.match_id,'livescore');
   if(fixture&&incidentFixtureMatches(row,fixture))return fixture;
@@ -166,9 +187,14 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   return uniqueIncidentFixture(row,liveScoreFixtures(payload));
  };
  const liveScoreDetail=async path=>api('livescore',path,0);
- const collectLiveScoreIncident=async row=>{
+ const collectLiveScoreIncident=async(row,triggerKinds=[])=>{
+  markTicketIncidentAttempt('livescore',row,triggerKinds);
   try{
-   const fixture=await liveScoreFixtureFor(row);if(!fixture)return null;
+   const fixture=await liveScoreFixtureFor(row);
+   if(!fixture){
+    health.providers.livescore={...(health.providers.livescore??{}),lastError:'LIVESCORE_FIXTURE_NOT_FOUND'};
+    return null;
+   }
    const id=encodeURIComponent(String(fixture.id));
    const settled=await Promise.allSettled([
     liveScoreDetail('/v1/api/app/scoreboard/soccer/'+id+'?locale=en'),
@@ -198,8 +224,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    return evidence;
   }catch(error){
    health.providers.livescore={...(health.providers.livescore??{}),
-    lastError:/^STATS_[A-Z_0-9]+$/.test(String(error?.message))?error.message:
-     String(error?.message??'').startsWith('LIVESCORE_')?String(error.message):'STATS_UNAVAILABLE'};
+    lastError:incidentErrorCode('LIVESCORE',error)};
    return null;
   }
  };
@@ -209,9 +234,14 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   const payload=await api('cloudbet',ticketIncidentEndpoints.cloudbet.live,10000);
   return uniqueIncidentFixture(row,cloudbetFixtures(payload));
  };
- const collectCloudbetIncident=async row=>{
+ const collectCloudbetIncident=async(row,triggerKinds=[])=>{
+  markTicketIncidentAttempt('cloudbet',row,triggerKinds);
   try{
-   const fixture=await cloudbetFixtureFor(row);if(!fixture)return null;
+   const fixture=await cloudbetFixtureFor(row);
+   if(!fixture){
+    health.providers.cloudbet={...(health.providers.cloudbet??{}),lastError:'CLOUDBET_FIXTURE_NOT_FOUND'};
+    return null;
+   }
    const detail=await api('cloudbet',ticketIncidentEndpoints.cloudbet.details.replace('{eventId}',encodeURIComponent(String(fixture.id))),0);
    const detailFixtures=cloudbetFixtures(detail);
    if(detailFixtures.length){
@@ -227,8 +257,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    return evidence;
   }catch(error){
    health.providers.cloudbet={...(health.providers.cloudbet??{}),
-    lastError:/^STATS_[A-Z_0-9]+$/.test(String(error?.message))?error.message:
-     String(error?.message??'').startsWith('CLOUDBET_')?String(error.message):'STATS_UNAVAILABLE'};
+    lastError:incidentErrorCode('CLOUDBET',error)};
    return null;
   }
  };
@@ -308,15 +337,21 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  };
  const collectTicketTriggeredIncidentSources=async(row,job)=>{
   if(!(await activeTicketForMatch(row.match_id)))return {skipped:'NO_ACTIVE_TICKET'};
-  const kinds=new Set(job.kinds??[]);
-  const requests=[];
-  if(kinds.has('goal')||kinds.has('card'))requests.push(collectLiveScoreIncident(row));
-  if(kinds.has('corner')||kinds.has('card'))requests.push(collectCloudbetIncident(row));
-  const results=await Promise.all(requests);
+  const kinds=[...new Set(job.kinds??[])].filter(kind=>['goal','corner','card'].includes(kind));
+  if(!kinds.length)return {skipped:'NO_SUPPORTED_DASHBOARD_INCIDENT'};
+  // Both incident feeds must see every Dashboard goal, corner and card delta.
+  // They have different event coverage, so event kind must not choose the URL.
+  const results=await Promise.all([
+   collectLiveScoreIncident(row,kinds),
+   collectCloudbetIncident(row,kinds)
+  ]);
   const complete=new Set(results.filter(Boolean).flatMap(evidence=>evidence.completeKinds??[]));
-  const missing=[...kinds].filter(kind=>!complete.has(kind));
+  const missing=kinds.filter(kind=>!complete.has(kind));
+  // WorldCup26 is deliberately excluded from live triggers; it is a final-only
+  // historical recovery source and runs only after the match has ended.
   const historical=finished(row)?await collectWorldCupIncident(row):null;
-  return {sources:results.filter(Boolean).length+(historical?1:0),missing};
+  return {sources:results.filter(Boolean).length+(historical?1:0),missing,
+   triggeredProviders:['livescore','cloudbet'],triggerKinds:kinds};
  };
  const scheduleIncidentRetry=id=>{
   if(incidentTimers.has(id))return;
