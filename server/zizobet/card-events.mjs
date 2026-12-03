@@ -26,7 +26,7 @@ export function isZizobetYellowRedCardTimelineEvent(row = {}) {
     row?.incident_type,row?.description
   ].map(describe).join(' ').toLowerCase();
   return /yellow[_-]?red[_-]?card|second[_-]?yellow(?:[_-]?card)?/.test(type) ||
-    /yellow[\\s_-]*red[\\s_-]*card|second[\\s_-]*yellow(?:[\\s_-]*card)?/.test(details);
+    /yellow[\s_-]*red[\s_-]*card|second[\s_-]*yellow(?:[\s_-]*card)?/.test(details);
 }
 export function isZizobetCardEvent(row) {
   const type = cardType(row);
