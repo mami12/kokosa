@@ -4,10 +4,10 @@ import {pool} from '../db.mjs';
 let schemaReady=null;
 const b64u=value=>Buffer.from(value).toString('base64url');
 const fromB64u=value=>Buffer.from(String(value??''),'base64url');
-const configured=()=>!!(process.env.WEB_PUSH_VAPID_PUBLIC_KEY&&process.env.WEB_PUSH_VAPID_PRIVATE_KEY);
 const vapidPublic=()=>String(process.env.WEB_PUSH_VAPID_PUBLIC_KEY??'').trim();
 const vapidPrivate=()=>String(process.env.WEB_PUSH_VAPID_PRIVATE_KEY??'').trim();
-const subject=()=>String(process.env.WEB_PUSH_VAPID_SUBJECT??'mailto:admin@kokosa.app').trim();
+const subject=()=>String(process.env.WEB_PUSH_VAPID_SUBJECT??'').trim();
+const configured=()=>!!(vapidPublic()&&vapidPrivate()&&/^(?:mailto:|https:\/\/)/i.test(subject()));
 
 export async function ensureWebPushSchema(){
  if(!schemaReady)schemaReady=pool.query(`
