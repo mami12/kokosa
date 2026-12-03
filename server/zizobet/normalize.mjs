@@ -189,6 +189,18 @@ export function rowOf(game,meta,live){
  if(!live&&!competition.allowed)return null;
  return{match_id:zId(game.ID??game.id),sport_id:18,sport_tag:'football',category_id:Number(country?.ID??game.Region??game.region),category_name:country?.Name,category_slug:categorySlug,tournament_id:Number(champ?.ID??game.Champ??game.ch),tournament_name:champ?.Name,tournament_slug:slug(champ?.Name),competition_rank:competition.allowed?competition.rank:null,home,away,service:live?'LIVE':'PREMATCH',start_at:stamp(game.StartTime??game.st),status:'scheduled',phase:null,is_real:true,is_hot:false,raw:{provider:'ZIZOBET',nativeId:game.ID??game.id,homeTeam:{id:'home'},awayTeam:{id:'away'}}};
 }
+/** Merge a partial Dashboard counter frame with the last known team value.
+ * Zizobet sometimes sends only the team whose counter changed. The frontend
+ * retains the other side; backend archival must do the same before persisting
+ * a complete home/away pair.
+ */
+export function mergeDashboardCounterPair(current={},previous={}){
+ const read=(value,fallback)=>Number.isSafeInteger(value)?value:
+  Number.isSafeInteger(fallback)?fallback:null;
+ const home=read(current.home,previous.home),away=read(current.away,previous.away);
+ return home===null||away===null?null:{home,away};
+}
+
 export function infoOf(row,game,meta,{penaltyPhase=false,awaitingPenaltyPhase=false}={}){
  const status=Number(game.EventStatus??game.MatchStatusID),phase=meta.statuses.get('1_'+status),score=pair(game.Score);
  const phaseLabel=text(phase);
