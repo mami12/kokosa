@@ -364,7 +364,7 @@ const second=await snapshot(8801,725,12,{home:1,away:0},{
 });
 assert.equal(second.snapshots,1);
 assert.equal(second.stored,3);
-assert.deepEqual(second.changes.map(change=>[change.kind,change.team??change.cardColor,change.delta]),[
+assert.deepEqual(second.changes.map(change=>[change.kind,change.kind==='card'?change.cardColor:change.team,change.delta]),[
  ['goal','home',1],['corner','home',1],['card','yellow',1]
  ],'durable Dashboard deltas are the shared source for notifications and ticket-scoped enrichment');
 assert.equal(db.snapshots.filter(x=>x.match_id===8801).length,2);
