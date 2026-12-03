@@ -1,7 +1,7 @@
 import {isBoardOddsRow} from './ledger/board-projection.mjs';
 import {isRetiredPlayerOfferMarket} from './market-policy.mjs';
 import {CACHE,META,get,decode,startMqtt} from './zizobet/transport.mjs';
-import {rowOf,infoOf,oddsOf,isZizoId,OFFSET} from './zizobet/normalize.mjs';
+import {rowOf,infoOf,oddsOf,isZizoId,OFFSET,mergeDashboardCounterPair} from './zizobet/normalize.mjs';
 import {rankCompetitionRow} from './football-competitions.mjs';
 import {collectEventEvidence} from './zizobet/event-collector.mjs';
 import {zizobetStatisticsEventRows} from './zizobet/statistics-events-source.mjs';
@@ -176,10 +176,11 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
     else pushChange('card',team,before,after,field==='yellow'?'yellow':'red');
    }
   }
-  const pair=prefix=>{
-   const home=incoming['stats:home:'+prefix],away=incoming['stats:away:'+prefix];
-   return Number.isSafeInteger(home)&&Number.isSafeInteger(away)?{home,away}:null;
-  };
+  const pair=prefix=>mergeDashboardCounterPair({
+   home:incoming['stats:home:'+prefix],away:incoming['stats:away:'+prefix]
+  },{
+   home:previousValue('stats:home:'+prefix),away:previousValue('stats:away:'+prefix)
+  });
   const score=Array.isArray(incoming.score)?{home:incoming.score[0],away:incoming.score[1]}:incoming.score&&['home','away'].every(side=>Number.isSafeInteger(incoming.score[side]))?{home:incoming.score.home,away:incoming.score.away}:null;
   const yellow=pair('yellow'),red=pair('red'),corners=pair('corners'),fouls=pair('fouls');
   const card=yellow&&red?{home:yellow.home+red.home,away:yellow.away+red.away}:null;
