@@ -183,6 +183,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   const payload={
    matchId:Number(row.match_id),source:'zizobet-dashboard',
    homeTeam:row.home??null,awayTeam:row.away??null,
+   baselineMissing:!previous,
    observedAt:new Date(now()).toISOString(),
    observedClock:observedClock?{minute:observedClock.minute,second:observedClock.second??null}:null,
    phase:incoming.phase??null,feedStatus:incoming.feedStatus??null,
