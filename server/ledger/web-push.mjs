@@ -73,8 +73,7 @@ async function deliver(subscription,payload){
  const response=await fetch(subscription.endpoint,{
   method:'POST',headers:{
    Authorization:'vapid t='+token+', k='+vapidPublic(),
-   'Content-Type':'application/octet-stream','Content-Encoding':'aes128gcm',
-   'Content-Length':String(body.length),TTL:'90',Urgency:'high'
+   'Content-Type':'application/octet-stream','Content-Encoding':'aes128gcm',TTL:'90',Urgency:'high'
   },body,signal:AbortSignal.timeout(9000)
  });
  if(response.status===404||response.status===410)return {expired:true};
