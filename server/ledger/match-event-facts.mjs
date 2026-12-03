@@ -1561,7 +1561,11 @@ if(c&&['goal','corner','card','foul'].includes(c.event)&&
   }
  }
 }
-if(primaryTimeline?.timeline_available===true)return null;
+// A merely present primary timeline is not proof of completeness. A truncated
+// or unfinished Zizobet list must allow a separately validated historical source
+// to fill the missing chronology; otherwise one partial response blocks recovery.
+if(primaryTimeline?.timeline_available===true&&
+   primaryTimeline?.timeline_complete===true&&primaryTimeline?.timeline_truncated!==true)return null;
  // If Zizobet cannot prove a period/sequence contract from its own event list,
  // the separately verified historical provider timeline may do so. That
  // alternate chronology must independently reconcile to the same FT totals;
