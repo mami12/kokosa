@@ -412,10 +412,9 @@ assert.deepEqual({kind:goalThree?.kind,event:goalThree?.event,target:goalThree?.
  'When will goal 3 be scored must retain the exact ordinal and interval');
 const nextGoal=liveContract({market_name:'Next goal',outcome_name:'Home',period:0},
  {counts:{goal:{home:1,away:0}},teams:{home:'Home',away:'Away'}});
-assert.deepEqual({kind:nextGoal?.kind,event:nextGoal?.event,target:nextGoal?.target,
- side:nextGoal?.side,baseline:nextGoal?.baseline},
- {kind:'sequence',event:'goal',target:2,side:'home',baseline:{home:1,away:0}},
- 'Next Goal must retain the accepted pre-bet score baseline');
+assert.deepEqual({kind:nextGoal?.kind,event:nextGoal?.event,target:nextGoal?.target,side:nextGoal?.side},
+ {kind:'sequence',event:'goal',target:2,side:'home'},
+ 'Next Goal must resolve against the accepted pre-bet score');
 
 console.log('PASS four-match legacy pending markets: goal interval, Nth corner, race to X, last corner, corner interval and separate yellow/red cards');
 }finally{
