@@ -653,7 +653,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     try{
      const pendingEventCandidates=(await runQuery(
       "select l.market_name,l.live_contract,l.accepted_contract,l.market_key,"+
-      "l.outcome_key,l.outcome_name,l.line,l.period,l.card_color "+
+      "l.outcome_key,l.outcome_name,l.line,l.period "+
       "from app_ticket_line l join app_ticket t on t.id=l.ticket_id "+
       "where l.match_id=$1 and l.status='PENDING' and t.status='PENDING' "+
       "and (l.live_contract is not null or l.accepted_contract is not null)",[Number(id)])).rows;
