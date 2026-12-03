@@ -7,7 +7,7 @@ import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
 import {liveContract} from '../server/ledger/live-contract-rules.mjs';
 import {parseCornerComparison,gradeCornerComparisonFacts} from '../server/ledger/corner-comparisons.mjs';
 import {gradeHeldNativeCombo} from '../server/ledger/settler.mjs';
-import {pendingHistoricalEventRows} from '../server/stats-providers/service.mjs';
+import {pendingHistoricalEventRows,hasTimelineDependentContracts,requiresHistoricalTimelineRecovery,primaryTimelineIsComplete} from '../server/stats-providers/service.mjs';
 
 const db=new PGlite();
 const run=(sql,params=[])=>db.query(sql,params);
@@ -105,6 +105,19 @@ try{
   row.event,row.contract_kind,row.live_contract?.target
  ]),[['corner','sequence',3]],
  'Historical recovery must discover corner chronology from a legacy accepted quote without live_contract');
+ const recoveredCornerRows=pendingHistoricalEventRows([nthCorner]);
+ assert.equal(hasTimelineDependentContracts(recoveredCornerRows),true);
+ assert.equal(primaryTimelineIsComplete({
+  timeline_available:true,timeline_complete:false,timeline_truncated:true
+ }),false);
+ assert.equal(requiresHistoricalTimelineRecovery(recoveredCornerRows,{
+  timeline_available:true,timeline_complete:false,timeline_truncated:true
+ }),true,'An available but incomplete/truncated Zizobet timeline must trigger final recovery');
+ assert.equal(requiresHistoricalTimelineRecovery(recoveredCornerRows,{
+  timeline_available:true,timeline_complete:true,timeline_truncated:false
+ }),false,'A complete, non-truncated primary timeline does not need an alternate chronology');
+ assert.equal(requiresHistoricalTimelineRecovery(recoveredCornerRows,null),false,
+  'A missing legacy source-state row is not mislabelled as a known truncated timeline');
  const nth=await grade(nthCorner,cornerResult);
  assert.deepEqual({kind:nth.contract.kind,event:nth.contract.event,target:nth.contract.target,side:nth.contract.side},
   {kind:'sequence',event:'corner',target:3,side:'home'});
