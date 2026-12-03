@@ -282,14 +282,28 @@ ledgerRouter.get(
   '/bets/active',
   requireLedger,
   requireAuth,
-  guard(async (req, res) => res.json(await bets.listActive(req.user.id))),
+  guard(async (req, res) => {
+    if(req.query.page==='1'){
+      const limit=asLimit(req.query.limit,40,40),offset=Math.max(0,Math.trunc(Number(req.query.offset)||0));
+      res.set('Cache-Control','no-store').json(await bets.listActive(req.user.id,{limit,offset,includePageInfo:true}));
+      return;
+    }
+    res.json(await bets.listActive(req.user.id));
+  }),
 );
 
 ledgerRouter.get(
   '/bets/history',
   requireLedger,
   requireAuth,
-  guard(async (req, res) => res.json(await bets.listHistory(req.user.id))),
+  guard(async (req, res) => {
+    if(req.query.page==='1'){
+      const limit=asLimit(req.query.limit,40,40),offset=Math.max(0,Math.trunc(Number(req.query.offset)||0));
+      res.set('Cache-Control','no-store').json(await bets.listHistory(req.user.id,{limit,offset,includePageInfo:true}));
+      return;
+    }
+    res.json(await bets.listHistory(req.user.id));
+  }),
 );
 
 /** the betslip's "find ticket" box: booking code or a ticket id fragment */

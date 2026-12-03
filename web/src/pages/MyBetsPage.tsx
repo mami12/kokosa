@@ -10,6 +10,7 @@ import { formatTicketSelection, formatMarketSelectionLabel, translateTicketType 
 import { formatOdds } from '../utils/formatOdds';
 
 const formatMoney=(value:number)=>Number.isFinite(value)?value.toLocaleString('sq-AL',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
+const TICKET_PAGE_SIZE=40;
 
 type LiveMatchStats = {
   score?: {home:number|null;away:number|null};
@@ -43,23 +44,34 @@ export default function MyBetsPage(){
   const [refreshing,setRefreshing]=useState(false);
   const [activeLoaded,setActiveLoaded]=useState(false);
   const [historyLoaded,setHistoryLoaded]=useState(false);
+  const [activeTotal,setActiveTotal]=useState(0),[historyTotal,setHistoryTotal]=useState(0);
+  const [activeNextOffset,setActiveNextOffset]=useState(0),[historyNextOffset,setHistoryNextOffset]=useState(0);
+  const [activeHasMore,setActiveHasMore]=useState(false),[historyHasMore,setHistoryHasMore]=useState(false);
+  const [paging,setPaging]=useState(false);
   const [activeError,setActiveError]=useState<string|null>(null);
   const [historyError,setHistoryError]=useState<string|null>(null);
   const [liveStats,setLiveStats]=useState<Record<string,LiveMatchStats>>({});
 
   const fetchTickets=useCallback(async(silent=false)=>{
     if(silent)setRefreshing(true);else setLoading(true);
-
     const loadSection=async(
       endpoint:'/bets/active'|'/bets/history',
       setTickets:(tickets:Ticket[])=>void,
       setLoaded:(loaded:boolean)=>void,
+      setTotal:(total:number)=>void,
+      setNextOffset:(offset:number)=>void,
+      setHasMore:(hasMore:boolean)=>void,
       setSectionError:(message:string|null)=>void,
     )=>{
       try{
-        const response=await apiClient.get(endpoint);
-        if(!Array.isArray(response.data))throw new Error('Invalid ticket response');
-        setTickets(response.data);
+        const response=await apiClient.get(endpoint,{params:{page:1,limit:TICKET_PAGE_SIZE,offset:0}});
+        const page=response.data;
+        const rows=Array.isArray(page)?page:Array.isArray(page?.items)?page.items:null;
+        if(!rows)throw new Error('Invalid ticket response');
+        setTickets(rows);
+        setTotal(Number(page?.total??rows.length));
+        setNextOffset(Number(page?.nextOffset??rows.length));
+        setHasMore(page?.hasMore===true);
         setLoaded(true);
         setSectionError(null);
       }catch(error){
@@ -67,11 +79,10 @@ export default function MyBetsPage(){
         setSectionError(`${endpoint==='/bets/active'?'Biletat aktive':'Historiku i biletave'}: ${ticketFetchError(error)}`);
       }
     };
-
     try{
       await Promise.all([
-        loadSection('/bets/active',setActiveTickets,setActiveLoaded,setActiveError),
-        loadSection('/bets/history',setHistoryTickets,setHistoryLoaded,setHistoryError),
+        loadSection('/bets/active',setActiveTickets,setActiveLoaded,setActiveTotal,setActiveNextOffset,setActiveHasMore,setActiveError),
+        loadSection('/bets/history',setHistoryTickets,setHistoryLoaded,setHistoryTotal,setHistoryNextOffset,setHistoryHasMore,setHistoryError),
       ]);
     }finally{
       setLoading(false);
@@ -79,11 +90,35 @@ export default function MyBetsPage(){
     }
   },[]);
 
+  const loadMore=useCallback(async()=>{
+    if(paging)return;
+    const active=activeTab==='active';
+    const endpoint=active?'/bets/active':'/bets/history';
+    const offset=active?activeNextOffset:historyNextOffset;
+    const setTickets=active?setActiveTickets:setHistoryTickets;
+    const setNextOffset=active?setActiveNextOffset:setHistoryNextOffset;
+    const setHasMore=active?setActiveHasMore:setHistoryHasMore;
+    const setSectionError=active?setActiveError:setHistoryError;
+    setPaging(true);
+    try{
+      const response=await apiClient.get(endpoint,{params:{page:1,limit:TICKET_PAGE_SIZE,offset}});
+      const page=response.data,rows=Array.isArray(page?.items)?page.items:(Array.isArray(page)?page:[]);
+      setTickets(previous=>{
+        const seen=new Set(previous.map(ticket=>ticket.id));
+        return [...previous,...rows.filter((ticket:Ticket)=>!seen.has(ticket.id))];
+      });
+      setNextOffset(Number(page?.nextOffset??(offset+rows.length)));
+      setHasMore(page?.hasMore===true);
+      setSectionError(null);
+    }catch(error){
+      console.error(`Failed to load more ${endpoint}:`,error);
+      setSectionError(ticketFetchError(error));
+    }finally{setPaging(false);}
+  },[activeTab,activeNextOffset,historyNextOffset,paging]);
+
   useEffect(()=>{
     if(!isAuthenticated){setLoading(false);return;}
     void fetchTickets();
-    const timer=window.setInterval(()=>void fetchTickets(true),30000);
-    return()=>window.clearInterval(timer);
   },[isAuthenticated,fetchTickets]);
 
   // Keep the live scoreboard on each active ticket independent of the slower
@@ -92,8 +127,8 @@ export default function MyBetsPage(){
   useEffect(()=>{
     if(!isAuthenticated||!activeTickets.length)return;
     let cancelled=false;
-    const matchIds=[...new Set(activeTickets.flatMap(ticket=>
-      (ticket.lines??[]).map(line=>String(line.matchId)).filter(Boolean)))];
+    const matchIds=[...new Set(activeTickets.slice(0,TICKET_PAGE_SIZE).flatMap(ticket=>
+      (ticket.lines??[]).map(line=>String(line.matchId)).filter(Boolean)))].slice(0,12);
     const refresh=async()=>{
       const values=await Promise.all(matchIds.map(async matchId=>{
         try{
@@ -106,7 +141,7 @@ export default function MyBetsPage(){
       if(Object.keys(next).length)setLiveStats(previous=>({...previous,...next}));
     };
     void refresh();
-    const timer=window.setInterval(()=>void refresh(),10000);
+    const timer=window.setInterval(()=>void refresh(),15000);
     return()=>{cancelled=true;window.clearInterval(timer);};
   },[isAuthenticated,activeTickets]);
 
@@ -249,8 +284,8 @@ export default function MyBetsPage(){
         <div role="tablist" aria-label="Gjendja e biletave"
           className="mb-5 grid grid-cols-2 gap-1 rounded-lg border border-slate-700 bg-[#151e2b] p-1">
           {([
-            {key:'active',label:t('tickets.active_tickets'),count:activeLoaded?activeTickets.length:'—'},
-            {key:'history',label:t('tickets.ticket_history'),count:historyLoaded?historyTickets.length:'—'},
+            {key:'active',label:t('tickets.active_tickets'),count:activeLoaded?activeTotal:'—'},
+            {key:'history',label:t('tickets.ticket_history'),count:historyLoaded?historyTotal:'—'},
           ] as const).map(tab=><button key={tab.key} type="button" role="tab"
             aria-selected={activeTab===tab.key} onClick={()=>setActiveTab(tab.key)}
             className={`min-h-10 rounded-md px-3 py-2 text-xs font-semibold transition-colors ${activeTab===tab.key?'bg-slate-200 text-slate-950':'text-slate-300 hover:bg-slate-700/60'}`}>
@@ -276,6 +311,12 @@ export default function MyBetsPage(){
           </div>:<section className="space-y-3" aria-label={activeTab==='active'?'Biletat aktive':'Historiku i biletave'}>
             {shown.map(renderTicket)}
           </section>}
+        {(activeTab==='active'?activeHasMore:historyHasMore)&&<div className="mt-4 flex justify-center">
+          <button type="button" onClick={()=>void loadMore()} disabled={paging}
+            className="rounded-md border border-slate-600 px-5 py-2.5 text-xs font-semibold text-slate-100 hover:border-slate-400 disabled:opacity-50">
+            {paging?'Duke ngarkuar…':'Ngarko më shumë bileta'}
+          </button>
+        </div>}
       </>}
     </main>
   </div>;

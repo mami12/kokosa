@@ -41,7 +41,7 @@ export async function backfillPendingGoalTotalContracts({
 }={}){
  const cap=Math.max(1,Math.min(1000,Math.trunc(Number(limit)||250)));
  const {rows}=await runQuery(`select l.id,l.market_name,l.line,l.outcome_name,l.outcome_key,
-    l.period,l.accepted_contract
+    l.accepted_contract
    from app_ticket_line l join app_ticket t on t.id=l.ticket_id
    where l.status='PENDING' and t.status='PENDING' and l.live_contract is null
     and lower(l.market_name) like '%goal%'
@@ -59,7 +59,7 @@ export async function backfillPendingGoalTotalContracts({
    market_name:accepted?.nativeMarketName??accepted?.providerMarketName??line.market_name,
    outcome_name:accepted?.providerOutcomeName??line.outcome_name,
    line:accepted?.line??line.line,
-   period:accepted?.providerPeriod??line.period
+   period:accepted?.providerPeriod??0
   });
   if(!contract)continue;
   const updated=await runQuery(`update app_ticket_line set live_contract=$2::jsonb

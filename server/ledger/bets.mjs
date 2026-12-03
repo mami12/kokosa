@@ -1680,7 +1680,7 @@ export async function withLines(rows, {runQuery = query, consolidate = true} = {
 
 /** Select one representative per logical ticket; filter its COMPLETE status before LIMIT. */
 export async function listLogicalTickets({userId = null, managerId = null, statuses = null, from = null, to = null, limit = 200, offset = 0,
-  includeFinishedMatches = false, excludeFinishedMatches = false} = {}, {runQuery = query} = {}) {
+  includeFinishedMatches = false, excludeFinishedMatches = false, includePageInfo = false} = {}, {runQuery = query} = {}) {
   const params = [], conditions = [], batchConditions = [];
   const logicalStatus = 'coalesce(b.logical_status,t.status)';
   const logicalTicketIds = 'coalesce(b.ticket_ids,ARRAY[t.id]::uuid[])';
@@ -1725,6 +1725,7 @@ export async function listLogicalTickets({userId = null, managerId = null, statu
   const limitIndex = params.length;
   params.push(Math.max(0,Math.trunc(Number(offset)||0)));
   const offsetIndex = params.length;
+  const pageCount = includePageInfo ? ',count(*) over() as __total_count' : '';
   const result = await runQuery(`with batch_state as (
     select b.id,b.user_id,b.ticket_ids,b.created_at,${SYSTEM_STATUS_SQL} as logical_status
     from app_ticket_batch b join app_ticket c on c.id=any(b.ticket_ids) and c.user_id=b.user_id
@@ -1737,23 +1738,28 @@ export async function listLogicalTickets({userId = null, managerId = null, statu
     from app_ticket t left join batch_state b on t.id=any(b.ticket_ids) and t.user_id=b.user_id
     ${conditions.length?'where '+conditions.join(' and '):''}
     order by coalesce('SYS-'||b.id::text,t.id::text),t.id
-  ) select ${TICKET_COLUMNS},u.username from representatives r join app_ticket t on t.id=r.id
-    left join app_user u on u.id=t.user_id order by r.logical_placed_at desc,r.logical_id desc limit $${limitIndex} offset $${offsetIndex}`,params);
-  return withLines(result.rows,{runQuery});
+  ) select ${TICKET_COLUMNS},u.username${pageCount} from representatives r join app_ticket t on t.id=r.id
+    left join app_user u on u.id=t.user_id order by r.logical_placed_at desc,r.logical_id desc limit ${limitIndex} offset ${offsetIndex}`,params);
+  const total=includePageInfo?Number(result.rows[0]?.__total_count??0):null;
+  const rows=includePageInfo?result.rows.map(({__total_count,...row})=>row):result.rows;
+  const items=await withLines(rows,{runQuery});
+  return includePageInfo?{items,total,hasMore:offset+items.length<total,nextOffset:offset+items.length}:items;
 }
 
 /** open tickets (My Bets -> active) */
 export async function listActive(userId, options = {}) {
   // Ticket status, not fixture completion, determines the tab. A PENDING ticket
   // stays in Active even after FT while event chronology or settlement proof is missing.
-  return listLogicalTickets({userId,statuses:['PENDING'],limit:10000},options);
+  const {limit=10000,offset=0,includePageInfo=false,...queryOptions}=options;
+  return listLogicalTickets({userId,statuses:['PENDING'],limit,offset,includePageInfo},queryOptions);
 }
 
 /** settled tickets (My Bets -> history): all retained tickets up to the safe response bound */
 export async function listHistory(userId, options = {}) {
   // History contains financial outcomes only. Finished fixtures do not turn a
   // still-PENDING ticket into a historical result; it remains in Active.
-  return listLogicalTickets({userId,statuses:['WON','LOST','VOID','REVERTED','CANCELLED'],limit:10000},options);
+  const {limit=10000,offset=0,includePageInfo=false,...queryOptions}=options;
+  return listLogicalTickets({userId,statuses:['WON','LOST','VOID','REVERTED','CANCELLED'],limit,offset,includePageInfo},queryOptions);
 }
 
 /** booking code (public) or a ticket id fragment, as the betslip's search box does */

@@ -2539,18 +2539,23 @@ export async function recoverResolvedTickets() {
 }
 
 /** one pass: store newly finished results, then settle everything that can be settled */
-export async function settleAll() {
+export async function settleAll({onProgress=()=>{}}={}) {
+  const progress=stage=>{try{onProgress(stage);}catch{}};
+  progress('starting settlement');
   // Recover contracts for already accepted team-goal tickets before reading
   // the newest Zizobet frame or proposing a wallet settlement.
   let backfilled={examined:0,filled:0};
   try{backfilled=await backfillPendingTeamGoalContracts();}
   catch(error){console.error('[settle] team-goal backfill failed:',error.message);}
+  progress('team-goal contracts backfilled');
   let backfilledGoalTotals={examined:0,filled:0};
   try{backfilledGoalTotals=await backfillPendingGoalTotalContracts();}
   catch(error){console.error('[settle] legacy goal-total backfill failed:',error.message);}
+  progress('full-time goal totals backfilled');
   let backfilledCorners={examined:0,filled:0};
   try{backfilledCorners=await backfillPendingTeamCornerContracts();}
   catch(error){console.error('[settle] team-corner backfill failed:',error.message);}
+  progress('team-corner contracts backfilled');
   let halfTime={examined:0,recorded:0,confirmed:0};
   try{halfTime=await captureHalfTimeResults();}
   catch(error){console.warn('[settle] half-time capture failed:',error?.message);}
@@ -2560,6 +2565,7 @@ export async function settleAll() {
   // recovery of payments whose line grading succeeded in an earlier pass.
   try { captured = await captureFinishedMatches(); }
   catch (error) { console.error('[settle] result capture failed:', error.message); }
+  progress('finished match results captured');
   // Archive the regular result and the separate shootout result first. This
   // lets the following Dashboard reconciliation distinguish penalty kicks
   // from regulation goals instead of marking them as conflicting ordinary goals.
@@ -2571,27 +2577,32 @@ export async function settleAll() {
   let dashboardFinal={examined:0,confirmed:0,conflicts:0};
   try{dashboardFinal=await reconcileZizobetDashboardFinalObservations();}
   catch(error){console.warn('[settle] Dashboard final reconciliation failed:',error?.message);}
+  progress('Dashboard final counters reconciled');
   let dashboardHalfTime={examined:0,recorded:0,confirmed:0};
   try{dashboardHalfTime=await captureDashboardHalfTimeResults();}
   catch(error){console.warn('[settle] Dashboard halftime reconstruction failed:',error?.message);}
+  progress('Dashboard halftime result checked');
   try{atHalfTime=await settleVerifiedHalftimes();}
   catch(error){console.error('[settle] verified half-time settlement failed:',error?.message);}
+  progress('half-time settlement checked');
   const ids = await unsettledMatchIds();
 
   // Matches are independent work units. Bound concurrency to protect the local DB,
   // while each match shares one final snapshot and writes all resolved lines in bulk.
   const matchConcurrency=Math.max(1,Math.min(8,Number(process.env.SETTLEMENT_MATCH_CONCURRENCY)||4));
   const settledBatch=await mapLimit(ids,matchConcurrency,async id=>{
-    try{return await settleMatch(id);}
-    catch(error){console.error('[settle] match',id,'failed:',error.message);return null;}
+    try{const result=await settleMatch(id);progress('match '+id+' checked');return result;}
+    catch(error){console.error('[settle] match',id,'failed:',error.message);progress('match '+id+' checked');return null;}
   });
   const results=settledBatch.filter(Boolean);
   let primaryFacts={examined:0,graded:0,closed:[]};
   try{primaryFacts=await settleVerifiedEventFacts();}
   catch(error){console.error('[settle] verified primary event facts failed:',error.message);}
+  progress('primary event facts checked');
   let windows={graded:0,closed:[]};
   try {windows=await settleClosedCornerWindows();}
   catch(error){console.error('[settle] elapsed corner windows failed:',error.message);}
+  progress('corner windows checked');
   // Next/first and race thresholds can be decided safely from the frozen
   // purchase counters and TWO independently observed PRIMARY Zizobet frames.
   // The verified writer now explicitly excludes all other market families,
@@ -2603,10 +2614,14 @@ export async function settleAll() {
     enabled:process.env.LIVE_VERIFIED_AUTO_SETTLEMENT_ENABLED!=='false'
   });}
   catch(error){console.error('[settle] verified live settlement failed:',error.message);}
+  progress('verified live milestones checked');
   let preview={examined:0,proposed:0,held:0,mode:'SHADOW_ONLY'};
   try{preview=await createLiveSettlementPreviews();}
   catch(error){console.warn('[settle] live shadow preview failed:',error.message);}
+  progress('live settlement preview checked');
+  progress('recovering resolved tickets');
   const recovered = await recoverResolvedTickets();
+  progress('settlement pass complete');
 
   return {
     captured,

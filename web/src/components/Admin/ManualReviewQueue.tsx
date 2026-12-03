@@ -732,25 +732,31 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
   const [allTickets, setAllTickets] = useState<any[]>([]);
   const [allTicketsError, setAllTicketsError] = useState('');
+  const [allTicketsOffset,setAllTicketsOffset]=useState(0);
+  const [allTicketsHasMore,setAllTicketsHasMore]=useState(false);
+  const [allTicketsLoading,setAllTicketsLoading]=useState(false);
   const [expandedMatchId, setExpandedMatchId] = useState<string | null>(null);
 
-  async function loadAllTickets() {
-    if (onlyLineId) return;
+  async function loadAllTickets(append=false) {
+    if (onlyLineId || allTicketsLoading) return;
+    const pageSize=30,offset=append?allTicketsOffset:0;
+    setAllTicketsLoading(true);
     try {
-      const pageSize = 1000;
-      const allRows: any[] = [];
-      let offset = 0;
-      while (true) {
-        const response = await apiClient.get('/admin/tickets', { params: { limit: pageSize, offset } });
-        const rows = Array.isArray(response.data) ? response.data : [];
-        allRows.push(...rows);
-        if (rows.length < pageSize) break;
-        offset += rows.length;
-      }
-      setAllTickets(allRows);
+      const response=await apiClient.get('/admin/tickets',{params:{limit:pageSize,offset}});
+      const rows=Array.isArray(response.data)?response.data:[];
+      setAllTickets(previous=>{
+        if(!append)return rows;
+        const seen=new Set(previous.map(ticket=>String(ticket.id)));
+        return [...previous,...rows.filter(ticket=>!seen.has(String(ticket.id)))];
+      });
+      const next=offset+rows.length;
+      setAllTicketsOffset(next);
+      setAllTicketsHasMore(rows.length===pageSize);
       setAllTicketsError('');
     } catch (e: any) {
       setAllTicketsError(e.response?.data?.message ?? 'Biletat nuk u ngarkuan.');
+    } finally {
+      setAllTicketsLoading(false);
     }
   }
 
@@ -758,7 +764,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
     setRefreshing(true);
     const offset = append ? nextOffset : 0;
     try {
-      const res = await apiClient.get('/admin/settlement-review-queue', { params: { limit: 2000, offset } });
+      const res = await apiClient.get('/admin/settlement-review-queue', { params: { limit: 50, offset } });
       const incoming: ReviewItem[] = Array.isArray(res.data?.items)
         ? res.data.items.filter((item: ReviewItem) => !onlyLineId || item.lineId === onlyLineId)
         : [];
@@ -783,11 +789,6 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
   useEffect(() => {
     void load();
     void loadAllTickets();
-    const id = window.setInterval(() => {
-      void load();
-      void loadAllTickets();
-    }, 15000);
-    return () => window.clearInterval(id);
   }, [onlyLineId]);
 
   const visibleItems = useMemo(() => {
@@ -882,6 +883,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
       setApproval(null);
       onSaved?.();
       await load();
+      await loadAllTickets();
     } catch (e: any) {
       setError(e.response?.data?.message ?? 'Vendimi manual dështoi.');
     } finally {
@@ -889,7 +891,7 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
     }
   }
 
-  const activeNotices = allTickets.length;
+  const activeNotices = items.filter(item=>item.notificationActive).length;
   const pendingCount = items.filter(item => item.lineStatus === 'PENDING').length;
   const voidCount = items.filter(item => item.lineStatus === 'VOID').length;
 
@@ -907,8 +909,8 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
         </div>
         <button
           type="button"
-          onClick={() => void load()}
-          disabled={refreshing}
+          onClick={() => {void load();void loadAllTickets();}}
+          disabled={refreshing||allTicketsLoading}
           className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-tertiary bg-primary px-4 py-2.5 text-xs font-semibold text-white transition hover:border-sky-500/50 hover:bg-primary/80 disabled:opacity-50"
         >
           <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
@@ -960,10 +962,11 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
               <h3 className="text-sm font-bold text-white">Të gjitha biletat sipas ndeshjes</h3>
               <p className="mt-1 text-[11px] text-text-secondary">Përfshihen të gjithë përdoruesit. Brenda çdo ndeshjeje shfaqen vetëm tregjet e asaj ndeshjeje.</p>
             </div>
-            <span className="text-[11px] text-text-secondary">{allTickets.length} bileta</span>
+            <span className="text-[11px] text-text-secondary">{allTickets.length}{allTicketsHasMore?'+':''} bileta të ngarkuara</span>
           </div>
           {allTicketsError && <p role="alert" className="text-xs text-rose-300">{allTicketsError}</p>}
-          {!allTicketsError && matchTicketGroups.length === 0 && (
+          {allTicketsLoading&&allTickets.length===0&&<p className="py-4 text-center text-xs text-text-secondary">Duke ngarkuar biletat…</p>}
+          {!allTicketsLoading&&!allTicketsError && matchTicketGroups.length === 0 && (
             <p className="py-4 text-center text-xs text-text-secondary">Nuk ka bileta për këtë kërkim.</p>
           )}
           <div className="divide-y divide-tertiary/70">
@@ -1108,6 +1111,14 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
         </section>
       )}
 
+      {!onlyLineId&&allTicketsHasMore&&(
+        <div className="flex justify-center rounded-lg border border-tertiary bg-secondary/60 px-3 py-3">
+          <button type="button" onClick={()=>void loadAllTickets(true)} disabled={allTicketsLoading}
+            className="rounded-lg border border-tertiary bg-primary px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
+            {allTicketsLoading?'Duke ngarkuar…':'Ngarko më shumë bileta'}
+          </button>
+        </div>
+      )}
       {hasMore && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-tertiary bg-secondary/60 px-3 py-3">
           <span className="text-xs text-text-secondary">Ka bileta të tjera jashtë kësaj faqeje.</span>
