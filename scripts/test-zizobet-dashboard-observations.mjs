@@ -527,11 +527,11 @@ assert.ok(jumpRows.every(row=>row.status==='confirmed-by-final-result'));
 // 9. A complete Timeline can resolve a skipped Dashboard counter range without
 // inventing clock times: each missing corner becomes a separate Timeline fact.
 await snapshot(8809,0,0,{home:0,away:0},{corner:{home:0,away:0}});
-await snapshot(8809,120,2,{home:0,away:0},{corner:{home:2,away:1}});
+await snapshot(8809,1200,20,{home:0,away:0},{corner:{home:2,away:1}});
 const aggregateTimeline=await confirmZizobetDashboardObservationsFromTimeline(8809,[
- {id:'corner-home-1',type:'corner',team:'home',minute:4,seconds:20},
- {id:'corner-home-2',type:'corner',team:'home',minute:9,seconds:11},
- {id:'corner-away-1',type:'corner',team:'away',minute:10,seconds:2}
+ {id:'corner-home-1',type:'corner',team:'home',minute:4,seconds:4*60+20},
+ {id:'corner-home-2',type:'corner',team:'home',minute:9,seconds:9*60+11},
+ {id:'corner-away-1',type:'corner',team:'away',minute:10,seconds:10*60+2}
 ],{database:db,now:()=>new Date(at(130))});
 assert.equal(aggregateTimeline.confirmed,3,'both home corners and the away corner become individual Timeline-confirmed events');
 const resolvedAggregate=db.observations.find(row=>row.match_id===8809&&
@@ -544,16 +544,16 @@ assert.deepEqual(recoveredCorners.map(row=>row.event_minute),[4,9]);
 assert.ok(recoveredCorners.every(row=>row.minute_source==='zizobet_timeline'));
 const recoveredAwayCorner=db.observations.find(row=>row.match_id===8809&&row.kind==='corner'&&
  row.team==='away'&&row.observation_type==='event');
-assert.equal(recoveredAwayCorner.event_minute,2,
- 'a single Dashboard-observed increment keeps its supplied match-clock minute');
-assert.equal(recoveredAwayCorner.event_seconds,120,
- 'the Dashboard occurrence seconds remain the canonical event time');
-assert.equal(recoveredAwayCorner.minute_source,'zizobet_dashboard',
- 'Timeline enrichment must not replace the primary Dashboard event clock');
+assert.equal(recoveredAwayCorner.event_minute,10,
+ 'a reconciled Timeline replaces the delayed Dashboard-observed minute');
+assert.equal(recoveredAwayCorner.event_seconds,10*60+2,
+ 'a reconciled Timeline replaces the delayed Dashboard-observed second');
+assert.equal(recoveredAwayCorner.minute_source,'zizobet_timeline',
+ 'the reconciled Timeline owns the precise event clock');
 assert.equal(recoveredAwayCorner.payload.timelineConfirmation.minute,10,
- 'the later Timeline minute is retained separately as enrichment evidence');
-assert.equal(recoveredAwayCorner.payload.timelineConfirmation.seconds,2,
- 'the later Timeline seconds are retained separately as enrichment evidence');
+ 'the precise Timeline minute remains available as confirmation evidence');
+assert.equal(recoveredAwayCorner.payload.timelineConfirmation.seconds,10*60+2,
+ 'the precise Timeline seconds remain available as confirmation evidence');
 assert.equal(new Date(db.coverage.find(row=>row.match_id===8809&&row.kind==='corner')?.confirmed_at).toISOString(),at(130));
 
 // 10. A final-result conflict is limited to the affected Dashboard observation.
