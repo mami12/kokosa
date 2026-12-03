@@ -701,7 +701,7 @@ assert.equal(db.frames.some(row=>row.match_id===8806),false);
 await snapshot(8807,0,0,{home:0,away:0},{corner:{home:0,away:0}});
 await snapshot(8807,60,1,{home:1,away:0},{corner:{home:0,away:0}});
 const anonymous=await confirmZizobetDashboardObservationsFromTimeline(8807,[{
- id:'anonymous:internal-fingerprint',type:'goal',team:'home',minute:1,seconds:5,player:'Timeline Actor'
+ id:'anonymous:internal-fingerprint',type:'goal',team:'home',minute:1,seconds:65,player:'Timeline Actor'
 }],{database:db,now:()=>new Date(at(70))});
 assert.equal(anonymous.confirmed,1);
 assert.equal(db.observations.find(row=>row.match_id===8807&&row.kind==='goal').provider_event_id,null);
