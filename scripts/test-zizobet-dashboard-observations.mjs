@@ -222,11 +222,10 @@ function fakeDatabase(){
      if(row){
       row.status='timeline-confirmed';
       row.confirmation_source='ZIZOBET_TIMELINE';row.primary_source='zizobet-timeline';
-      row.event_minute=row.event_minute??row.display_minute??row.observed_clock_minute??minute;
-       row.event_seconds=row.event_seconds??(row.observed_clock_second==null
-        ?seconds:Number(row.display_minute??row.observed_clock_minute??minute)*60+Number(row.observed_clock_second));
-       row.display_minute=row.display_minute??minute;
-       row.minute_source=row.minute_source??'zizobet_dashboard';
+      row.event_minute=minute;
+      row.event_seconds=seconds;
+      row.display_minute=row.display_minute??minute;
+      row.minute_source='zizobet_timeline';
        row.payload={...(row.payload??{}),timelineConfirmation:{
         providerEventId:eventId,minute,seconds,playerName:player,phase,confirmedAt:updatedAt
        }};
@@ -390,8 +389,8 @@ assert.equal(corners.length,2);
 assert.deepEqual(corners.map(row=>row.counter_ordinal),[1,2]);
 assert.equal(corners[0].observed_clock_minute,corners[1].observed_clock_minute);
 
-// 3. Timeline enriches the same Dashboard event with provider event details;
-// the original Dashboard match clock remains preserved in the observation audit.
+// 3. A fully reconciled Timeline enriches the same Dashboard event and
+// replaces the delayed Dashboard observation clock with the precise event time.
 const timeline=await confirmZizobetDashboardObservationsFromTimeline(8801,[{
  id:'provider-goal-12',type:'goal',team:'home',minute:12,seconds:18,player:'Player From Timeline',phase:'first'
 }],{database:db,now:()=>new Date(at(750))});
@@ -400,11 +399,11 @@ assert.equal(goal.status,'timeline-confirmed');
 assert.equal(goal.canonical_event_id,'zizobet:8801:goal:home:none:1');
 assert.equal(goal.primary_source,'zizobet-timeline');
 assert.equal(goal.event_minute,12);
-assert.equal(goal.event_seconds,12*60+5,
- 'Timeline confirmation preserves the occurrence seconds supplied by Dashboard');
+assert.equal(goal.event_seconds,12*60+18,
+ 'Timeline confirmation replaces the delayed Dashboard second with the exact provider event second');
 assert.equal(goal.display_minute,12);
-assert.equal(goal.minute_source,'zizobet_dashboard',
- 'Dashboard remains the primary source of the occurrence clock');
+assert.equal(goal.minute_source,'zizobet_timeline',
+ 'A reconciled Timeline becomes the authoritative occurrence clock');
 assert.equal(goal.payload.timelineConfirmation.seconds,18,
  'The Timeline clock remains available as separate enrichment evidence');
 assert.equal(goal.provider_event_id,'provider-goal-12');
