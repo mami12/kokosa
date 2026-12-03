@@ -1021,6 +1021,24 @@ const reclassClient={async query(sql,args=[]){
     sql.includes("observation_type='event'")){
   return {rows:[],rowCount:0};
  }
+ if(sql.includes("from app_match_event_fact where match_id=$1 and provider='zizobet-dashboard'")){
+  return {rows:[{home:0,away:0,yellow_home:0,yellow_away:0,red_home:0,red_away:0}],rowCount:1};
+ }
+ if(sql.includes("select count(*)::int as n")&&
+    sql.includes("observation_type='aggregate_dashboard_correction'")){
+  return {rows:[{n:0}],rowCount:1};
+ }
+ if(sql.includes("select count(*)::int as n")&&
+    sql.includes("observation_type='event'")){
+  return {rows:[{n:0}],rowCount:1};
+ }
+ if(sql.startsWith('insert into app_zizobet_dashboard_observation')){
+  return {rows:[],rowCount:0};
+ }
+ if(sql.startsWith('insert into app_match_event_coverage')||
+    sql.startsWith('insert into app_match_event_source_state')){
+  return {rows:[],rowCount:1};
+ }
  throw new Error('Unexpected penalty reclassification SQL: '+sql);
 },release(){}};
 const reclassDb={connect:async()=>reclassClient};
