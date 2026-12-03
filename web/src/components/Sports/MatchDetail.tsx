@@ -164,7 +164,10 @@ function MatchIncidentTimeline({match, observations, lang}: {
     return [{
       id: 'dashboard:' + observation.id,
       kind, team: observation.team as 'home'|'away', minute,
-      minuteLabel: formatMatchMinute(minute, observation.phase),
+      // Dashboard clocks mark when the counter change was observed, not
+      // the exact incident second. Prefix estimates until Timeline supplies it.
+      minuteLabel: (observation.status === 'timeline-confirmed' ? '' : '~') +
+        formatMatchMinute(minute, observation.phase),
       second: secondValue == null || !Number.isFinite(Number(secondValue))
         ? null : Math.floor(Number(secondValue)),
       cardColor: color,
