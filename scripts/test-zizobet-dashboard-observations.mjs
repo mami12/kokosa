@@ -410,6 +410,29 @@ assert.equal(goal.provider_event_id,'provider-goal-12');
 assert.equal(goal.player_name,'Player From Timeline');
 assert.equal(db.observations.filter(row=>row.match_id===8801&&row.kind==='goal').length,1);
 
+// 3a. A complete counter list is not enough if the Timeline places an event
+// after the Dashboard's current match clock. Keep the observation provisional.
+await snapshot(8820,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8820,120,2,{home:0,away:0},{corner:{home:1,away:0}});
+const futureTimeline=await confirmZizobetDashboardObservationsFromTimeline(8820,[
+ {id:'future-corner',type:'corner',team:'home',minute:10,seconds:10*60+2}
+],{database:db,now:()=>new Date(at(130))});
+assert.equal(futureTimeline.confirmed,0,'future-dated Timeline rows cannot confirm a Dashboard incident');
+assert.equal(db.observations.find(row=>row.match_id===8820&&row.kind==='corner').status,'provisional');
+
+// 3b. If the reconciled Timeline supplies no seconds, do not fall back to the
+// inaccurate Dashboard observation second.
+await snapshot(8821,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8821,120,2,{home:0,away:0},{corner:{home:1,away:0}});
+await confirmZizobetDashboardObservationsFromTimeline(8821,[
+ {id:'minute-only-corner',type:'corner',team:'home',minute:2,seconds:null}
+],{database:db,now:()=>new Date(at(130))});
+const minuteOnlyCorner=db.observations.find(row=>row.match_id===8821&&row.kind==='corner');
+assert.equal(minuteOnlyCorner.status,'timeline-confirmed');
+assert.equal(minuteOnlyCorner.minute_source,'zizobet_timeline');
+assert.equal(minuteOnlyCorner.event_seconds,null,
+ 'missing Timeline seconds must not expose the delayed Dashboard second');
+
 // 4. VAR reversal before Timeline: keep the audit row, retract it from
 // active evidence and store the exact correction clock.
 await snapshot(8802,0,0,{home:0,away:0},{corner:{home:0,away:0}});
