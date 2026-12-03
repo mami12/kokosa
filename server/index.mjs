@@ -778,31 +778,30 @@ async function applyInfoFromFeed(info) {
     // score, corners, cards or Timeline in an already-open browser.
     if(!isSyntheticFootballMatch(updated)&&!overrides.isMatchHidden(updated))
       emitScopedMatchInfo(io,updated.match_id,{ ...enriched, ...updated, at: new Date().toISOString(), stats: statsFromRow(updated),syncStream:feedStreamId,syncSequence:++matchInfoSequence });
-
-    // Keep durable settlement evidence, FT archival and risk-lock refreshes,
-    // but run them off the feed-delivery path so one slow DB operation cannot
-    // serialize updates for every other live fixture.
-    scheduleMatchPersistence(updated.match_id,async()=>{
-      if(ledgerReady&&updated){
-        try{await matchSnapshots.save(updated);}
-        catch(error){console.error('[settle] provider snapshot persistence failed:',info.matchId,error.message);}
-      }
-      if(ledgerReady){
-        try{await pendingResults.observe(enriched, updated);}
-        catch(error){console.error('[settle] pending final snapshot could not be saved:',info.matchId,error.message);}
-      }
-      if(ledgerReady&&!archivedTerminalMatches.has(String(updated.match_id))&&isFinished(updated)){
-        try{
-          await archiveFinishedMatch(updated);
-          archivedTerminalMatches.add(String(updated.match_id));
-          void runSettlement('provider final score');
-        }catch(error){
-          console.error('[settle] failed to preserve provider FT match',updated.match_id,error.message);
-        }
-      }
-      await broadcastLiveRiskLocks(info.matchId,updated);
-    });
   }
+
+  // Keep the original pending-result observation even when the in-memory
+  // match row is temporarily unavailable. Coalesce and bound all durable work.
+  if(updated||ledgerReady)scheduleMatchPersistence(info.matchId,async()=>{
+    if(ledgerReady&&updated){
+      try{await matchSnapshots.save(updated);}
+      catch(error){console.error('[settle] provider snapshot persistence failed:',info.matchId,error.message);}
+    }
+    if(ledgerReady){
+      try{await pendingResults.observe(enriched, updated);}
+      catch(error){console.error('[settle] pending final snapshot could not be saved:',info.matchId,error.message);}
+    }
+    if(ledgerReady&&updated&&!archivedTerminalMatches.has(String(updated.match_id))&&isFinished(updated)){
+      try{
+        await archiveFinishedMatch(updated);
+        archivedTerminalMatches.add(String(updated.match_id));
+        void runSettlement('provider final score');
+      }catch(error){
+        console.error('[settle] failed to preserve provider FT match',updated.match_id,error.message);
+      }
+    }
+    if(updated)await broadcastLiveRiskLocks(info.matchId,updated);
+  });
   return updated;
 }
 
