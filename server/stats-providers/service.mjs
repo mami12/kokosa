@@ -32,6 +32,20 @@ const jsonObject=value=>{
 // contracts and legacy accepted Zizobet quotes. The settlement grader already
 // reconstructs these old contracts; statistics recovery must do the same or
 // it never asks a historical source for the missing chronology.
+const timelineRequiredContractKinds=new Set([
+ 'sequence','race','last-event','window','window-total','interval-result','interval-leader',
+ 'nth-time','team-nth-time','window-first-event','lead-up','half-first-event',
+ 'half-last-event','half-race','half-next-event','half-parity','half-exact-count',
+ 'half-total','corner-comparison','card-comparison','interval-handicap','multi-corners'
+]);
+export function primaryTimelineIsComplete(state){
+ return state?.timeline_available===true&&state?.timeline_complete===true&&state?.timeline_truncated!==true;
+}
+export function requiresHistoricalTimelineRecovery(rows=[],state=null){
+ const needs=(Array.isArray(rows)?rows:[]).some(row=>
+  timelineRequiredContractKinds.has(String(row.contract_kind??row.live_contract?.kind??'')));
+ return needs&&state?.timeline_available===true&&!primaryTimelineIsComplete(state);
+}
 export function pendingHistoricalEventRows(rows=[]){
  const result=[];
  for(const line of Array.isArray(rows)?rows:[]){
@@ -695,13 +709,25 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     const coverageRows=(await runQuery(
      "select provider,kind,count_home,count_away,complete,confirmed_at,card_colors_verified "+
      "from app_match_event_coverage where match_id=$1 and kind=any($2::text[])",[Number(id),pendingEventKinds])).rows;
+    const sourceStateRows=requiresHistoricalTimelineRecovery(pendingEventRows,null)
+     ?(await runQuery(
+       "select timeline_available,timeline_complete,timeline_truncated "+
+       "from app_match_event_source_state where match_id=$1 and provider='zizobet'",[Number(id)])).rows
+     :[];
+    const primaryTimelineState=sourceStateRows[0]??null;
+    const forceHistoricalTimeline=requiresHistoricalTimelineRecovery(pendingEventRows,primaryTimelineState);
     finalTimelineNeeds=pendingEventKinds.filter(kind=>{
      const totals=pairForEvent(kind);
      const colorRequired=kind==='card'&&pendingEventRows.some(row=>
       row.kind==='card'&&(/yellow|red/i.test(String(row.market_name??''))||['yellow','red'].includes(String(row.card_color).toLowerCase())));
      return !coverageRows.some(row=>{
       if(row.kind!==kind||row.complete!==true||row.confirmed_at==null)return false;
-       if(totals.home!=null&&Number(row.count_home)!==totals.home)return false;
+      // A partial/truncated primary chronology cannot satisfy sequence,
+      // window, first/last or period markets merely because the final counts match.
+      if(row.provider==='zizobet'&&forceHistoricalTimeline&&
+         pendingEventRows.some(line=>line.kind===kind&&timelineRequiredContractKinds.has(
+          String(line.contract_kind??line.live_contract?.kind??''))))return false;
+      if(totals.home!=null&&Number(row.count_home)!==totals.home)return false;
       if(totals.away!=null&&Number(row.count_away)!==totals.away)return false;
       if(colorRequired&&row.card_colors_verified!==true)return false;
       return row.provider==='zizobet'||['apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet'].includes(String(row.provider));
