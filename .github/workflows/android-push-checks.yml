@@ -20,6 +20,7 @@ jobs:
       - run: npm ci
       - run: node --check server/ledger/web-push.mjs
       - run: node --check scripts/generate-web-push-keys.mjs
+      - run: node --import ./scripts/fixtures/isolated-casino-env.mjs scripts/test-zizobet-dashboard-observations.mjs
       - run: npm --prefix web ci
       - run: npm --prefix web run typecheck
       - if: always()
