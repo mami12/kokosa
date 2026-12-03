@@ -1739,7 +1739,7 @@ export async function listLogicalTickets({userId = null, managerId = null, statu
     ${conditions.length?'where '+conditions.join(' and '):''}
     order by coalesce('SYS-'||b.id::text,t.id::text),t.id
   ) select ${TICKET_COLUMNS},u.username${pageCount} from representatives r join app_ticket t on t.id=r.id
-    left join app_user u on u.id=t.user_id order by r.logical_placed_at desc,r.logical_id desc limit ${limitIndex} offset ${offsetIndex}`,params);
+    left join app_user u on u.id=t.user_id order by r.logical_placed_at desc,r.logical_id desc limit $${limitIndex} offset $${offsetIndex}`,params);
   const total=includePageInfo?Number(result.rows[0]?.__total_count??0):null;
   const rows=includePageInfo?result.rows.map(({__total_count,...row})=>row):result.rows;
   const items=await withLines(rows,{runQuery});

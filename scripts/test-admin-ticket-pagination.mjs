@@ -28,7 +28,7 @@ assert.match(calls[0].sql,/limit \$2 offset \$3\s*$/i,
 
 const ui=readFileSync(new URL('../web/src/components/Admin/ManualReviewQueue.tsx',import.meta.url),'utf8');
 const admin=readFileSync(new URL('../server/ledger/admin.mjs',import.meta.url),'utf8');
-assert.match(ui,/const activeNotices = allTickets\.length;/,
+assert.match(ui,/const activeNotices = items\.filter\(item=>item\.notificationActive\)\.length;/,
  'The top summary counts every grouped audit ticket, not only the 48-hour alert subset');
 assert.match(admin,/from app_match_event_fact f[\s\S]*?f\.active=true/,
  'The all-ticket endpoint loads verified active event facts for each ticketed match');
