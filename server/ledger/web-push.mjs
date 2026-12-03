@@ -111,7 +111,10 @@ export async function webPushStatus(userId){
 }
 
 export async function sendDashboardPushNotifications(payload){
- if(!configured()||payload?.source!=='zizobet-dashboard'||!Array.isArray(payload.changes)||!payload.changes.length)return {sent:0};
+ const changes=Array.isArray(payload?.changes)?payload.changes.filter(change=>
+  ['goal','corner','card'].includes(change?.kind)&&Number.isSafeInteger(Number(change.delta))&&Number(change.delta)>0
+ ): [];
+ if(!configured()||payload?.source!=='zizobet-dashboard'||!changes.length)return {sent:0};
  await ensureWebPushSchema();
  const subscriptions=(await pool.query('select id,user_id,endpoint,p256dh,auth from app_web_push_subscription')).rows??[];
  if(!subscriptions.length)return {sent:0};
@@ -121,7 +124,7 @@ export async function sendDashboardPushNotifications(payload){
  const score=payload.score&&Number.isInteger(payload.score.home)&&Number.isInteger(payload.score.away)
   ?payload.score.home+'–'+payload.score.away:null;
  let sent=0;
- for(const change of payload.changes){
+ for(const change of changes){
   const delta=Number(change.delta);
   if(!['goal','corner','card'].includes(change.kind)||!Number.isSafeInteger(delta)||delta<=0)continue;
   const team=change.team==='home'?home:change.team==='away'?away:null;
