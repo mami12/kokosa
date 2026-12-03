@@ -355,6 +355,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
  const phaseValue=['first','second','extra_time','extra_time_1','extra_time_2','penalties'].includes(payload.phase)?payload.phase:null;
  const client=await database.connect();
  let stored=0,frames=0,snapshots=0;
+ const changes=[];
  try{
   await client.query('begin');
   // Dashboard callbacks are asynchronous. Serialize by match and derive deltas
@@ -366,7 +367,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
    [matchId])).rows[0]??null;
   if(previous&&observed.getTime()<=new Date(previous.observed_at).getTime()){
    await client.query('commit');
-   return {stored:0,snapshots:0,frames:0,stale:true};
+   return {stored:0,snapshots:0,frames:0,changes,stale:true};
   }
   const fromColumns=(home,away)=>asInt(home)!=null&&asInt(away)!=null
    ?{home:Number(home),away:Number(away)}:null;
@@ -402,7 +403,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
   snapshots=snapshotResult.rowCount??0;
   if(!snapshots){
    await client.query('commit');
-   return {stored:0,snapshots:0,frames:0,duplicate:true};
+   return {stored:0,snapshots:0,frames:0,changes,duplicate:true};
   }
 
   const createObservation=async({kind,team,color=null,before,after,observationType='event',
@@ -482,6 +483,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
   const applyDelta=async(kind,team,color,before,after)=>{
    if(!Number.isSafeInteger(before)||!Number.isSafeInteger(after)||before===after)return;
    const delta=after-before;
+   if(delta>0)changes.push({kind,team,cardColor:color,beforeCount:before,afterCount:after,delta});
    if(delta===1){
     await createObservation({kind,team,color,before,after});
    }else if(delta>1){
@@ -509,6 +511,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
     if((complex||multiGoalJump)&&(homeDelta!==0||awayDelta!==0)){
      for(const [team,before,after] of [['home',oldScore.home,score.home],['away',oldScore.away,score.away]]){
       if(before===after)continue;
+      if(after>before)changes.push({kind:'goal',team,cardColor:null,beforeCount:before,afterCount:after,delta:after-before});
       await addAggregate('goal',team,null,before,after,complex?'complex_dashboard_score_transition_requires_timeline':'multi_goal_dashboard_jump_requires_timeline');
       const detail=JSON.stringify({reason:'complex_dashboard_score_transition',
        beforeScore:oldScore,afterScore:score,observedAt:observed.toISOString()});
@@ -592,7 +595,7 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
     'where app_live_event_cursor.last_seen_at<excluded.last_seen_at',[matchId,observed]);
   }
   await client.query('commit');
-  return {stored,snapshots,frames};
+  return {stored,snapshots,frames,changes};
  }catch(error){await client.query('rollback').catch(()=>{});throw error;}
  finally{client.release();}
 }

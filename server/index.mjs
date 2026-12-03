@@ -29,6 +29,7 @@ import {pruneUnbetMatchEvidence} from './ledger/event-evidence.mjs';
 import {matchSnapshots} from './ledger/match-snapshots.mjs';
 import {archiveObservedZizobetTimeline} from './ledger/zizobet-match-history.mjs';
 import {archiveZizobetDashboardObservation,confirmZizobetDashboardObservationsFromTimeline} from './ledger/zizobet-dashboard-observations.mjs';
+import {sendDashboardPushNotifications} from './ledger/web-push.mjs';
 import {mergeTeamStats} from './match-statistics.mjs';
 import {pool as financialDatabase} from './db.mjs';
 import {withDatabaseRequest} from './database-request-context.mjs';
@@ -1286,14 +1287,22 @@ async function boot() {
       },
       onDashboardObservation:payload=>{
         if(!ledgerReady||shuttingDown)return;
-        // First compare with the PREVIOUS persisted Dashboard frame, then archive
-        // this frame. Only a new goal/corner/card delta on a match with a PENDING
-        // ticket schedules secondary provider reads (10s debounce in stats service).
+        // The durable snapshot is the canonical delta detector. It survives
+        // process restarts and gives admin, ticket-scoped enrichment and push
+        // notifications the exact same Dashboard changes.
         trackBackground((async()=>{
-          try{await statsProviders.observeDashboardIncident(payload);}
+          let effectivePayload=payload;
+          try{
+            const archived=await archiveZizobetDashboardObservation(payload);
+            if(Array.isArray(archived?.changes))effectivePayload={...payload,changes:archived.changes};
+          }catch(error){
+            console.warn('[zizobet] Dashboard observation:',payload?.matchId,error?.message);
+          }
+          try{await statsProviders.observeDashboardIncident(effectivePayload);}
           catch(error){console.warn('[stats] ticket-scoped incident trigger:',payload?.matchId,error?.message);}
-          try{await archiveZizobetDashboardObservation(payload);}
-          catch(error){console.warn('[zizobet] Dashboard observation:',payload?.matchId,error?.message);}
+          // OS notifications are sent by the always-on server, independently of browser tabs.
+          trackBackground(sendDashboardPushNotifications(effectivePayload)
+            .catch(error=>console.warn('[web-push] Dashboard notification:',payload?.matchId,error?.message)));
           scheduleLiveMilestoneSettlement(payload?.matchId);
         })());
       },

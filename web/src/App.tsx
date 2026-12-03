@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { BetslipProvider } from './context/BetslipContext';
 import LoginPage from './pages/LoginPage';
+import PushNotificationControl from './components/PushNotificationControl';
 const SportsbookPage=lazy(()=>import('./pages/SportsbookPage'));
 const AdminPage=lazy(()=>import('./pages/AdminPage'));
 const ManagerPage=lazy(()=>import('./pages/ManagerPage'));
@@ -81,7 +82,7 @@ export default function App() {
     <BrowserRouter basename={BASE}>
       <LanguageProvider>
         <AuthProvider>
-          <LiveFeedProvider><FavoritesProvider>
+          <LiveFeedProvider><PushNotificationControl/><FavoritesProvider>
             <BetslipProvider>
               <Suspense fallback={<PageLoading/>}><AppRoutes /></Suspense>
             </BetslipProvider>
