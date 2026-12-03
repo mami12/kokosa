@@ -131,8 +131,8 @@ function fakeDatabase(){
     const observation=observations.find(item=>item.id===Number(observationId));
     if(row)Object.assign(row,{
      minute:observation?.event_minute??observation?.display_minute??minute,
-     seconds:observation?.event_seconds??seconds??row.seconds,
-     phase:row.phase??phase,player_name:player??row.player_name,
+     seconds:observation?.event_seconds,
+     phase:phase??row.phase,player_name:player??row.player_name,
      minute_source:observation?.minute_source??row.minute_source??'zizobet_timeline',
      canonical_event_id:canonicalEventId??row.canonical_event_id,
      active:true,observed_at:observedAt});
@@ -392,7 +392,7 @@ assert.equal(corners[0].observed_clock_minute,corners[1].observed_clock_minute);
 // 3. A fully reconciled Timeline enriches the same Dashboard event and
 // replaces the delayed Dashboard observation clock with the precise event time.
 const timeline=await confirmZizobetDashboardObservationsFromTimeline(8801,[{
- id:'provider-goal-12',type:'goal',team:'home',minute:12,seconds:18,player:'Player From Timeline',phase:'first'
+ id:'provider-goal-12',type:'goal',team:'home',minute:12,seconds:12*60+18,player:'Player From Timeline',phase:'first'
 }],{database:db,now:()=>new Date(at(750))});
 assert.equal(timeline.confirmed,1);
 assert.equal(goal.status,'timeline-confirmed');
@@ -404,8 +404,8 @@ assert.equal(goal.event_seconds,12*60+18,
 assert.equal(goal.display_minute,12);
 assert.equal(goal.minute_source,'zizobet_timeline',
  'A reconciled Timeline becomes the authoritative occurrence clock');
-assert.equal(goal.payload.timelineConfirmation.seconds,18,
- 'The Timeline clock remains available as separate enrichment evidence');
+assert.equal(goal.payload.timelineConfirmation.seconds,12*60+18,
+ 'The exact Timeline clock remains available as confirmation evidence');
 assert.equal(goal.provider_event_id,'provider-goal-12');
 assert.equal(goal.player_name,'Player From Timeline');
 assert.equal(db.observations.filter(row=>row.match_id===8801&&row.kind==='goal').length,1);
