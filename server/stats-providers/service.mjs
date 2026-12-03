@@ -297,7 +297,9 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   const competition=canonical(row.tournament_name??row.competition??row.league_name);
   const rules=[
    {league:'eng.1',country:'england',names:['premierleague']},
-   {league:'esp.1',country:'spain',names:['laliga','primera division']},
+   {league:'esp.1',country:'spain',names:[
+    'laliga','laligaeasports','laligasantander','primeradivision','spanishprimera'
+   ]},
    {league:'ita.1',country:'italy',names:['seriea']},
    {league:'ger.1',country:'germany',names:['bundesliga']},
    {league:'fra.1',country:'france',names:['ligue1']},
