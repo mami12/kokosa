@@ -412,22 +412,22 @@ assert.equal(db.observations.filter(row=>row.match_id===8801&&row.kind==='goal')
 
 // 3a. A complete counter list is not enough if the Timeline places an event
 // after the Dashboard's current match clock. Keep the observation provisional.
-await snapshot(8820,0,0,{home:0,away:0},{corner:{home:0,away:0}});
-await snapshot(8820,120,2,{home:0,away:0},{corner:{home:1,away:0}});
-const futureTimeline=await confirmZizobetDashboardObservationsFromTimeline(8820,[
+await snapshot(990001,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(990001,120,2,{home:0,away:0},{corner:{home:1,away:0}});
+const futureTimeline=await confirmZizobetDashboardObservationsFromTimeline(990001,[
  {id:'future-corner',type:'corner',team:'home',minute:10,seconds:10*60+2}
 ],{database:db,now:()=>new Date(at(130))});
 assert.equal(futureTimeline.confirmed,0,'future-dated Timeline rows cannot confirm a Dashboard incident');
-assert.equal(db.observations.find(row=>row.match_id===8820&&row.kind==='corner').status,'provisional');
+assert.equal(db.observations.find(row=>row.match_id===990001&&row.kind==='corner').status,'provisional');
 
 // 3b. If the reconciled Timeline supplies no seconds, do not fall back to the
 // inaccurate Dashboard observation second.
-await snapshot(8821,0,0,{home:0,away:0},{corner:{home:0,away:0}});
-await snapshot(8821,120,2,{home:0,away:0},{corner:{home:1,away:0}});
-await confirmZizobetDashboardObservationsFromTimeline(8821,[
+await snapshot(990002,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(990002,120,2,{home:0,away:0},{corner:{home:1,away:0}});
+await confirmZizobetDashboardObservationsFromTimeline(990002,[
  {id:'minute-only-corner',type:'corner',team:'home',minute:2,seconds:null}
 ],{database:db,now:()=>new Date(at(130))});
-const minuteOnlyCorner=db.observations.find(row=>row.match_id===8821&&row.kind==='corner');
+const minuteOnlyCorner=db.observations.find(row=>row.match_id===990002&&row.kind==='corner');
 assert.equal(minuteOnlyCorner.status,'timeline-confirmed');
 assert.equal(minuteOnlyCorner.minute_source,'zizobet_timeline');
 assert.equal(minuteOnlyCorner.event_seconds,null,
