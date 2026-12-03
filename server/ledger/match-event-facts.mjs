@@ -655,7 +655,7 @@ export function gradeOfficialCornerPeriodContract(contract,result){
  return null;
 }
 const DASHBOARD_FINAL_COUNT_KINDS=new Set(['over','under','exact','atLeast','range','team-total-goals']);
-async function gradeDashboardFinalCount(line,result,{execute,canonicalState=null}={}){
+export async function gradeDashboardFinalCount(line,result,{execute,canonicalState=null}={}){
  // The Dashboard final counters cover the full fixture, including extra time.
  // Once ET is explicit, regular-time totals must use the 90-minute projection
  // or a verified regular-time event chronology, never these combined counters.
