@@ -16,7 +16,7 @@ export function isCardSettlementMarket(line = {}) {
     line.market_name, line.marketName, line.name,
     accepted.providerMarketName, accepted.nativeMarketName
   ].filter(Boolean).join(' ');
-  return /\b(?:cards?|bookings?|booking bet|sending off|sent off|dismissal|dismissed)\b/i.test(names);
+  return /\b(?:cards?|bookings?|booking[\s_-]*bet|sending off|sent off|dismissal|dismissed)\b/i.test(names);
 }
 
 export function hasYellowRedCardManualReview(value) {
