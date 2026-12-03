@@ -5,6 +5,7 @@ import {rowOf,infoOf,oddsOf,isZizoId,OFFSET} from './zizobet/normalize.mjs';
 import {rankCompetitionRow} from './football-competitions.mjs';
 import {collectEventEvidence} from './zizobet/event-collector.mjs';
 import {zizobetStatisticsEventRows} from './zizobet/statistics-events-source.mjs';
+import {evaluateZizobetWatchdog} from './zizobet/watchdog-policy.mjs';
 import {archiveZizobetMatchHistory} from './ledger/zizobet-match-history.mjs';
 import {providerTimeline,inheritEventPlayers,mergeProviderTimeline} from './live-event-timeline.mjs';
 import {normalizeLiveFrame} from './ledger/live-observation-store.mjs';
@@ -63,7 +64,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
  const meta={teams:new Map(),regions:new Map(),champs:new Map(),liveMarkets:new Map(),preMarkets:new Map(),positions:new Map(),statuses:new Map()};
  const footballLiveMarkets=new Map();
  const state={provider:'ZIZOBET',transport:'MQTT cache invalidations + HTTP snapshots',running:false,cycles:0,syncedAt:null,lastError:null,received:0,kept:0,paused:false,pauses:0,resumes:0,watchdogRecoveries:0,lastWatchdogRecoveryAt:null};
- const games=new Map(),quotes=new Map(),focused=new Map(),focusAttemptAt=new Map(),inflight=new Map(),dirty=new Set(),versions=new Map(),fullObserved=new Map(),watchedSnapshotAt=new Map(),transitions=new Map(),historyPollAt=new Map(),historyFtStartedAt=new Map(),historyFtAttempts=new Map(),historyConfirmedKinds=new Map(),historyMismatchAttempts=new Map(),headerEventSignals=new Map(),eventRefreshIds=new Set();let stopped=false,work=Promise.resolve(),mqtt,catalogAt=0,revision=0,tickGeneration=0,tickStartedAt=0,flushGeneration=0,flushingStartedAt=0,lastWatchdogAt=0;
+ const games=new Map(),quotes=new Map(),focused=new Map(),focusAttemptAt=new Map(),inflight=new Map(),dirty=new Set(),versions=new Map(),fullObserved=new Map(),watchedSnapshotAt=new Map(),transitions=new Map(),historyPollAt=new Map(),historyFtStartedAt=new Map(),historyFtAttempts=new Map(),historyConfirmedKinds=new Map(),historyMismatchAttempts=new Map(),headerEventSignals=new Map(),eventRefreshIds=new Set();let stopped=false,work=Promise.resolve(),mqtt,catalogAt=0,revision=0,tickGeneration=0,tickStartedAt=0,tickProgressAt=0,flushGeneration=0,flushingStartedAt=0,flushProgressAt=0,lastWatchdogAt=0;
  const queue=fn=>{const p=work.then(()=>stopped||state.paused?undefined:fn());work=p.catch(e=>{state.lastError=e.message;});return p;};
  const headerEventSignal=(row,game,previousSignal=null)=>{
   const parsed=value=>{try{return value==null?null:JSON.parse(value);}catch{return null;}};
@@ -529,10 +530,10 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
  async function flush(){
   if(stopped||state.paused||flushing)return;
   const generation=++flushGeneration;
-  flushing=true;flushingStartedAt=now();
+  flushing=true;flushingStartedAt=now();flushProgressAt=flushingStartedAt;
   try{
   const topics=[...dirty];dirty.clear();
-  for(const[topic,run]of[['live/headerformobilenew/en',liveList],['prematch/markets',metadata],['prematch/header',prematchList]])if(topics.includes(topic))try{await run();}catch(e){state.lastError=e.message;dirty.add(topic);}
+  for(const[topic,run]of[['live/headerformobilenew/en',liveList],['prematch/markets',metadata],['prematch/header',prematchList]])if(topics.includes(topic)){try{await run();}catch(e){state.lastError=e.message;dirty.add(topic);}finally{flushProgressAt=now();}}
   if(topics.includes('prematch/games'))try{const data=await request(CACHE+'prematch/games');for(const r of data?.UpdateList??[])if(games.has(Number(r.GameId))&&!games.get(Number(r.GameId)).live)pendingPre.push(Number(r.GameId));for(const value of data?.DeleteList??[]){const id=Number(value?.GameId??value),e=games.get(id);if(e&&!e.live){transition(id,e);await queue(()=>suspend(e));dirty.add('live/headerformobilenew/en');}}}catch(e){state.lastError=e.message;dirty.add('prematch/games');}
   const ids=new Set(topics.filter(t=>/^live\/gamenew\/\d+$/.test(t)).map(t=>Number(t.split('/').at(-1))));
   // A score/statistics change from the lightweight header requests its full
@@ -578,16 +579,16 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   const pending=[...new Set(pendingPre.splice(0,160))],board=[];
   for(const id of pending){if(focused.get(id)>now()||watched.has(id))ids.add(id);else if(games.has(id)&&!games.get(id).live)board.push(id);}
   const batches=[];for(let i=0;i<board.length;i+=80)batches.push(board.slice(i,i+80));
-  const loaded=await Promise.allSettled(batches.map(refreshPrematchBoard));for(let i=0;i<loaded.length;i++)if(loaded[i].status==='rejected'){pendingPre.push(...batches[i]);state.lastError=loaded[i].reason?.message??'Prematch board refresh failed';}
+  const loaded=await Promise.allSettled(batches.map(refreshPrematchBoard));flushProgressAt=now();for(let i=0;i<loaded.length;i++)if(loaded[i].status==='rejected'){pendingPre.push(...batches[i]);state.lastError=loaded[i].reason?.message??'Prematch board refresh failed';}
 
-    const batchSize=Math.min(20,Math.max(1,Number(process.env.ZIZO_SNAPSHOT_CONCURRENCY)||8)),all=[...ids];for(let i=0;i<all.length;i+=batchSize){if(stopped||state.paused)break;const batch=all.slice(i,i+batchSize),results=await Promise.allSettled(batch.map(id=>refresh(id,{probeLive:transitions.has(id)||watched.has(id),historyOnly:historyOnlyIds.has(id)})));for(let j=0;j<results.length;j++)if(results[j].status==='rejected'){state.lastError=results[j].reason?.message??'Snapshot refresh failed';if(historyOnlyIds.has(batch[j]))historyPollAt.set(batch[j],now()+3000);const t=transitions.get(batch[j]);if(t){t.failures++;t.next=now()+Math.min(300000,15000*2**Math.min(t.failures-1,5));}}}
+    const batchSize=Math.min(20,Math.max(1,Number(process.env.ZIZO_SNAPSHOT_CONCURRENCY)||8)),all=[...ids];for(let i=0;i<all.length;i+=batchSize){if(stopped||state.paused)break;const batch=all.slice(i,i+batchSize),results=await Promise.allSettled(batch.map(id=>refresh(id,{probeLive:transitions.has(id)||watched.has(id),historyOnly:historyOnlyIds.has(id)})));flushProgressAt=now();for(let j=0;j<results.length;j++)if(results[j].status==='rejected'){state.lastError=results[j].reason?.message??'Snapshot refresh failed';if(historyOnlyIds.has(batch[j]))historyPollAt.set(batch[j],now()+3000);const t=transitions.get(batch[j]);if(t){t.failures++;t.next=now()+Math.min(300000,15000*2**Math.min(t.failures-1,5));}}}
  }catch(e){state.lastError=e.message;}finally{
-  if(generation===flushGeneration){flushing=false;flushingStartedAt=0;}
+  if(generation===flushGeneration){flushing=false;flushingStartedAt=0;flushProgressAt=0;}
  }}
  async function tick(){
   if(stopped||state.paused||state.running)return;
   const generation=++tickGeneration;
-  state.running=true;tickStartedAt=now();state.lastError=null;
+  state.running=true;tickStartedAt=now();tickProgressAt=tickStartedAt;state.lastError=null;
   try{
    if(!catalogAt||now()-catalogAt>600000)try{await metadata();}catch(e){state.lastError=e.message;}
    for(const run of[liveList,prematchList]){
@@ -596,37 +597,36 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    }
    if(!stopped&&!state.paused)await flush();
   }catch(e){state.lastError=e.message;}
-  finally{if(generation===tickGeneration){state.running=false;tickStartedAt=0;}}
+  finally{if(generation===tickGeneration){state.running=false;tickStartedAt=0;tickProgressAt=0;}}
  }
- function watchdog(){
-  if(stopped||state.paused)return;
-  const at=now();
-  if(at-lastWatchdogAt<60000)return;
-  const flushStale=flushing&&flushingStartedAt>0&&at-flushingStartedAt>120000;
-  const tickStale=state.running&&tickStartedAt>0&&at-tickStartedAt>120000;
-  const lastSync=state.syncedAt?new Date(state.syncedAt).getTime():0;
-  const loopStale=!flushing&&!state.running&&(!lastSync||at-lastSync>90000);
-  if(!flushStale&&!tickStale&&!loopStale)return;
-  lastWatchdogAt=at;
-  state.watchdogRecoveries++;
-  state.lastWatchdogRecoveryAt=new Date(at).toISOString();
-  state.lastError=flushStale?'ZIZOBET_FLUSH_WATCHDOG_RECOVERY':
-   tickStale?'ZIZOBET_TICK_WATCHDOG_RECOVERY':'ZIZOBET_SYNC_WATCHDOG_RECOVERY';
-  console.warn('[zizobet] watchdog recovery',state.lastError);
-  if(flushStale){
-   flushGeneration++;
-   flushing=false;flushingStartedAt=0;
+  function watchdog(){
+   if(stopped||state.paused)return;
+   const at=now();
+   if(at-lastWatchdogAt<60000)return;
+   const lastSync=state.syncedAt?new Date(state.syncedAt).getTime():0;
+   const decision=evaluateZizobetWatchdog({now:at,running:state.running,tickStartedAt,
+    tickProgressAt,flushing,flushStartedAt:flushingStartedAt,flushProgressAt,lastSyncAt:lastSync});
+   if(decision.action==='none')return;
+   lastWatchdogAt=at;
+   if(decision.action==='wait-for-inflight'){
+    state.lastError=decision.flushStalled?'ZIZOBET_FLUSH_WATCHDOG_STALLED':'ZIZOBET_TICK_WATCHDOG_STALLED';
+    console.warn('[zizobet] watchdog detected a stalled in-flight task; waiting for it to settle before retrying',{
+     code:state.lastError,flushIdleMs:decision.flushIdleMs,tickIdleMs:decision.tickIdleMs,
+     activeRequests:inflight.size
+    });
+    return;
+   }
+   state.watchdogRecoveries++;
+   state.lastWatchdogRecoveryAt=new Date(at).toISOString();
+   state.lastError='ZIZOBET_SYNC_WATCHDOG_RECOVERY';
+   console.warn('[zizobet] watchdog recovery',state.lastError);
+   dirty.add('live/headerformobilenew/en');
+   dirty.add('prematch/markets');
+   dirty.add('prematch/header');
+   // Restart only an idle loop. Never clear a busy flag or invalidate the
+   // generation of an HTTP/DB task that may still be running.
+   void tick();
   }
-  if(tickStale){
-   tickGeneration++;
-   state.running=false;tickStartedAt=0;
-  }
-  dirty.add('live/headerformobilenew/en');
-  dirty.add('prematch/markets');
-  dirty.add('prematch/header');
-  if(loopStale||tickStale){void tick();return;}
-  if(flushStale&&!flushing)void flush();
- }
  mqtt=connectMqtt({onInvalidate:topic=>dirty.add(topic),onStatus:s=>{state.socket=s;onStatus?.({...s,provider:'ZIZOBET'});}});
  let timers=[];
  const armTimers=()=>{if(autoStart&&!timers.length){const headerRefreshMs=Math.max(5000,Number(process.env.ZIZO_LIVE_HEADER_REFRESH_MS)||5000);timers=[setInterval(()=>void flush(),3000),setInterval(()=>void tick(),60000),setInterval(()=>{dirty.add('live/headerformobilenew/en');},headerRefreshMs),setInterval(watchdog,15000)];}};

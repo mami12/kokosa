@@ -28,7 +28,7 @@ assert.match(calls[0].sql,/limit \$2 offset \$3\s*$/i,
 
 const ui=readFileSync(new URL('../web/src/components/Admin/ManualReviewQueue.tsx',import.meta.url),'utf8');
 const admin=readFileSync(new URL('../server/ledger/admin.mjs',import.meta.url),'utf8');
-assert.match(ui,/const activeNotices = allTickets\.length;/,
+assert.match(ui,/const activeNotices = items\.filter\(item=>item\.notificationActive\)\.length;/,
  'The top summary counts every grouped audit ticket, not only the 48-hour alert subset');
 assert.match(admin,/from app_match_event_fact f[\s\S]*?f\.active=true/,
  'The all-ticket endpoint loads verified active event facts for each ticketed match');
@@ -57,4 +57,16 @@ assert.equal(evidenceTickets[1].lines[0].eventTimeline.length,1);
 assert.match(ui,/MatchTimeline item=\{\{/,
  'The grouped ticket-by-match section renders the full match chronology');
 
-console.log('PASS admin ticket pagination, compact per-match chronology API and grouped chronology rendering');
+
+const myBets=readFileSync(new URL('../web/src/pages/MyBetsPage.tsx',import.meta.url),'utf8');
+assert.match(admin,/Math\.min\(50,Math\.max\(1,Math\.trunc\(Number\(req\.query\.limit\)\|\|30\)\)\)/,
+ 'Admin all-ticket route enforces a small bounded page even if a client asks for thousands');
+assert.match(ui,/const pageSize=30/,'Admin UI loads tickets in small bounded pages');
+assert.doesNotMatch(ui,/while\s*\(true\)/,'Admin UI must not synchronously download every ticket in one page loop');
+assert.match(ui,/loadAllTickets\(true\)/,'Admin UI provides explicit paging to reach all tickets safely');
+assert.match(ui,/limit: 50, offset/,'Manual review queue requests a bounded page of evidence rows');
+assert.match(myBets,/TICKET_PAGE_SIZE=40/,'Player tickets are fetched in small pages');
+assert.match(myBets,/page:1/,'Player ticket screen uses the paginated API');
+assert.match(myBets,/Ngarko më shumë bileta/,'Player can load all tickets page by page');
+
+console.log('PASS admin chronology pagination and bounded player ticket loading');

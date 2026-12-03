@@ -314,23 +314,23 @@ function broadcastFeedState() {
  */
 let lastDeletedHistoryCleanup = 0;
 let lastUnbetEvidenceCleanup = 0;
-const settlementHealth = {lastAttemptAt:null,lastSuccessAt:null,lastError:null,lastResult:null,watchdogRecoveries:0,lastWatchdogRecoveryAt:null};
+const settlementHealth = {lastAttemptAt:null,lastProgressAt:null,lastProgressStage:null,lastSuccessAt:null,lastError:null,lastResult:null,watchdogRecoveries:0,lastWatchdogRecoveryAt:null};
+function markSettlementProgress(stage){settlementHealth.lastProgressAt=new Date().toISOString();settlementHealth.lastProgressStage=String(stage??'working');}
 function runSettlementWatchdog(){
   if(shuttingDown||!ledgerReady)return;
   const now=Date.now();
   const busyFor=settlementBusy&&settlementStartedAt?now-settlementStartedAt:0;
   const lastSuccess=Date.parse(settlementHealth.lastSuccessAt??settlementHealth.lastAttemptAt??'');
   const cooldownPassed=now-lastSettlementWatchdogRecoveryAt>=60000;
-  if(busyFor>180000&&cooldownPassed){
+  const lastProgress=Date.parse(settlementHealth.lastProgressAt??settlementHealth.lastAttemptAt??'');
+  const noProgressFor=Number.isFinite(lastProgress)?now-lastProgress:busyFor;
+  if(busyFor>180000&&noProgressFor>180000&&cooldownPassed){
     lastSettlementWatchdogRecoveryAt=now;
     settlementHealth.watchdogRecoveries++;
     settlementHealth.lastWatchdogRecoveryAt=new Date(now).toISOString();
-    settlementHealth.lastError='SETTLEMENT_WATCHDOG_RECOVERY';
-    console.warn('[settle] watchdog: current pass exceeded 180s; starting a guarded recovery pass');
-    settlementBusy=false;
-    settlementStartedAt=0;
-    settlementRunGeneration++;
-    void runSettlement('watchdog recovery');
+    settlementHealth.lastError='SETTLEMENT_WATCHDOG_STALLED';
+    settlementRerunReason='watchdog recovery';
+    console.warn('[settle] watchdog: pass has made no progress; queued one retry after the in-flight pass exits');
     return;
   }
   if(!settlementBusy&&cooldownPassed&&(!Number.isFinite(lastSuccess)||now-lastSuccess>90000)){
@@ -348,6 +348,7 @@ async function runSettlement(why = 'periodic') {
   settlementBusy = true;
   settlementStartedAt=Date.now();
   settlementHealth.lastAttemptAt = new Date().toISOString();
+   markSettlementProgress('starting');
   try {
     trackBackground(statsProviders.tick().catch(()=>{}));
     // Archive any finished Zizobet snapshots first, including restart recovery.
@@ -367,7 +368,7 @@ async function runSettlement(why = 'periodic') {
     catch(error) { console.warn('[aiscore] final settlement recovery:',error.message); }
     // Optional read-only football enrichment remains independent of prices/offers.
     trackBackground(footballInformation.tick().catch(error=>console.warn('[football information] tick:',error.message)));
-    const out = await settleAll();
+    const out = await settleAll({onProgress:markSettlementProgress});
     if(runGeneration===settlementRunGeneration){
       settlementHealth.lastSuccessAt = new Date().toISOString();
       settlementHealth.lastError = null;
