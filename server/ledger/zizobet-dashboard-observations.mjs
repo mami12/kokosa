@@ -673,9 +673,15 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
   };
   // A category becomes eligible only when every side and every color in the
   // confirmed Timeline has exactly the same count as the current Dashboard.
+  // A Timeline event cannot be later than the Dashboard's current match clock;
+  // that indicates a stale/misaligned frame and must not replace the clock.
+  const dashboardClockMinute=asInt(snapshot.observed_clock_minute);
+  const timelineClockIsPlausible=kind=>dashboardClockMinute==null||
+   mapped.filter(event=>event.kind===kind).every(event=>event.minute<=dashboardClockMinute+1);
   const eligibleKinds=new Set();
   const kindsToCheck=confirmedSet.size?confirmedSet:new Set(mapped.map(event=>event.kind));
   for(const kind of kindsToCheck){
+   if(!timelineClockIsPlausible(kind))continue;
    if(kind==='goal'||kind==='corner'||kind==='foul'){
     const expected=pairs[kind];
     if(!expected)continue;
