@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Bell,BellRing,Volume2} from 'lucide-react';
+import {BellRing,Volume2} from 'lucide-react';
 import {apiClient} from '../api/client';
 import {useAuth} from '../context/AuthContext';
 import {useLiveFeed} from '../api/liveFeed';
