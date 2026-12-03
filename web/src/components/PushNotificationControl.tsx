@@ -1,8 +1,7 @@
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useState} from 'react';
 import {BellRing,Volume2} from 'lucide-react';
 import {apiClient} from '../api/client';
 import {useAuth} from '../context/AuthContext';
-import {useLiveFeed} from '../api/liveFeed';
 
 type PushState='loading'|'unavailable'|'off'|'on'|'denied'|'error';
 const decodeKey=(value:string)=>{
@@ -35,11 +34,9 @@ function playOriginalChime(){
 }
 export default function PushNotificationControl(){
  const {user,isAuthenticated}=useAuth();
- const {liveAlerts}=useLiveFeed();
  const [state,setState]=useState<PushState>('loading');
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState('');
- const lastAlert=useRef('');
  const refresh=useCallback(async()=>{
   if(!isAuthenticated||!user){setState('loading');return;}
   try{
@@ -56,12 +53,13 @@ export default function PushNotificationControl(){
  },[isAuthenticated,user]);
  useEffect(()=>{void refresh();},[refresh]);
  useEffect(()=>{
-  const relevant=liveAlerts.filter(alert=>['goal','corner','yellow-card','red-card'].includes(alert.kind));
-  const latest=relevant[relevant.length-1];
-  if(!latest||latest.id===lastAlert.current)return;
-  lastAlert.current=latest.id;
-  playOriginalChime();
- },[liveAlerts]);
+  if(!('serviceWorker'in navigator))return;
+  const onMessage=(event:MessageEvent)=>{
+   if(event.data?.type==='kokosa-live-push')playOriginalChime();
+  };
+  navigator.serviceWorker.addEventListener('message',onMessage);
+  return ()=>navigator.serviceWorker.removeEventListener('message',onMessage);
+ },[]);
  const enable=async()=>{
   if(busy)return;setBusy(true);setMessage('');
   try{
