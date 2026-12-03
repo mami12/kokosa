@@ -434,9 +434,26 @@ export function LiveFeedProvider({ children }: { children: ReactNode }) {
       // live ID set needs an immediate refetch, not every clock snapshot.
       const membership=(payload.matches??[]).map(m=>String(m.id)).sort().join(',');
       if(membership!==liveMembership){liveMembership=membership;refresh();}
-      // The server sends this compact packet only when live fixture membership
-      // changes. Scores, clocks and statistics arrive through scoped match:info.
-      if((payload as any).membershipOnly===true)return;
+      // A compact membership packet can contain only fixture IDs. Promote
+      // fixtures already present on the board immediately instead of waiting
+      // for the REST snapshot; newly listed fixtures are added by that refresh.
+      if((payload as any).membershipOnly===true){
+        const observedAt=(payload as any).at??new Date().toISOString();
+        setLivePatches(previous=>{
+          const next={...previous};
+          for(const match of payload.matches??[]){
+            if(match?.id===undefined||match?.id===null)continue;
+            const id=String(match.id);
+            const at=match.snapshotAt??observedAt;
+            next[id]=mergeMatchFacts(previous[id],{
+              status:'LIVE',snapshotAt:at,updatedAt:match.updatedAt??at,
+              phaseAt:match.phaseAt??at,
+            } as LivePatch);
+          }
+          return next;
+        });
+        return;
+      }
       const patches: Record<string, LivePatch> = {};
       for (const m of payload?.matches ?? []) {
         if (!m || m.id === undefined || m.id === null) continue;
