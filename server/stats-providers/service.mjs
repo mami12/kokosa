@@ -41,10 +41,13 @@ const timelineRequiredContractKinds=new Set([
 export function primaryTimelineIsComplete(state){
  return state?.timeline_available===true&&state?.timeline_complete===true&&state?.timeline_truncated!==true;
 }
-export function requiresHistoricalTimelineRecovery(rows=[],state=null){
- const needs=(Array.isArray(rows)?rows:[]).some(row=>
+export function hasTimelineDependentContracts(rows=[]){
+ return (Array.isArray(rows)?rows:[]).some(row=>
   timelineRequiredContractKinds.has(String(row.contract_kind??row.live_contract?.kind??'')));
- return needs&&state?.timeline_available===true&&!primaryTimelineIsComplete(state);
+}
+export function requiresHistoricalTimelineRecovery(rows=[],state=null){
+ return hasTimelineDependentContracts(rows)&&state?.timeline_available===true&&
+  !primaryTimelineIsComplete(state);
 }
 export function pendingHistoricalEventRows(rows=[]){
  const result=[];
@@ -709,7 +712,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     const coverageRows=(await runQuery(
      "select provider,kind,count_home,count_away,complete,confirmed_at,card_colors_verified "+
      "from app_match_event_coverage where match_id=$1 and kind=any($2::text[])",[Number(id),pendingEventKinds])).rows;
-    const sourceStateRows=requiresHistoricalTimelineRecovery(pendingEventRows,null)
+    const sourceStateRows=hasTimelineDependentContracts(pendingEventRows)
      ?(await runQuery(
        "select timeline_available,timeline_complete,timeline_truncated "+
        "from app_match_event_source_state where match_id=$1 and provider='zizobet'",[Number(id)])).rows
