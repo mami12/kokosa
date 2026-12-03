@@ -722,7 +722,7 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
      event_seconds=$7,
      display_minute=coalesce(display_minute,$6),
      minute_source='zizobet_timeline',
-     phase=coalesce($10,phase),provider_event_id=$8,player_name=$9,
+     phase=coalesce(phase,$10),provider_event_id=$8,player_name=$9,
      payload=coalesce(payload,'{}'::jsonb)||jsonb_build_object('timelineConfirmation',
       jsonb_build_object('providerEventId',$8,'minute',$6,'seconds',$7,
        'playerName',$9,'phase',$10,'confirmedAt',$11)),
@@ -742,7 +742,7 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
      `update app_match_event_fact f set
        minute=coalesce(o.event_minute,o.display_minute,o.observed_clock_minute,$2),
        seconds=o.event_seconds,
-       phase=coalesce($4,f.phase),
+       phase=coalesce(f.phase,$4),
        player_name=coalesce($5,f.player_name),
        minute_source=coalesce(o.minute_source,f.minute_source,'zizobet_timeline'),
        canonical_event_id=coalesce(f.canonical_event_id,$7),
