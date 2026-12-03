@@ -49,8 +49,7 @@ assert.equal(hasYellowRedCardManualReview({event_evidence:{events:[{yellowRedCar
 const result={source:'ZIZOBET',home_score:1,away_score:0,_yellowRedCardManualReview:true};
 const cardLine={market_name:'Total Cards',outcome_name:'Over 2.5',line:'2.5',
   live_contract:{kind:'over',event:'card',threshold:2.5}};
-const goalLine={market_name:'Total Goals',outcome_name:'Over 0.5',line:'0.5',
-  live_contract:{kind:'over',event:'goal',threshold:0.5}};
+const goalLine={market_name:'Full Time Result',outcome_name:'Home',outcome_key:'1'};
 assert.equal(hasRequiredSettlementEvidence(cardLine,result),false);
 assert.equal(gradeLine(cardLine,result),null);
 assert.equal(pendingEventReason(cardLine,result),YELLOW_RED_CARD_MANUAL_REVIEW);
