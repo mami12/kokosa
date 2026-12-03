@@ -1889,8 +1889,16 @@ export async function settleVerifiedHalftimes({
   "and ((h.source='ZIZOBET' and exists(select 1 from app_match_snapshot s where s.match_id=h.match_id and s.snapshot->'raw'->>'provider'='ZIZOBET' and s.snapshot->'periods_score'->0->>'t1'=h.half_home_score::text and s.snapshot->'periods_score'->0->>'t2'=h.half_away_score::text)) or (h.source='ZIZOBET_DASHBOARD' and h.evidence->>'source'='zizobet-dashboard'))",
   'and not exists(select 1 from app_settlement_override o where o.line_id=l.id)'
  ].join(' '),5000);
- const proposals=[];let held=0;
+ const proposals=[],unresolved=[];let held=0;
+ const yellowRedReviewByMatch=new Map();
  for(const line of rows){
+  const matchKey=String(line.match_id);
+  if(!yellowRedReviewByMatch.has(matchKey))yellowRedReviewByMatch.set(matchKey,
+   await matchHasYellowRedCardTimelineMarker(line.match_id,runQuery));
+  if(isCardSettlementMarket(line)&&yellowRedReviewByMatch.get(matchKey)){
+   unresolved.push({line,result:{...line,source:'ZIZOBET',_yellowRedCardManualReview:true}});
+   held++;continue;
+  }
   const status=gradeAtVerifiedHalfTime(line,line);
   if(!status){held++;continue;}
   const auditResult={...line,source:'ZIZOBET',
@@ -1902,6 +1910,7 @@ export async function settleVerifiedHalftimes({
    settledOdds:settledOddsFor(line,line,status),line,result:auditResult,
    audit:settlementAuditForLine(line,auditResult,status)});
  }
+ await recordPendingReasons(unresolved,runQuery);
  const changed=await applyLineUpdates(proposals,{update});
  const tickets=new Set(changed.map(row=>row.ticket_id));
  const closed=(await mapLimit([...tickets],4,recalc)).filter(Boolean);
