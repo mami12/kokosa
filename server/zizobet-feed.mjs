@@ -343,8 +343,14 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   if(stopped||state.paused)return;
   for(const t of data.Teams??[])meta.teams.set(Number(t.ID),t);for(const r of data.Regions??[])meta.regions.set(Number(r.ID),r);for(const c of data.Championats??[])meta.champs.set(Number(c.ID),c);for(const m of data.mk??[])meta.liveMarkets.set(Number(m.ID),m);
   let footballDefinitionsChanged=false;
-  const rows=[];await queue(async()=>{for(const g of data.Games){if(Number(g.Sport)!==1)continue;const r=rankCompetitionRow(rowOf(g,meta,true));if(!r)continue;
-   // Header quote IDs are tied to this fixture's Sport=1 identity.
+  const rows=[];
+  // Do not put the entire fixture catalogue behind the global serial work queue.
+  // A slow DB write for one fixture must not delay LIVE promotion for every other
+  // fixture in the same header response. Each match still uses publish()'s
+  // revision guard, while bounded parallelism protects the database.
+  const processHeaderGame=async g=>{
+   if(Number(g.Sport)!==1)return;
+   const r=rankCompetitionRow(rowOf(g,meta,true));if(!r)return;
    if(rememberFootballLiveMarkets(g.hprs))footballDefinitionsChanged=true;
    const id=Number(g.ID),previous=games.get(id);
    const statusId=Number(g.EventStatus??g.MatchStatusID);
@@ -354,30 +360,40 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    try{priorFeedStatus=JSON.parse(priorSignal?.feedStatus??'null');}catch{}
    const effectiveStatusName=statusName||priorFeedStatus||'';
    r.status=isFinalZizobetMatch(g,effectiveStatusName)?'ended':'live';rows.push(r);
-   // A delayed catalogue cannot roll back a newer detail or resurrect FT.
-   if(previous?.live&&(previous.row.status==='ended'||startedAt<(versions.get(r.match_id)??0)))continue;
+   if(previous?.live&&(previous.row.status==='ended'||startedAt<(versions.get(r.match_id)??0)))return;
    if(Array.isArray(previous?.row?.raw?.eventTimeline))r.raw={...r.raw,eventTimeline:previous.row.raw.eventTimeline};
    const hadLive=previous?.live;
    observeHeaderEvents(id,r,g);
-   const entry=previous??{};entry.row=r;entry.raw={...entry.raw,...g};entry.live=true;entry.seenAt=now();delete entry.transitionAt;transitions.delete(id);games.set(id,entry);
-   // Header prices remain live after a detail viewer leaves. Preserve a full
-   // snapshot's suspension until a new full snapshot confirms reopening.
+   const entry=previous??{};entry.row=r;entry.raw={...entry.raw,...g};entry.live=true;
+   entry.seenAt=now();delete entry.transitionAt;transitions.delete(id);games.set(id,entry);
    if(hadLive&&fullObserved.has(id)&&r.status!=='ended'){
     const open=entry.pricesSuspended!==true&&infoOf(r,g,meta).hasOpenOdds!==false&&r.status!=='ended';
-    await publish(r,open?g:{...g,LiveBetStatus:false},oddsOf(r,mainQuotes(g.hprs,true),meta,true,open),{complete:'board',startedAt});
-    continue;
+    await publish(r,open?g:{...g,LiveBetStatus:false},
+     oddsOf(r,mainQuotes(g.hprs,true),meta,true,open),
+     {complete:'board',startedAt});
+    return;
    }
-   // LIVE phase evidence outranks an overlapping newer PREMATCH request.
-    await publish(r,g,oddsOf(r,g.hprs,meta,true,infoOf(r,g,meta).hasOpenOdds!==false&&r.status!=='ended'),{complete:!hadLive,startedAt:hadLive?startedAt:++revision});}
-   const present=new Set((data.Games??[]).filter(g=>Number(g.Sport)===1).map(g=>Number(g.ID)));for(const[id,e]of games)if(e.live&&!present.has(id)&&e.row.status!=='ended'){
-    // A missing page is not FT. Retain the subscription and verify directly;
-    // only close prices once their authoritative snapshot is no longer fresh.
-    if(now()-Math.max(e.seenAt??0,e.verifiedAt??0)>=retentionMs)continue;
-    if(now()-(fullObserved.get(id)??-Infinity)>30000)await suspend(e);
-    dirty.add('live/gamenew/'+id);
-   }
-   state.live=liveIds().length;await onCycle?.(state);
-  });
+   await publish(r,g,oddsOf(r,g.hprs,meta,true,
+    infoOf(r,g,meta).hasOpenOdds!==false&&r.status!=='ended'),
+    {complete:!hadLive,startedAt:hadLive?startedAt:++revision});
+  };
+  const headerGames=(data.Games??[]).filter(g=>Number(g.Sport)===1);
+  const headerConcurrency=Math.max(1,Math.min(24,
+   Math.trunc(Number(process.env.ZIZO_HEADER_PUBLISH_CONCURRENCY)||12)));
+  for(let i=0;i<headerGames.length;i+=headerConcurrency){
+   const results=await Promise.allSettled(headerGames.slice(i,i+headerConcurrency).map(processHeaderGame));
+   for(const result of results)if(result.status==='rejected')
+    state.lastError=result.reason?.message??'Zizobet header fixture publish failed';
+  }
+  const present=new Set(headerGames.map(g=>Number(g.ID)));
+  const stale=[];
+  for(const[id,e]of games)if(e.live&&!present.has(id)&&e.row.status!=='ended'){
+   if(now()-Math.max(e.seenAt??0,e.verifiedAt??0)>=retentionMs)continue;
+   if(now()-(fullObserved.get(id)??-Infinity)>30000)stale.push(e);
+   dirty.add('live/gamenew/'+id);
+  }
+  await Promise.allSettled(stale.map(suspend));
+  state.live=liveIds().length;await onCycle?.(state);
   mqtt?.setLiveIds(liveIds());
   if(footballDefinitionsChanged)archiveMarketDefinitions();
   // Full live snapshots carry verified corners/cards and the event timeline.
@@ -629,7 +645,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   }
  mqtt=connectMqtt({onInvalidate:topic=>dirty.add(topic),onStatus:s=>{state.socket=s;onStatus?.({...s,provider:'ZIZOBET'});}});
  let timers=[];
- const armTimers=()=>{if(autoStart&&!timers.length){const headerRefreshMs=Math.max(5000,Number(process.env.ZIZO_LIVE_HEADER_REFRESH_MS)||5000);timers=[setInterval(()=>void flush(),3000),setInterval(()=>void tick(),60000),setInterval(()=>{dirty.add('live/headerformobilenew/en');},headerRefreshMs),setInterval(watchdog,15000)];}};
+ const armTimers=()=>{if(autoStart&&!timers.length){const headerRefreshMs=Math.max(1500,Number(process.env.ZIZO_LIVE_HEADER_REFRESH_MS)||2000);timers=[setInterval(()=>void flush(),500),setInterval(()=>void tick(),60000),setInterval(()=>{dirty.add('live/headerformobilenew/en');},headerRefreshMs),setInterval(watchdog,15000)];}};
  const stopTimers=()=>{timers.forEach(clearInterval);timers=[];};
  armTimers();if(autoStart)void tick();
  return{state,tick,fullMarketsReady(id){const native=Number(id)-OFFSET;return isZizoId(id)&&fullObserved.has(native);},async focus(id){if(!isZizoId(id))return;const native=Number(id)-OFFSET;focused.set(native,now()+300000);if(now()-(fullObserved.get(native)??0)<3000)return;return refresh(native,{probeLive:transitions.has(native),full:true});},pause(){if(state.paused)return false;state.paused=true;state.pauses++;stopTimers();mqtt.pause();return true;},resume(){if(!state.paused)return false;state.paused=false;state.resumes++;armTimers();mqtt.resume();dirty.add('live/headerformobilenew/en');void tick();return true;},stop(){stopped=true;state.paused=true;stopTimers();mqtt.stop();},isPaused:()=>state.paused,async drain(){await Promise.allSettled([...inflight.values()]);await work;}};
