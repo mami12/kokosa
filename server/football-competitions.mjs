@@ -21,7 +21,7 @@ export function isSyntheticFootballMatch(match={}) {
       const normalized=String(key).toLowerCase().replace(/[^a-z]/g,'');
       if(/^(?:is)?(?:esport|esports|electronicsport|electronicsports|simulated|simulation|virtual|synthetic)$/.test(normalized)&&truthy(value))
         return true;
-      if(normalized==='isreal'&&!truthy(value))return true;
+      if(normalized==='isreal'&&value!==null&&value!==undefined&&value!==''&&!truthy(value))return true;
     }
   }
   if(match.is_real===false||raw.is_real===false)return true;
