@@ -14,6 +14,7 @@
  */
 import { splitByKickoff, DEFAULT_SOON_MS } from './subscribe-plan.mjs';
 import {mergeTeamStats} from './match-statistics.mjs';
+import {isSyntheticFootballMatch} from './football-competitions.mjs';
 
 const MATCH_COLUMNS = [
   'match_id', 'sport_id', 'sport_tag', 'category_id', 'category_slug', 'category_name',
@@ -62,6 +63,10 @@ export function upsert(rows) {
   for (const row of rows) {
     const id = Number(row.match_id);
     if (!Number.isFinite(id)) continue;
+    if (isSyntheticFootballMatch(row)) {
+      byId.delete(id);
+      continue;
+    }
 
     let match = byId.get(id);
     if (!match) {
@@ -86,6 +91,16 @@ export function upsert(rows) {
   upserts++;
   lastUpdatedAt = at;
   return written;
+}
+
+/** Remove stale cached e-sport/virtual fixtures already present before filtering was enforced. */
+export function removeMatches(ids=[]){
+  let removed=0;
+  for(const raw of Array.isArray(ids)?ids:[]){
+    const id=Number(raw);
+    if(Number.isSafeInteger(id)&&byId.delete(id))removed++;
+  }
+  return removed;
 }
 
 /** Missing one poll page is not a final result. Keep fresh pushed matches and
@@ -117,7 +132,7 @@ export function getMatches({ service = null, league = null, tournamentId = null,
   const out = [];
 
   for (const match of byId.values()) {
-    if (!match.active || !validCompetitionRank(match)) continue;
+    if (!match.active || !validCompetitionRank(match) || isSyntheticFootballMatch(match)) continue;
     if (wantService && match.service !== wantService) continue;
     if (league && match.category_slug !== league) continue;
     if (tournamentId != null && String(match.tournament_id) !== String(tournamentId)) continue;
@@ -203,7 +218,7 @@ export function getSubscriptionIds({
   const pick = (service, limit) =>
     [...byId.values()]
       .filter((m) => {
-        if (!m.active || !validCompetitionRank(m) || m.service !== service) return false;
+        if (!m.active || !validCompetitionRank(m) || isSyntheticFootballMatch(m) || m.service !== service) return false;
         // A match whose derived clock already says full time must stay subscribed while the
         // feed keeps reporting a clock for it - unsubscribing there froze its minute, its
         // score and its prices for the rest of the game (matches "disappeared" around 70').
