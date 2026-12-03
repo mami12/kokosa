@@ -59,7 +59,7 @@ export async function backfillPendingGoalTotalContracts({
    market_name:accepted?.nativeMarketName??accepted?.providerMarketName??line.market_name,
    outcome_name:accepted?.providerOutcomeName??line.outcome_name,
    line:accepted?.line??line.line,
-   period:accepted?.providerPeriod??0
+   period:accepted?.providerPeriod??null
   });
   if(!contract)continue;
   const updated=await runQuery(`update app_ticket_line set live_contract=$2::jsonb

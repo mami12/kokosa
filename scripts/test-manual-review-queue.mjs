@@ -274,8 +274,8 @@ assert.match(SETTLEMENT_REVIEW_SQL,/PENDING','WON','LOST','VOID/);
 await assert.rejects(()=>manualSettlement({lineId:otherId,status:'NOT_VALID',reason:'x',source:'x'},admin,{database}),e=>e.status===400);
 
 const adminQueueUi=readFileSync(new URL('../web/src/components/Admin/ManualReviewQueue.tsx',import.meta.url),'utf8');
-assert.ok(adminQueueUi.includes('setAllTickets(allRows)'), 'the admin match groups load every ticket status');
-assert.ok(adminQueueUi.includes('limit: pageSize, offset'), 'the admin ticket list requests every page');
+assert.ok(adminQueueUi.includes('setAllTickets(previous=>'), 'the admin match groups accumulate every ticket status across pages');
+assert.ok(adminQueueUi.includes('params:{limit:pageSize,offset}'), 'the admin ticket list requests bounded pages until the full history is loaded');
 assert.ok(!adminQueueUi.includes("rows.filter((ticket: any) => ticket.status === 'PENDING')"),
  'the match groups must not filter out settled, cancelled, reverted or cashed-out tickets');
 assert.ok(adminQueueUi.includes("statusText(String(ticket.status ?? 'PENDING'))"),
