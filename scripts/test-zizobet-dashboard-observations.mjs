@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {classifyZizobetPhase,isAwaitingZizobetPenalty,isFinalZizobetMatch,shouldProcessFinalHistoryDetail} from '../server/zizobet/status.mjs';
 import {enrichDashboardActors} from '../server/stats-providers/primary-actor-enrichment.mjs';
 import {backupIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
-import {infoOf} from '../server/zizobet/normalize.mjs';
+import {infoOf,mergeDashboardCounterPair} from '../server/zizobet/normalize.mjs';
 import {gradePenaltyShootoutWinningMargin} from '../server/ledger/penalty-shootout.mjs';
 import {dashboardFinishedResultParameters} from '../server/ledger/results.mjs';
 import {gradeDashboardFinalCount} from '../server/ledger/match-event-facts.mjs';
@@ -16,6 +16,12 @@ import {
  reconcileZizobetDashboardPenaltyResults,
  listZizobetDashboardObservations
 } from '../server/ledger/zizobet-dashboard-observations.mjs';
+
+// Partial Dashboard frames must retain the last value for the unchanged team.
+assert.deepEqual(mergeDashboardCounterPair({home:2,away:null},{home:0,away:1}),{home:2,away:1});
+assert.deepEqual(mergeDashboardCounterPair({home:null,away:2},{home:2,away:1}),{home:2,away:2});
+assert.deepEqual(mergeDashboardCounterPair({},{home:2,away:2}),{home:2,away:2});
+assert.equal(mergeDashboardCounterPair({home:2,away:null},{}),null);
 
 function fakeDatabase(){
  const observations=[],snapshots=[],frames=[],facts=[],coverage=[],sourceStates=[],finals=new Map(),watching=new Set();
