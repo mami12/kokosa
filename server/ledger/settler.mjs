@@ -931,7 +931,7 @@ export function isAggregateStatisticSettlement(line,result){
 }
 
 export function hasRequiredSettlementEvidence(line, result) {
-  if(isCardSettlementMarket(line)&&hasYellowRedCardManualReview(result))return false;
+  if(isCardSettlementMarket(line)&&(line?.yellow_red_card_manual_review===true||line?.yellowRedCardManualReview===true||hasYellowRedCardManualReview(result)))return false;
   if(String(result?.source??'').toUpperCase()==='FEED'&&settlementStatisticFields(line).length&&!result?._zizobetVerified)return false;
   // A native quote awaiting rule review must never be graded by a
   // coincidentally similar legacy market-name fallback.
@@ -1094,7 +1094,7 @@ export function gradeVerifiedHeldNativeFinalRule(line,result){
 }
 
 export function gradeLine(line, result) {
-  if(isCardSettlementMarket(line)&&hasYellowRedCardManualReview(result))return null;
+  if(isCardSettlementMarket(line)&&(line?.yellow_red_card_manual_review===true||line?.yellowRedCardManualReview===true||hasYellowRedCardManualReview(result)))return null;
   if(String(result?.source??'').toUpperCase()==='FEED'&&settlementStatisticFields(line).length&&!result?._zizobetVerified)return null;
   if(line?.accepted_contract?.settlementHold)
     return gradeHeldNativeCombo(line,result)??gradeVerifiedHeldNativeFinalRule(line,result);
@@ -1893,8 +1893,8 @@ export async function settleVerifiedHalftimes({
  const yellowRedReviewByMatch=new Map();
  for(const line of rows){
   const matchKey=String(line.match_id);
-  if(!yellowRedReviewByMatch.has(matchKey))yellowRedReviewByMatch.set(matchKey,
-   await matchHasYellowRedCardTimelineMarker(line.match_id,runQuery));
+  if(isCardSettlementMarket(line)&&!yellowRedReviewByMatch.has(matchKey))
+   yellowRedReviewByMatch.set(matchKey,await matchHasYellowRedCardTimelineMarker(line.match_id,runQuery));
   if(isCardSettlementMarket(line)&&yellowRedReviewByMatch.get(matchKey)){
    unresolved.push({line,result:{...line,source:'ZIZOBET',_yellowRedCardManualReview:true}});
    held++;continue;
