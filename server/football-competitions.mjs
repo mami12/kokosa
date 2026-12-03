@@ -6,21 +6,25 @@ export const normalizeCompetition = value => String(value ?? '').normalize('NFD'
  * because its official name contains FIFA. Team age/gender suffixes are real.
  */
 export function isSyntheticFootballMatch(match={}) {
-  const tournament=match.tournament??{},category=tournament.category??match.category??{},raw=match.raw??match.rawData??{};
-  const sport=match.sport??tournament.sport??category.sport??raw.sport??{};
-  const explicitFlags=[
-    match.isEsport,match.is_esport,match.isEsports,match.is_esports,match.is_e_sports,
-    match.isElectronicSport,match.isElectronicSports,match.isSimulated,match.is_simulated,
-    match.isVirtual,match.is_virtual,match.isSynthetic,match.is_synthetic,
-    tournament.isEsport,tournament.is_esport,tournament.isEsports,tournament.is_esports,tournament.is_e_sports,
-    tournament.isElectronicSport,tournament.isElectronicSports,tournament.isSimulated,tournament.isVirtual,
-    category.isEsport,category.is_esport,category.isEsports,category.is_esports,category.is_e_sports,
-    category.isElectronicSport,category.isElectronicSports,category.isSimulated,category.isVirtual,
-    sport.isEsport,sport.is_esport,sport.isEsports,sport.is_esports,sport.is_e_sports,
-    sport.isElectronicSport,sport.isElectronicSports,raw.isEsport,raw.is_esport,raw.isEsports,
-    raw.is_esports,raw.isSimulated,raw.isVirtual,raw.isSynthetic,
-  ];
-  if(explicitFlags.some(value=>value===true)||match.is_real===false||raw.is_real===false)return true;
+  const tournament=match.tournament??match.raw?.tournament??match.raw?.ybets?.tournament??{};
+  const category=tournament.category??match.category??match.raw?.category??match.raw?.ybets?.tournament?.category??{};
+  const raw=match.raw??match.rawData??{};
+  const ybets=raw.ybets??{};
+  const sport=match.sport??tournament.sport??category.sport??raw.sport??ybets.tournament?.sport??{};
+  const containers=[match,tournament,category,sport,raw,ybets,ybets.tournament,ybets.tournament?.category,ybets.tournament?.sport];
+  const truthy=value=>value===true||value===1||['true','1','yes','y'].includes(String(value??'').trim().toLowerCase());
+  // Provider flags are inconsistent in casing and sometimes arrive as 1/"true".
+  // Treat every explicit synthetic marker as authoritative, not just lowerCamelCase booleans.
+  for(const container of containers){
+    if(!container||typeof container!=='object')continue;
+    for(const [key,value] of Object.entries(container)){
+      const normalized=String(key).toLowerCase().replace(/[^a-z]/g,'');
+      if(/^(?:is)?(?:esport|esports|electronicsport|electronic sports|simulated|simulation|virtual|synthetic)$/.test(normalized)&&truthy(value))
+        return true;
+      if(normalized==='isreal'&&!truthy(value))return true;
+    }
+  }
+  if(match.is_real===false||raw.is_real===false)return true;
 
   const values=[
     match.tournament_name,match.tournamentName,tournament.name,tournament.tournament_name,
@@ -29,20 +33,24 @@ export function isSyntheticFootballMatch(match={}) {
     match.sportType,sport.name,sport.slug,sport.type,sport.discipline,
     tournament.sport_name,tournament.sportName,tournament.sport_type,
     category.sport_name,category.sportName,category.sport_type,
+    raw.tournament_name,raw.competition_name,raw.competition,raw.league,
+    ybets.tournament?.name,ybets.tournament?.slug,ybets.tournament?.sport?.name,
+    ybets.tournament?.sport?.type,ybets.tournament?.sport?.key,
   ];
   const text=values.filter(value=>typeof value==='string'||typeof value==='number')
     .map(value=>normalizeCompetition(value)).filter(Boolean).join(' ');
-  const competition=normalizeCompetition(match.tournament_name??match.tournamentName??tournament.name??'');
+  const competition=normalizeCompetition(match.tournament_name??match.tournamentName??tournament.name??ybets.tournament?.name??'');
   // Explicit e-sport formats, virtual leagues and computer-generated matches.
   // This includes provider names such as eAdriatic, ePremier and eChampions,
-  // without matching real EFL competitions or the real Eredivisie.
+  // without matching real EFL competitions, Eredivisie or LaLiga EA Sports.
   if(/\b(?:e\s?soccer(?:battle)?|e\s?football(?:battle)?|e\s?sports?(?:battle)?|e\s?(?:basketball|hockey|tennis|cricket|racing|adriatic)|cyber\w*|virtual|simulat(?:ed|ion)|srl|replays?|ereplays?|ehighlights|video games?|computer games?|vsport|volta|fantasy|short football|h2h gg)\b/.test(text))return true;
   if(/\b(?:(?!european\b|europa\b|europe\b|english\b|eastern\b|euro\b)e[a-z]{4,}|e\s+(?!uropean\b|uropa\b|urope\b|nglish\b|astern\b|uro\b)[a-z]{3,})\s+(?:league|cup|championship|tournament|series)\b/.test(text))return true;
   if(/\bfifa\s+e\s?(?:world|nations|club)\s+cup\b/.test(text))return true;
   const realFifa=/\bfifa(?:\s+\d{2}(?:\d{2})?)?\s+(?:(?:club|women s|womens|u\s?\d{2})\s+)?world cup\b|\bfifa(?:\s+\d{2}(?:\d{2})?)?\s+(?:world cup\s+)?(?:qualifiers?|qualifications?)\b/.test(competition);
   if(/\b(?:ea sports fc|ea fc)(?:\s*\d{2})?\b/.test(text)||(!realFifa&&/\bfifa\s*(?:1\d|2\d)\b/.test(text)))return true;
   if(!realFifa&&(/^(?:fifa|electronic(?: leagues?|sports?)?|e leagues?)(?:\s|$)/.test(text)||/^fifa$/.test(competition)))return true;
-  const teams=[match.home??match.homeTeam,match.away??match.awayTeam]
+  const teams=[match.home??match.homeTeam,ybets.competitors?.home?.name,
+    match.away??match.awayTeam,ybets.competitors?.away?.name]
     .filter(Boolean).map(team=>typeof team==='string'?team:team?.name??'').join(' ');
   if(/\((?:v|sim|srl|virtual|replay|replays|esports?)\)/i.test(teams))return true;
   return /\b2\s*x\s*(?:[1-9]|1[0-5])\s*(?:min(?:ute)?s?)?\b/i.test([competition,teams].join(' '));
