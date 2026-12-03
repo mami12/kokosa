@@ -22,8 +22,9 @@ export function startYbetsFeed({onMatch,onOdds,onInfo,onStatus,onCycle,getWatche
  const enqueue=fn=>{const p=work.then(()=>stopped?undefined:fn());work=p.catch(error=>{state.lastError=error.message;});return p;};
  const allowed=isAllowedYbetsMatch;
  async function publishMatch(m,{facts=m}={}) {
+   // Active tickets and focus requests never override the synthetic-match ban.
+   if(!allowed(m))return;
    const row=normalizeMatch(m);if(!row)return;
-   if(!allowed(m)&&!focused.has(m.id)&&!(await getWatchedIds()).some(id=>Number(id)===row.match_id))return;
    const info=normalizeInfo(m),explicit=normalizeInfo(facts);
    row.raw.ybetsFinalScoreVerified=explicit.feedStatus==='Finished'&&explicit.homeScore!=null&&explicit.awayScore!=null;
    if(facts!==m){
@@ -35,7 +36,7 @@ export function startYbetsFeed({onMatch,onOdds,onInfo,onStatus,onCycle,getWatche
    await onMatch?.(row);
    await onInfo?.(info);
  }
- async function publishMarkets(id,markets){const m=cache.matches.get(id);if(m&&markets.length)await onOdds?.(normalizeMarkets(m,markets));}
+ async function publishMarkets(id,markets){const m=cache.matches.get(id);if(m&&allowed(m)&&markets.length)await onOdds?.(normalizeMarkets(m,markets));}
  async function refreshMatch(internalId,{full=true}={}){
    if(!isYbetsMatchId(internalId)||stopped)return;
    const id=nativeMatchId(internalId),key=`${id}:${full}`;
@@ -46,8 +47,15 @@ export function startYbetsFeed({onMatch,onOdds,onInfo,onStatus,onCycle,getWatche
      await enqueue(async()=>{
        // Pending-ticket IDs may be outside today's board. Preserve their
        // authoritative evidence even when no longer listed as bettable.
-       if(detail.status==='fulfilled'&&cache.putMatch(detail.value,rev))await publishMatch(detail.value);
-       if(marketResult.status==='fulfilled'&&marketResult.value){await publishMarkets(id,cache.putMarkets(id,marketResult.value,{startedAt:rev,complete:true}));fullAt.set(id,Date.now());}
+       if(detail.status==='fulfilled'&&detail.value){
+         if(!allowed(detail.value)){
+           cache.matches.delete(id);catalogIds.delete(id);focused.delete(id);fullAt.delete(id);
+         }else if(cache.putMatch(detail.value,rev))await publishMatch(detail.value);
+       }
+       if(marketResult.status==='fulfilled'&&marketResult.value&&allowed(cache.matches.get(id))){
+         await publishMarkets(id,cache.putMarkets(id,marketResult.value,{startedAt:rev,complete:true}));
+         fullAt.set(id,Date.now());
+       }
      });
      if(detail.status==='rejected')throw detail.reason;
      if(marketResult.status==='rejected')throw marketResult.reason;
@@ -55,10 +63,19 @@ export function startYbetsFeed({onMatch,onOdds,onInfo,onStatus,onCycle,getWatche
    inflight.set(key,request);return request;
  }
  async function targets(){
-   const now=Date.now();for(const[id,until]of focused)if(until<now)focused.delete(id);
-   const rows=selectRows([...cache.matches.values()].filter(m=>catalogIds.has(m.id)&&[0,1].includes(m.status)&&allowed(m)).map(normalizeMatch));
+   const now=Date.now();
+   for(const[id,until]of focused){
+     const cached=cache.matches.get(id);
+     if(until<now||(cached&&!allowed(cached)))focused.delete(id);
+   }
+   const rows=selectRows([...cache.matches.values()]
+     .filter(m=>catalogIds.has(m.id)&&[0,1].includes(m.status)&&allowed(m))
+     .map(normalizeMatch).filter(Boolean));
    const native=rows.map(r=>nativeMatchId(r.match_id));
-   const watched=(await getWatchedIds()).filter(isYbetsMatchId).map(nativeMatchId);
+   // Unknown watched IDs remain eligible for one identity lookup, but a cached
+   // synthetic fixture can never be re-added through the ticket watch-list.
+   const watched=(await getWatchedIds()).filter(isYbetsMatchId).map(nativeMatchId)
+     .filter(id=>!cache.matches.has(id)||allowed(cache.matches.get(id)));
    return [...new Set([...focused.keys(),...watched,...native])];
  }
  async function repair(){
@@ -102,8 +119,18 @@ export function startYbetsFeed({onMatch,onOdds,onInfo,onStatus,onCycle,getWatche
    onResync:()=>{fullAt.clear();void tick();void repair();},
    onEvent:event=>{void enqueue(async()=>{
      const raw=event.message?.match;
-     if(raw&&!cache.matches.has(raw.id)&&!allowed(raw))return;
+     const cached=raw?cache.matches.get(raw.id):null;
+     const candidate=raw&&cached?{...cached,...raw}:raw;
+     if(candidate&&!allowed(candidate)){
+       if(candidate.id!=null){cache.matches.delete(candidate.id);catalogIds.delete(candidate.id);
+         focused.delete(candidate.id);fullAt.delete(candidate.id);}
+       return;
+     }
      const update=cache.event(event);if(!update)return;
+     if(update.match&&!allowed(update.match)){
+       cache.matches.delete(update.match.id);catalogIds.delete(update.match.id);
+       focused.delete(update.match.id);fullAt.delete(update.match.id);return;
+     }
      if(update.match){await publishMatch(update.match,{facts:raw??update.match});const m=update.match;
        if(m.status!==0&&m.status!==1){await publishMarkets(m.id,cache.putMarkets(m.id,[],{complete:true}));}
        if(Number(m.status)===4&&raw?.statistics?.total_score==null)void refreshMatch(internalMatchId(m.id),{full:false}).catch(()=>{});
@@ -112,7 +139,9 @@ export function startYbetsFeed({onMatch,onOdds,onInfo,onStatus,onCycle,getWatche
    }).catch(()=>{});}
  });
  socket.start();timer=setTimer(()=>void tick(),Math.max(10000,pollMs));fullTimer=setTimer(()=>void repair(),5000);void tick();
- return {state,cache,tick,refreshMatch,async focus(id){if(!isYbetsMatchId(id))return;const native=nativeMatchId(id);focused.set(native,Date.now()+300000);socket.setMatchIds(await targets());if(Date.now()-(fullAt.get(native)??0)<15000)return;if(fullAt.has(native)){void refreshMatch(Number(id)).catch(error=>{state.lastError=error.message;});return;}return refreshMatch(Number(id));},
+ return {state,cache,tick,refreshMatch,async focus(id){if(!isYbetsMatchId(id))return;const native=nativeMatchId(id);
+   const known=cache.matches.get(native);if(known&&!allowed(known))return;
+   focused.set(native,Date.now()+300000);socket.setMatchIds(await targets());if(Date.now()-(fullAt.get(native)??0)<15000)return;if(fullAt.has(native)){void refreshMatch(Number(id)).catch(error=>{state.lastError=error.message;});return;}return refreshMatch(Number(id));},
    stop(){stopped=true;state.paused=true;clearTimer(timer);clearTimer(fullTimer);socket.stop();},
    pause(){if(state.paused)return false;state.paused=true;state.pauses++;socket.stop();return true;},
    resume(){if(!state.paused)return false;state.paused=false;state.resumes++;socket.start();void tick();return true;},
