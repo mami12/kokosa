@@ -103,6 +103,13 @@ export function removeMatches(ids=[]){
   return removed;
 }
 
+/** Purge synthetic rows left in memory by a previous version of the feed filter. */
+export function removeSyntheticMatches(){
+  const ids=[];
+  for(const [id,row] of byId)if(isSyntheticFootballMatch(row))ids.push(id);
+  return removeMatches(ids);
+}
+
 /** Missing one poll page is not a final result. Keep fresh pushed matches and
  * retain temporarily missing fixtures as suspended instead of declaring FT. */
 export function expireStale(graceSeconds = 150, at = Date.now()) {
