@@ -135,7 +135,7 @@ export async function sendDashboardPushNotifications(payload){
   const body=[home+' – '+away,score?'Rezultati '+score:null,countText,clock].filter(Boolean).join(' · ');
   const eventKey=createHash('sha256').update([
    payload.matchId,change.kind,change.team,color??'',change.afterCount??'',payload.phase??'',
-   payload.observedClock?.minute??'',payload.observedClock?.second??''
+   payload.observedClock?.minute??'',payload.observedClock?.second??'',payload.observedAt??''
   ].join('|')).digest('hex');
   for(const sub of subscriptions){
    const claim=await pool.query('insert into app_web_push_delivery(event_key,subscription_id) values($1,$2) on conflict do nothing returning subscription_id',[eventKey,sub.id]);
