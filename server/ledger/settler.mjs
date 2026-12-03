@@ -2411,7 +2411,8 @@ export async function settleVerifiedEventFacts({
   recalc=recalcTicket, limit=120,matchId=null
 }={}){
  const cap=Math.max(1,Math.min(300,Number(limit)||120));
- const selectSql=`select l.* from app_ticket_line l
+ const selectSql=`select l.*,${yellowRedCardReviewExistsSql('l.match_id')} as yellow_red_card_manual_review
+   from app_ticket_line l
    join app_ticket t on t.id=l.ticket_id
    where l.status='PENDING' and t.status='PENDING'
      and l.live_contract is not null
@@ -2445,14 +2446,19 @@ export async function settleVerifiedEventFacts({
  const unresolved=[],proposals=[];
  for(const line of rows){
   if(isPlayerOfferMarket(line)||!SUPPORTED_FACT_KINDS.has(line.live_contract?.kind))continue;
-  const status=await grade(line,results.get(String(line.match_id))??null,{execute:runQuery});
+  const matchResult=results.get(String(line.match_id))??null;
+  if(isCardSettlementMarket(line)&&line.yellow_red_card_manual_review===true){
+   unresolved.push({line,result:{...(matchResult??{}),source:matchResult?.source??'ZIZOBET',_yellowRedCardManualReview:true}});
+   continue;
+  }
+  const status=await grade(line,matchResult,{execute:runQuery});
   if(!['WON','LOST','VOID'].includes(status)){
     unresolved.push({line,result:results.get(String(line.match_id))??null});
     continue;
   }
   proposals.push({lineId:line.id,ticketId:line.ticket_id,status,line,
-   result:results.get(String(line.match_id))??null,
-   audit:settlementAuditForLine(line,results.get(String(line.match_id))??null,status)});
+   result:matchResult,
+   audit:settlementAuditForLine(line,matchResult,status)});
  }
  await recordPendingReasons(unresolved,runQuery);
  const changed=await applyLineUpdates(proposals,{update});
