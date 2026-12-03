@@ -171,6 +171,11 @@ try{
  assert.equal((await run("select player_name from app_match_event_fact where match_id=$1 and provider='livescore' and provider_event_id='y1'",[id])).rows[0].player_name,'Booked Player');
  const result={home_score:0,away_score:0,corners_home:2,corners_away:1,
   cards_home:1,cards_away:1};
+ // Even if Zizobet advertises a timeline, an unfinished/truncated state is not
+ // a reason to block a separate complete LiveScore/API-Football chronology.
+ await run(`insert into app_match_event_source_state
+  (match_id,provider,timeline_available,timeline_complete,timeline_truncated,reconciled_kinds)
+  values($1,'zizobet',true,false,true,array['corner','card'])`,[id]);
  const bet=(event,kind,other)=>({id:'00000000-0000-4000-8000-000000000001',
   match_id:id,live_contract:{version:1,event,kind,...other}});
  const grade=(event,kind,other)=>gradeStoredEventContract(bet(event,kind,other),result,{execute:run});
