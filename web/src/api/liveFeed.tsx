@@ -430,7 +430,7 @@ export function LiveFeedProvider({ children }: { children: ReactNode }) {
     let liveMembership='';
     socket.on('matches:live', (payload: { matches?: any[] }) => {
       useMode(payload); // the first board after a wake also announces the mode
-      // List membership also has a 30-second REST fallback. Only a changed
+      // List membership also has a five-second visible-board REST fallback. Only a changed
       // live ID set needs an immediate refetch, not every clock snapshot.
       const membership=(payload.matches??[]).map(m=>String(m.id)).sort().join(',');
       if(membership!==liveMembership){liveMembership=membership;refresh();}
@@ -438,13 +438,15 @@ export function LiveFeedProvider({ children }: { children: ReactNode }) {
       // fixtures already present on the board immediately instead of waiting
       // for the REST snapshot; newly listed fixtures are added by that refresh.
       if((payload as any).membershipOnly===true){
-        const observedAt=(payload as any).at??new Date().toISOString();
+        const rawObservedAt=(payload as any).at;
+        const observedAt=typeof rawObservedAt==='string'&&Number.isFinite(Date.parse(rawObservedAt))?rawObservedAt:new Date().toISOString();
         setLivePatches(previous=>{
           const next={...previous};
           for(const match of payload.matches??[]){
             if(match?.id===undefined||match?.id===null)continue;
             const id=String(match.id);
-            const at=match.snapshotAt??observedAt;
+            const rawAt=match.snapshotAt;
+            const at=typeof rawAt==='string'&&Number.isFinite(Date.parse(rawAt))?rawAt:observedAt;
             next[id]=mergeMatchFacts(previous[id],{
               status:'LIVE',snapshotAt:at,updatedAt:match.updatedAt??at,
               phaseAt:match.phaseAt??at,
