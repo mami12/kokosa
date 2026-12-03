@@ -5,6 +5,7 @@ import {SUPPLEMENTAL_INCIDENT_SQL,backupIncidents,rawProviderIncidents,storeSupp
 import {teamStatisticsFromRow,verifiedFinalStatistics} from '../match-statistics.mjs';
 import {compareFinalStatistics,settlementStatisticFields} from '../ledger/settlement-review.mjs';
 import {eventContract,eventSelectionSupported} from '../ledger/event-contract.mjs';
+import {recoverLegacyZizobetEventContract} from '../ledger/legacy-zizobet-corner-contract.mjs';
 import {isPlayerOfferMarket} from '../market-policy.mjs';
 import {supportedContract} from '../ledger/event-evidence.mjs';
 import {canonical,uniqueFixture,teamsMatch,goalCapabilities,normalizeBsd,normalizeApiFootball,normalizeSportApi,normalizeWorld,normalizeGoalApi} from './adapters.mjs';
@@ -22,6 +23,31 @@ const supplementalStats=['shotsOnTarget','fouls','shots','possession','corners',
 const requiredStats=['shotsOnTarget','fouls','shots'];
 const supplementalSnapshot=values=>Object.fromEntries(supplementalStats
  .filter(field=>values?.[field]!=null).map(field=>[field,values[field]]));
+const jsonObject=value=>{
+ if(value&&typeof value==='object'&&!Array.isArray(value))return value;
+ if(typeof value==='string'){try{const parsed=JSON.parse(value);return parsed&&typeof parsed==='object'?parsed:{};}catch{}}
+ return {};
+};
+// Final historical recovery must discover event kinds from BOTH frozen live
+// contracts and legacy accepted Zizobet quotes. The settlement grader already
+// reconstructs these old contracts; statistics recovery must do the same or
+// it never asks a historical source for the missing chronology.
+export function pendingHistoricalEventRows(rows=[]){
+ const result=[];
+ for(const line of Array.isArray(rows)?rows:[]){
+  const saved=jsonObject(line.live_contract);
+  const accepted=jsonObject(line.accepted_contract);
+  const current={...line,live_contract:Object.keys(saved).length?saved:null,
+   accepted_contract:Object.keys(accepted).length?accepted:null};
+  const contract=current.live_contract??recoverLegacyZizobetEventContract(current);
+  if(!contract||!['goal','corner','card'].includes(String(contract.event??''))||
+     /^player-/i.test(String(contract.kind??'')))continue;
+  result.push({...line,event:contract.event,kind:contract.event,
+   contract_kind:contract.kind??'',card_color:contract.cardColor??contract.card_color??line.card_color??'',
+   live_contract:contract});
+ }
+ return result;
+}
 const finished=row=>row.final===true||[row.status,row.service,row.feed_status].some(value=>/^(?:ft|full.?time|finished|ended|cancelled|canceled|after (?:match|penalt(?:y|ies)))(?:\b|$)/i.test(String(value??'')));
 const live=row=>!finished(row)&&String(row.service??row.status).toUpperCase()==='LIVE';
 export const providerUrls=Object.fromEntries(Object.entries(specs).map(([k,v])=>[k,v.base]));
@@ -625,14 +651,14 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    let pendingEventRows=[];
    if(final){
     try{
-     pendingEventRows=(await runQuery(
-      "select distinct l.live_contract->>'event' as event,l.live_contract->>'kind' as contract_kind,"+
-      "coalesce(l.live_contract->>'cardColor','') as card_color,l.market_name,l.live_contract "+
+     const pendingEventCandidates=(await runQuery(
+      "select l.market_name,l.live_contract,l.accepted_contract,l.market_key,"+
+      "l.outcome_key,l.outcome_name,l.line,l.period,l.card_color "+
       "from app_ticket_line l join app_ticket t on t.id=l.ticket_id "+
       "where l.match_id=$1 and l.status='PENDING' and t.status='PENDING' "+
-      "and l.live_contract->>'event' in ('goal','corner','card')",[Number(id)])).rows
-      .filter(line=>!isPlayerOfferMarket(line)&&!/^player-/i.test(String(line.contract_kind??line.live_contract?.kind??'')))
-      .map(line=>({...line,kind:line.event}));
+      "and (l.live_contract is not null or l.accepted_contract is not null)",[Number(id)])).rows;
+     pendingEventRows=pendingHistoricalEventRows(pendingEventCandidates)
+      .filter(line=>!isPlayerOfferMarket(line));
     }catch(error){
      // Older test/import schemas may not yet contain frozen native contracts.
      // They simply have no native event-timeline fallback candidates.
