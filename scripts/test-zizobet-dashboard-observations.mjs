@@ -131,7 +131,7 @@ function fakeDatabase(){
     const observation=observations.find(item=>item.id===Number(observationId));
     if(row)Object.assign(row,{
      minute:observation?.event_minute??observation?.display_minute??minute,
-     seconds:observation?.event_seconds??seconds??row.seconds,
+     seconds:observation?.event_seconds,
      phase:row.phase??phase,player_name:player??row.player_name,
      minute_source:observation?.minute_source??row.minute_source??'zizobet_timeline',
      canonical_event_id:canonicalEventId??row.canonical_event_id,
@@ -222,11 +222,10 @@ function fakeDatabase(){
      if(row){
       row.status='timeline-confirmed';
       row.confirmation_source='ZIZOBET_TIMELINE';row.primary_source='zizobet-timeline';
-      row.event_minute=row.event_minute??row.display_minute??row.observed_clock_minute??minute;
-       row.event_seconds=row.event_seconds??(row.observed_clock_second==null
-        ?seconds:Number(row.display_minute??row.observed_clock_minute??minute)*60+Number(row.observed_clock_second));
-       row.display_minute=row.display_minute??minute;
-       row.minute_source=row.minute_source??'zizobet_dashboard';
+      row.event_minute=minute;
+      row.event_seconds=seconds;
+      row.display_minute=row.display_minute??minute;
+      row.minute_source='zizobet_timeline';
        row.payload={...(row.payload??{}),timelineConfirmation:{
         providerEventId:eventId,minute,seconds,playerName:player,phase,confirmedAt:updatedAt
        }};
@@ -390,26 +389,49 @@ assert.equal(corners.length,2);
 assert.deepEqual(corners.map(row=>row.counter_ordinal),[1,2]);
 assert.equal(corners[0].observed_clock_minute,corners[1].observed_clock_minute);
 
-// 3. Timeline enriches the same Dashboard event with provider event details;
-// the original Dashboard match clock remains preserved in the observation audit.
+// 3. A fully reconciled Timeline enriches the same Dashboard event and
+// replaces the delayed Dashboard observation clock with the precise event time.
 const timeline=await confirmZizobetDashboardObservationsFromTimeline(8801,[{
- id:'provider-goal-12',type:'goal',team:'home',minute:12,seconds:18,player:'Player From Timeline',phase:'first'
+ id:'provider-goal-12',type:'goal',team:'home',minute:12,seconds:12*60+18,player:'Player From Timeline',phase:'first'
 }],{database:db,now:()=>new Date(at(750))});
 assert.equal(timeline.confirmed,1);
 assert.equal(goal.status,'timeline-confirmed');
 assert.equal(goal.canonical_event_id,'zizobet:8801:goal:home:none:1');
 assert.equal(goal.primary_source,'zizobet-timeline');
 assert.equal(goal.event_minute,12);
-assert.equal(goal.event_seconds,12*60+5,
- 'Timeline confirmation preserves the occurrence seconds supplied by Dashboard');
+assert.equal(goal.event_seconds,12*60+18,
+ 'Timeline confirmation replaces the delayed Dashboard second with the exact provider event second');
 assert.equal(goal.display_minute,12);
-assert.equal(goal.minute_source,'zizobet_dashboard',
- 'Dashboard remains the primary source of the occurrence clock');
-assert.equal(goal.payload.timelineConfirmation.seconds,18,
- 'The Timeline clock remains available as separate enrichment evidence');
+assert.equal(goal.minute_source,'zizobet_timeline',
+ 'A reconciled Timeline becomes the authoritative occurrence clock');
+assert.equal(goal.payload.timelineConfirmation.seconds,12*60+18,
+ 'The exact Timeline clock remains available as confirmation evidence');
 assert.equal(goal.provider_event_id,'provider-goal-12');
 assert.equal(goal.player_name,'Player From Timeline');
 assert.equal(db.observations.filter(row=>row.match_id===8801&&row.kind==='goal').length,1);
+
+// 3a. A complete counter list is not enough if the Timeline places an event
+// after the Dashboard's current match clock. Keep the observation provisional.
+await snapshot(990001,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(990001,120,2,{home:0,away:0},{corner:{home:1,away:0}});
+const futureTimeline=await confirmZizobetDashboardObservationsFromTimeline(990001,[
+ {id:'future-corner',type:'corner',team:'home',minute:10,seconds:10*60+2}
+],{database:db,now:()=>new Date(at(130))});
+assert.equal(futureTimeline.confirmed,0,'future-dated Timeline rows cannot confirm a Dashboard incident');
+assert.equal(db.observations.find(row=>row.match_id===990001&&row.kind==='corner').status,'provisional');
+
+// 3b. If the reconciled Timeline supplies no seconds, do not fall back to the
+// inaccurate Dashboard observation second.
+await snapshot(990002,0,0,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(990002,120,2,{home:0,away:0},{corner:{home:1,away:0}});
+await confirmZizobetDashboardObservationsFromTimeline(990002,[
+ {id:'minute-only-corner',type:'corner',team:'home',minute:2,seconds:null}
+],{database:db,now:()=>new Date(at(130))});
+const minuteOnlyCorner=db.observations.find(row=>row.match_id===990002&&row.kind==='corner');
+assert.equal(minuteOnlyCorner.status,'timeline-confirmed');
+assert.equal(minuteOnlyCorner.minute_source,'zizobet_timeline');
+assert.equal(minuteOnlyCorner.event_seconds,null,
+ 'missing Timeline seconds must not expose the delayed Dashboard second');
 
 // 4. VAR reversal before Timeline: keep the audit row, retract it from
 // active evidence and store the exact correction clock.
@@ -528,11 +550,11 @@ assert.ok(jumpRows.every(row=>row.status==='confirmed-by-final-result'));
 // 9. A complete Timeline can resolve a skipped Dashboard counter range without
 // inventing clock times: each missing corner becomes a separate Timeline fact.
 await snapshot(8809,0,0,{home:0,away:0},{corner:{home:0,away:0}});
-await snapshot(8809,120,2,{home:0,away:0},{corner:{home:2,away:1}});
+await snapshot(8809,1200,20,{home:0,away:0},{corner:{home:2,away:1}});
 const aggregateTimeline=await confirmZizobetDashboardObservationsFromTimeline(8809,[
- {id:'corner-home-1',type:'corner',team:'home',minute:4,seconds:20},
- {id:'corner-home-2',type:'corner',team:'home',minute:9,seconds:11},
- {id:'corner-away-1',type:'corner',team:'away',minute:10,seconds:2}
+ {id:'corner-home-1',type:'corner',team:'home',minute:4,seconds:4*60+20},
+ {id:'corner-home-2',type:'corner',team:'home',minute:9,seconds:9*60+11},
+ {id:'corner-away-1',type:'corner',team:'away',minute:10,seconds:10*60+2}
 ],{database:db,now:()=>new Date(at(130))});
 assert.equal(aggregateTimeline.confirmed,3,'both home corners and the away corner become individual Timeline-confirmed events');
 const resolvedAggregate=db.observations.find(row=>row.match_id===8809&&
@@ -545,16 +567,16 @@ assert.deepEqual(recoveredCorners.map(row=>row.event_minute),[4,9]);
 assert.ok(recoveredCorners.every(row=>row.minute_source==='zizobet_timeline'));
 const recoveredAwayCorner=db.observations.find(row=>row.match_id===8809&&row.kind==='corner'&&
  row.team==='away'&&row.observation_type==='event');
-assert.equal(recoveredAwayCorner.event_minute,2,
- 'a single Dashboard-observed increment keeps its supplied match-clock minute');
-assert.equal(recoveredAwayCorner.event_seconds,120,
- 'the Dashboard occurrence seconds remain the canonical event time');
-assert.equal(recoveredAwayCorner.minute_source,'zizobet_dashboard',
- 'Timeline enrichment must not replace the primary Dashboard event clock');
+assert.equal(recoveredAwayCorner.event_minute,10,
+ 'a reconciled Timeline replaces the delayed Dashboard-observed minute');
+assert.equal(recoveredAwayCorner.event_seconds,10*60+2,
+ 'a reconciled Timeline replaces the delayed Dashboard-observed second');
+assert.equal(recoveredAwayCorner.minute_source,'zizobet_timeline',
+ 'the reconciled Timeline owns the precise event clock');
 assert.equal(recoveredAwayCorner.payload.timelineConfirmation.minute,10,
- 'the later Timeline minute is retained separately as enrichment evidence');
-assert.equal(recoveredAwayCorner.payload.timelineConfirmation.seconds,2,
- 'the later Timeline seconds are retained separately as enrichment evidence');
+ 'the precise Timeline minute remains available as confirmation evidence');
+assert.equal(recoveredAwayCorner.payload.timelineConfirmation.seconds,10*60+2,
+ 'the precise Timeline seconds remain available as confirmation evidence');
 assert.equal(new Date(db.coverage.find(row=>row.match_id===8809&&row.kind==='corner')?.confirmed_at).toISOString(),at(130));
 
 // 10. A final-result conflict is limited to the affected Dashboard observation.
@@ -679,7 +701,7 @@ assert.equal(db.frames.some(row=>row.match_id===8806),false);
 await snapshot(8807,0,0,{home:0,away:0},{corner:{home:0,away:0}});
 await snapshot(8807,60,1,{home:1,away:0},{corner:{home:0,away:0}});
 const anonymous=await confirmZizobetDashboardObservationsFromTimeline(8807,[{
- id:'anonymous:internal-fingerprint',type:'goal',team:'home',minute:1,seconds:5,player:'Timeline Actor'
+ id:'anonymous:internal-fingerprint',type:'goal',team:'home',minute:1,seconds:65,player:'Timeline Actor'
 }],{database:db,now:()=>new Date(at(70))});
 assert.equal(anonymous.confirmed,1);
 assert.equal(db.observations.find(row=>row.match_id===8807&&row.kind==='goal').provider_event_id,null);

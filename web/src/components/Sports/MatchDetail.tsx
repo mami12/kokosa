@@ -152,7 +152,9 @@ function MatchIncidentTimeline({match, observations, lang}: {
     if (exactPrimaryMatch) return [];
     const secondValue = observation.eventSeconds != null
       ? Number(observation.eventSeconds) % 60
-      : observation.observedClockSecond;
+      : observation.minuteSource === 'zizobet_timeline'
+        ? null
+        : observation.observedClockSecond;
     const statusLabel = observation.status === 'provisional'
       ? (lang === 'en' ? 'Dashboard · verifying' : 'Dashboard · në verifikim')
       : observation.status === 'confirmed-by-stable-dashboard'
