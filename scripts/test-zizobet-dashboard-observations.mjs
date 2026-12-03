@@ -178,7 +178,7 @@ function fakeDatabase(){
    if(sql.startsWith('select id,kind,team,card_color,before_count')){
     const [matchId]=args;
     const rows=observations.filter(row=>row.match_id===Number(matchId)&&
-     row.observation_type==='aggregate_dashboard_correction'&&row.status==='manual-review').map(row=>({...row}));
+     row.observation_type==='aggregate_dashboard_correction'&&['manual-review','confirmed-by-final-result'].includes(row.status)).map(row=>({...row}));
     return {rowCount:rows.length,rows};
    }
    if(sql.startsWith('update app_zizobet_dashboard_observation')&&sql.includes("ZIZOBET_TIMELINE_RANGE")){
@@ -1099,3 +1099,69 @@ assert.deepEqual({home:dashboardCounterInfo.stats.home.yellow,away:dashboardCoun
  'Zizobet Dashboard yellow cards retain their color-specific team counts');
 assert.deepEqual({home:dashboardCounterInfo.stats.home.red,away:dashboardCounterInfo.stats.away.red},{home:0,away:1},
  'Zizobet Dashboard red cards retain their color-specific team counts');
+
+// Partial full-detail responses must not erase counters already captured by
+// a header response. The omitted clock is not copied as an invented event time.
+await snapshot(8817,2000,5,{home:1,away:0},{
+ corner:{home:2,away:1},yellow:{home:1,away:0},red:{home:0,away:0}
+});
+await archiveZizobetDashboardObservation({
+ matchId:8817,source:'zizobet-dashboard',observedAt:at(2001),
+ observedClock:{minute:null,second:null},phase:'second',finished:false
+},{database:db});
+const partialMerged=db.snapshots.filter(row=>row.match_id===8817).at(-1);
+assert.deepEqual([partialMerged.score_home,partialMerged.score_away],[1,0],
+ 'A score omitted by the later detail snapshot inherits the latest persisted value');
+assert.deepEqual([partialMerged.corners_home,partialMerged.corners_away],[2,1],
+ 'Missing corners in a partial snapshot do not become zero');
+assert.deepEqual([partialMerged.yellow_home,partialMerged.yellow_away],[1,0]);
+assert.equal(partialMerged.observed_clock_minute,null,
+ 'An omitted clock does not reuse an earlier minute as a new event time');
+assert.deepEqual(partialMerged.payload.counters.corner,{home:2,away:1});
+
+db.finals.set(8818,{
+ home_score:3,away_score:0,corners_home:5,corners_away:4,
+ cards_home:1,cards_away:0,source:'ZIZOBET',
+ statistics:{yellow:{home:1,away:0},red:{home:0,away:0},fouls:{home:2,away:1}}
+});
+await snapshot(8818,2100,90,{home:2,away:0},{
+ corner:{home:2,away:4},yellow:{home:1,away:0},red:{home:0,away:0}
+},true);
+const finalGoalCoverage=db.coverage.find(row=>row.match_id===8818&&row.kind==='goal');
+const finalCornerCoverage=db.coverage.find(row=>row.match_id===8818&&row.kind==='corner');
+const finalCardCoverage=db.coverage.find(row=>row.match_id===8818&&row.kind==='card');
+assert.equal(finalGoalCoverage?.dashboard_count_complete,true);
+assert.deepEqual([finalGoalCoverage.dashboard_count_home,finalGoalCoverage.dashboard_count_away],[3,0],
+ 'Official final goals confirm the count even when Dashboard recorded only 2-0');
+assert.equal(finalGoalCoverage?.complete,false,
+ 'Final count confirmation does not claim that goal chronology is complete');
+assert.equal(finalCornerCoverage?.dashboard_count_complete,true);
+assert.deepEqual([finalCornerCoverage.dashboard_count_home,finalCornerCoverage.dashboard_count_away],[5,4],
+ 'Official final corners confirm 5-4 even when the latest Dashboard snapshot was 2-4');
+assert.equal(finalCornerCoverage?.complete,false,
+ 'Missing corner event minutes remain an incomplete chronology');
+assert.equal(finalCardCoverage?.dashboard_count_complete,true,
+ 'Card count proof is independent from goal and corner chronology');
+assert.deepEqual([
+ finalCardCoverage.dashboard_yellow_home,finalCardCoverage.dashboard_yellow_away,
+ finalCardCoverage.dashboard_red_home,finalCardCoverage.dashboard_red_away
+],[1,0,0,0]);
+const finalGoalCorrection=db.observations.find(row=>
+ row.match_id===8818&&row.kind==='goal'&&row.primary_source==='zizobet-final-stats'&&
+ row.team==='home'&&row.before_count===2&&row.after_count===3);
+assert.equal(finalGoalCorrection?.status,'confirmed-by-final-result');
+assert.equal(finalGoalCorrection?.event_minute,null);
+assert.equal(finalGoalCorrection?.event_seconds,null);
+assert.equal(finalGoalCorrection?.payload.minuteKnown,false);
+const finalCornerCorrection=db.observations.find(row=>
+ row.match_id===8818&&row.kind==='corner'&&row.primary_source==='zizobet-final-stats'&&
+ row.team==='home'&&row.before_count===2&&row.after_count===5);
+assert.equal(finalCornerCorrection?.status,'confirmed-by-final-result');
+assert.equal(finalCornerCorrection?.event_minute,null);
+const correctionCountBefore=db.observations.filter(row=>
+ row.match_id===8818&&row.primary_source==='zizobet-final-stats').length;
+await reconcileZizobetDashboardFinalObservations({database:db});
+const correctionCountAfter=db.observations.filter(row=>
+ row.match_id===8818&&row.primary_source==='zizobet-final-stats').length;
+assert.equal(correctionCountAfter,correctionCountBefore,
+ 'Reprocessing the same official final counters cannot duplicate aggregate corrections');

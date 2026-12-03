@@ -1,11 +1,60 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
-import {parseEventWindow,parseSequenceBet,parseOrdinalGoalTime,parseLastEvent,parseCountMarket,parseSendingOffMarket,parseLeadUpMarket,liveContract,gradeLiveContract,gradeFromAcceptedCounters} from '../server/ledger/live-contract-rules.mjs';
+import {parseEventWindow,parseSequenceBet,parseOrdinalGoalTime,parseLastEvent,parseCountMarket,parseSendingOffMarket,parseLeadUpMarket,parseGoalTotalMarket,liveContract,gradeLiveContract,gradeFromAcceptedCounters} from '../server/ledger/live-contract-rules.mjs';
+import {backfillPendingGoalTotalContracts} from '../server/ledger/live-contract-backfill.mjs';
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
 import {eventContract,eventInWindow} from '../server/ledger/event-contract.mjs';
 import {acceptedCountersForMatch} from '../server/ledger/bets.mjs';
 
 const windowLine=(market,side)=>({market_name:market,outcome_name:side});
+
+const fullTimeUnder05=parseGoalTotalMarket({
+ market_name:'Total Goals',line:'0.5',outcome_name:'Under 0.5',period:0
+});
+assert.deepEqual(fullTimeUnder05,{version:1,kind:'under',event:'goal',threshold:0.5});
+assert.deepEqual(parseGoalTotalMarket({
+ market_name:'Total Goals',line:'0.5',outcome_name:'Under 0.5',period:'FT'
+}),fullTimeUnder05,'Provider full-time period aliases remain eligible');
+assert.equal(gradeFromAcceptedCounters(fullTimeUnder05,{
+ teams:{goal:{home:2,away:0}}
+}),'LOST','Full-time Under 0.5 loses immediately after a verified goal count above 0.5');
+assert.equal(parseGoalTotalMarket({
+ market_name:'1st Half - Total Goals',line:'0.5',outcome_name:'Under 0.5',period:1
+}),null,'Half totals are never backfilled as full-time totals');
+assert.equal(parseGoalTotalMarket({
+ market_name:'Total Goals in minutes 1-10',line:'0.5',outcome_name:'Under 0.5'
+}),null,'Minute windows are never backfilled as full-time totals');
+assert.equal(parseGoalTotalMarket({
+ market_name:'Total Goals And BTTS',line:'0.5',outcome_name:'Under 0.5'
+}),null,'Compound contracts are never backfilled as ordinary totals');
+
+const legacyGoalRows=[
+ {id:'ft-under',market_name:'Total Goals',line:'0.5',outcome_name:'Under 0.5',period:0},
+ {id:'half-under',market_name:'1st Half - Total Goals',line:'0.5',outcome_name:'Under 0.5',period:1},
+ {id:'compound-under',market_name:'Total Goals And BTTS',line:'0.5',outcome_name:'Under 0.5',period:0},
+ {id:'accepted-native',market_name:'Translated generic goals',line:'0.5',outcome_name:'Under 0.5',period:0,
+  accepted_contract:{sourceProviderId:'ZIZOBET',nativeMarketName:'Total Goals',
+   providerOutcomeName:'Under 0.5',line:'0.5',providerPeriod:'FT'}}
+];
+const legacyGoalWrites=[];
+const legacyGoalBackfill=await backfillPendingGoalTotalContracts({
+ matchId:8000000000123,limit:20,
+ runQuery:async(sql,args)=>{
+  if(sql.startsWith('select l.id,l.market_name'))return {rows:legacyGoalRows};
+  if(sql.startsWith('update app_ticket_line')){
+   legacyGoalWrites.push({id:args[0],contract:JSON.parse(args[1])});
+   return {rowCount:1};
+  }
+  throw Error('Unexpected legacy goal-total backfill SQL: '+sql);
+ }
+});
+assert.deepEqual(legacyGoalBackfill,{examined:4,filled:2});
+assert.equal(legacyGoalWrites[0].id,'ft-under');
+assert.equal(legacyGoalWrites[1].id,'accepted-native',
+ 'The immutable accepted native offer is preferred over a translated display title');
+assert.deepEqual(legacyGoalWrites[0].contract,fullTimeUnder05,
+ 'Only the plain full-time Under 0.5 contract is restored for live settlement');
+
 
 // Accepted LIVE baselines must come from fresh Zizobet counters. A missing
 // score or card colour count is unknown, not an assumed zero.

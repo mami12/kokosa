@@ -317,6 +317,29 @@ export function parseTeamGoalMarket(line,teams={}){
  return {version:1,kind:'team-total-goals',event:'goal',side:scope,choice:kind,threshold};
 }
 
+export function parseGoalTotalMarket(line={}){
+ const name=norm(line.market_name??line.marketName??line.name);
+ const parsed=goalTotalContract(line);
+ const period=String(line.period??'0').trim().toLowerCase();
+ const fullTimePeriod=['','0','ft','fulltime','full time','full-time','match'].includes(period);
+ if(!fullTimePeriod||parsed?.scope!=='total'||
+    /\b(?:1st|first|2nd|second)\s+half\b|\b(?:extra time|extra-time|interval|minutes?|asian|handicap|player|scorer|race|first goal|last goal)\b|[&+]/i.test(name))return null;
+ const choice=norm(line.outcome_name??line.outcomeName??line.outcome_key??line.outcomeKey);
+ const kind=/^(?:over|lart|mbi)(?:\s|$)/.test(choice)?'over':
+  /^(?:under|poshte|nen)(?:\s|$)/.test(choice)?'under':null;
+ if(!kind)return null;
+ const explicitLine=[line.line,line.specifier].find(value=>
+  value!=null&&String(value).trim()!=='');
+ const namedValue=choice.match(/(?:over|under|lart|mbi|poshte|nen)\s+(\d+(?:[.,]\d+)?)/)?.[1];
+ const thresholds=[namedValue,explicitLine,parsed.line]
+  .filter(value=>value!=null&&String(value).trim()!=='')
+  .map(value=>number(String(value).replace(',','.')));
+ if(!thresholds.length||thresholds.some(value=>value===null||value!==thresholds[0]))return null;
+ const threshold=thresholds[0];
+ if(threshold<0||threshold>100)return null;
+ return {version:1,kind,event:'goal',threshold};
+}
+
 export function parseOpeningWindowTotal(line){
  const title=norm(line.market_name??line.marketName??line.name);
  const m=title.match(/^goals? in first (\d{1,3}) min(?:ute)?\.?(?: \((\d{1,3}):([0-5]\d)\s*[-–]\s*(\d{1,3}):([0-5]\d)\))?(?: \((\d+(?:[.,]\d+)?)\))?$/);

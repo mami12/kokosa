@@ -102,6 +102,16 @@ const dashboardCounter=(event,home,away,clock)=>({
  clock,phase:'second',counts:{[event]:home+away},
  teams:{[event]:{home,away}},cardColorsVerified:false,events:[],coverage:{},ended:false
 });
+const fullMatchUnder05={version:1,kind:'under',event:'goal',threshold:0.5};
+const twoVerifiedGoalsA=dashboardCounter('goal',2,0,63);
+const twoVerifiedGoalsB=dashboardCounter('goal',2,0,64);
+assert.equal(primaryLiveDecision(fullMatchUnder05,twoVerifiedGoalsA),'LOST',
+ 'Full-time Under 0.5 loses during the match as soon as the primary goal counter reaches two');
+const fullMatchUnder05Row={...row,live_contract:fullMatchUnder05,proposed_status:'LOST',
+ payload:{contract:fullMatchUnder05,frame:twoVerifiedGoalsA,frameAt:row.payload.frameAt},
+ provider_frame:twoVerifiedGoalsB};
+assert.equal(verifiedSecondLiveDecision(fullMatchUnder05Row,{now}),'LOST',
+ 'Two agreeing Dashboard reads settle the ordinary full-match Under 0.5 before FT');
 const dashboardRace={version:1,kind:'race',event:'corner',target:6,side:'home',
  baseline:{home:4,away:3}};
 const dashboardRaceFrame=dashboardCounter('corner',6,3,50);

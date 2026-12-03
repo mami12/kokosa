@@ -50,7 +50,7 @@ import {statisticsNeedReview,settlementStatisticFields} from './settlement-revie
 import {createLiveSettlementPreviews} from './live-shadow-settlement.mjs';
 import {gradeStoredEventContract,SUPPORTED_FACT_KINDS,loadVerifiedHalfTimeScore} from './match-event-facts.mjs';
 import {recoverLegacyZizobetCornerContract,recoverLegacyZizobetEventContract} from './legacy-zizobet-corner-contract.mjs';
-import {backfillPendingTeamGoalContracts,backfillPendingTeamCornerContracts} from './live-contract-backfill.mjs';
+import {backfillPendingTeamGoalContracts,backfillPendingTeamCornerContracts,backfillPendingGoalTotalContracts} from './live-contract-backfill.mjs';
 import {settleVerifiedLiveProposals} from './verified-live-settlement.mjs';
 import {nativeZizobetContractRow} from './native-zizobet-contract.mjs';
 import {isWinningMethodMarket,gradeWinningMethod} from './winning-method.mjs';
@@ -2485,6 +2485,9 @@ export async function settleLiveMatchMilestones(matchId){
  const id=Number(matchId);
  if(!Number.isSafeInteger(id)||id<=0)
   return {matchId:null,events:0,windows:0,previews:0,graded:0,closed:0};
+ let legacyGoalTotals={examined:0,filled:0};
+ try{legacyGoalTotals=await backfillPendingGoalTotalContracts({matchId:id,limit:300});}
+ catch(error){console.error('[settle] live legacy goal-total backfill failed for',id,error.message);}
  let legacyCorners={examined:0,filled:0};
  try{legacyCorners=await backfillPendingTeamCornerContracts({matchId:id,limit:300});}
  catch(error){console.error('[settle] live legacy team-corner backfill failed for',id,error.message);}
@@ -2542,6 +2545,9 @@ export async function settleAll() {
   let backfilled={examined:0,filled:0};
   try{backfilled=await backfillPendingTeamGoalContracts();}
   catch(error){console.error('[settle] team-goal backfill failed:',error.message);}
+  let backfilledGoalTotals={examined:0,filled:0};
+  try{backfilledGoalTotals=await backfillPendingGoalTotalContracts();}
+  catch(error){console.error('[settle] legacy goal-total backfill failed:',error.message);}
   let backfilledCorners={examined:0,filled:0};
   try{backfilledCorners=await backfillPendingTeamCornerContracts();}
   catch(error){console.error('[settle] team-corner backfill failed:',error.message);}
