@@ -1,7 +1,7 @@
 /** Public Ybets API -> the board's provider-independent contract.
  * This module never evaluates a wager or invents a result from elapsed time.
  */
-import {competitionDecision} from './football-competitions.mjs';
+import {competitionDecision,isSyntheticFootballMatch} from './football-competitions.mjs';
 export const YBETS_MATCH_OFFSET = 7_000_000_000_000;
 const LOOKUP_OFFSET = 1_000_000_000;
 const integer = value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -33,7 +33,8 @@ const lookupId = value => {
 
 export function isYbetsFootball(match={}) {
   return match.tournament?.sport?.key === 'soccer' &&
-    match.tournament?.sport?.type === 'regular' && match.type === 'match';
+    match.tournament?.sport?.type === 'regular' && match.type === 'match' &&
+    !isSyntheticFootballMatch(match);
 }
 
 function phaseOf(match) {
