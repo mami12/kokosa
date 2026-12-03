@@ -73,6 +73,22 @@ assert.equal(isSyntheticFootballMatch({ tournament_name: 'UEFA European Champion
   'a real European Championship must not be mistaken for an e-sports league');
 assert.equal(isSyntheticFootballMatch({ tournament_name: 'English Championship' }), false,
   'real English competitions must not be caught by the e-prefix matcher');
+assert.equal(isSyntheticFootballMatch({ tournament_name: 'LaLiga EA Sports', category_name:'Spain' }), false,
+  'LaLiga EA Sports is real first-division football, not the EA Sports FC e-sport');
+for (const flag of ['IsEsport','IsEsports','IsElectronicSport','IsSimulated','IsVirtual','IsSynthetic']) {
+  assert.equal(isSyntheticFootballMatch({ [flag]: 'true', tournament_name: 'Premier League' }), true,
+    flag + ' string flags must also exclude synthetic fixtures');
+}
+assert.equal(isSyntheticFootballMatch({
+ tournament:{name:'Premier League',sport:{key:'soccer',type:'regular',IsVirtual:1}},
+ category:{name:'England'}
+}),true,'nested provider sport flags must exclude synthetic fixtures');
+assert.equal(isSyntheticFootballMatch({
+ raw:{provider:'YBETS',ybets:{tournament:{name:'Premier League',
+  sport:{key:'soccer',type:'regular'},category:{name:'England'}},
+  competitors:{home:{name:'Home'},away:{name:'Away'}}},
+  isEsports:'1'}
+}),true,'raw Ybets provider flags must be inspected');
 assert.equal(rankCompetitionRow({ tournament_name: 'Premier League', category_slug: 'england', isEsports: true }), null,
   'provider-level e-sports flags must survive competition ranking and block publication');
 assert.equal(rankCompetitionRow({ tournament: { name: 'Premier League', isEsports: true }, category_slug: 'england' }), null,
