@@ -119,7 +119,7 @@ while(persisted<1&&Date.now()<persistedUntil){
  )).rows[0]?.count??0);
  if(persisted<1)await new Promise(resolve=>setTimeout(resolve,10));
 }
-assert.equal(persisted,1,'the first provider snapshot was stored before the queued recheck');
+assert.equal(persisted,2,'LiveScore and Cloudbet snapshots were stored before the queued recheck');
 await new Promise(resolve=>setTimeout(resolve,0));
 
 scheduled[2].fired=true;
