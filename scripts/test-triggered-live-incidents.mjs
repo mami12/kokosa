@@ -4,7 +4,7 @@ import {
  normalizeTriggeredIncidentPayload,incidentFixtureMatches
 } from '../server/stats-providers/triggered-live-incidents.mjs';
 import {teamsMatch} from '../server/stats-providers/adapters.mjs';
-import {providerUrls,ticketIncidentEndpoints} from '../server/stats-providers/service.mjs';
+import {providerUrls,ticketIncidentEndpoints,worldCupLeagueForRow} from '../server/stats-providers/service.mjs';
 
 assert.equal(providerUrls.livescore,'https://prod-cdn-public-api.lsmedia1.com');
 assert.equal(ticketIncidentEndpoints.livescore.live,
@@ -24,6 +24,15 @@ assert.equal(ticketIncidentEndpoints.worldcup26.plays,
 assert.deepEqual(Object.keys(providerUrls).filter(key=>['livescore','cloudbet','worldcup26'].includes(key)).sort(),
  ['cloudbet','livescore','worldcup26']);
 assert.deepEqual(Object.keys(ticketIncidentEndpoints).sort(),['cloudbet','livescore','worldcup26']);
+assert.equal(worldCupLeagueForRow({
+ category_name:'Spain',tournament_name:'LaLiga EA Sports'
+}),'esp.1','LaLiga EA Sports is recognized for WorldCup26 historical recovery');
+assert.equal(worldCupLeagueForRow({
+ category_name:'England',tournament_name:'Premier League'
+}),'eng.1','Premier League is recognized for WorldCup26 historical recovery');
+assert.equal(worldCupLeagueForRow({
+ category_name:'Spain',tournament_name:'LaLiga Hypermotion'
+}),null,'the Spanish second division must not be mapped to the top-division feed');
 
 const kickoff='2026-12-02T18:00:00.000Z';
 const liveScore=liveScoreFixtures({Stages:[{
