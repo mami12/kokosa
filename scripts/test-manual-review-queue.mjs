@@ -6,6 +6,11 @@ import {manualSettlement} from '../server/ledger/financial-monitoring.mjs';
 import {SETTLEMENT_REVIEW_SQL} from '../server/ledger/settlement-review.mjs';
 
 const now=Date.parse('2026-11-05T20:00:00Z');
+assert.equal(reviewReason({
+ line_status:'PENDING',ticket_status:'PENDING',market_name:'Total Cards',
+ settlement_reason:'YELLOW_RED_CARD_MANUAL_REVIEW'
+},now),'YELLOW_RED_CARD_MANUAL_REVIEW',
+ 'yellow-red dismissal card selections must be surfaced with the explicit manual-review reason');
 
 const sameMinuteTimeline=dedupeSupplementalTimelineAgainstPrimary([
  {id:'z-corner-1',provider:'zizobet',kind:'corner',team:'home',minute:12,seconds:720},

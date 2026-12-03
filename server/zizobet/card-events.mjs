@@ -19,6 +19,15 @@ const describe = value => {
 };
 
 const cardType = row => clean(row?.type).replace(/\s+/g, '_');
+export function isZizobetYellowRedCardTimelineEvent(row = {}) {
+  const type = cardType(typeof row === 'string' ? {type:row} : row);
+  const details = [
+    row?.cardType,row?.card_type,row?.detail,row?.incidentType,
+    row?.incident_type,row?.description
+  ].map(describe).join(' ').toLowerCase();
+  return /yellow[_-]?red[_-]?card|second[_-]?yellow(?:[_-]?card)?/.test(type) ||
+    /yellow[\s_-]*red[\s_-]*card|second[\s_-]*yellow(?:[\s_-]*card)?/.test(details);
+}
 export function isZizobetCardEvent(row) {
   const type = cardType(row);
   return /card|booking|yellow|red/.test(type) ||
@@ -103,10 +112,10 @@ export function classifyZizobetCardEvents(rows, match={}) {
     if (color) colors.set(index, color);
   }
 
-  // Some native timelines omit the actor on the dismissal row. If the
+  // Some native timelines omit the actor on a dismissal row. If the
   // provider's separate yellow/red counters leave exactly one possible
-  // colour for the unresolved incident(s), use that native reconciliation.
-  // Mixed unresolved yellow+red sets remain ambiguous and are not guessed.
+  // colour for unresolved incidents, use that native reconciliation. This
+  // may prove a red card, but does not by itself prove a second-yellow event.
   for (const [side,yellowValue,redValue] of [
     ['home',match?.YellowCardsTeam1,match?.RedCardsTeam1],
     ['away',match?.YellowCardsTeam2,match?.RedCardsTeam2]
@@ -130,10 +139,7 @@ export function classifyZizobetCardEvents(rows, match={}) {
     else if(unresolved.length===1&&missingRed===1)assignment='red';
     else if(unresolved.length===1&&missingYellow===1)assignment='yellow';
     if(assignment){
-      for(const index of unresolved){
-        colors.set(index,assignment);
-        if(assignment==='red')secondYellow.add(index);
-      }
+      for(const index of unresolved)colors.set(index,assignment);
     }
   }
   return {cardIndices, colors, secondYellow};

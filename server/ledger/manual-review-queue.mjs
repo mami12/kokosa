@@ -142,6 +142,7 @@ export function reviewReason(row,now=Date.now()){
   return 'VOID_NEEDS_CONFIRMATION';
  }
  if(row.line_status!=='PENDING'||row.ticket_status!=='PENDING')return null;
+ if(row.settlement_reason==='YELLOW_RED_CARD_MANUAL_REVIEW')return 'YELLOW_RED_CARD_MANUAL_REVIEW';
  // Native offers accepted without a proven settlement rule are visible to
  // staff immediately, even while their match is still LIVE.
  if(row.accepted_contract?.settlementHold||row.settlement_reason==='NATIVE_RULE_REVIEW')

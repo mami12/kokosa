@@ -27,6 +27,7 @@ import {marketRank} from '../../../../server/market-catalog.mjs';
 import { useFavorites } from '../../context/FavoritesContext';
 import { isComboMarket } from '../../utils/comboPolicy';
 import {retainEventPlayerNames} from '../../utils/eventPlayers';
+import {hasExactPrimaryIncidentMatch,dashboardIncidentSourceLabel} from '../../utils/matchIncidentTimeline.mjs';
 import {formatMatchMinute} from '../../utils/matchMinute.mjs';
 import type {DashboardObservation, MatchEvent} from '../../types';
 
@@ -147,15 +148,8 @@ function MatchIncidentTimeline({match, observations, lang}: {
     if (!Number.isSafeInteger(minute) || minute < 0 || minute > 130) return [];
     const color = observation.cardColor ?? null;
     const kind = observation.kind;
-    const exactPrimaryMatch = primary.some(event =>
-      event.kind === kind && event.team === observation.team &&
-      (kind !== 'card' || (event.cardColor ?? null) === color) &&
-      ((observation.canonicalEventId != null &&
-        event.canonicalEventId === observation.canonicalEventId) ||
-       (observation.providerEventId != null &&
-        String(event.providerEventId) === String(observation.providerEventId)))
-    );
-    if (observation.status === 'timeline-confirmed' && exactPrimaryMatch) return [];
+    const exactPrimaryMatch = hasExactPrimaryIncidentMatch(primary, observation);
+    if (exactPrimaryMatch) return [];
     const secondValue = observation.eventSeconds != null
       ? Number(observation.eventSeconds) % 60
       : observation.observedClockSecond;
@@ -166,9 +160,7 @@ function MatchIncidentTimeline({match, observations, lang}: {
         : observation.status === 'confirmed-by-final-result'
           ? (lang === 'en' ? 'Final result confirmed' : 'Konfirmuar nga rezultati final')
           : (lang === 'en' ? 'Timeline confirmed' : 'Konfirmuar nga Timeline');
-    const sourceLabel = observation.eventMinute != null
-      ? 'ZIZOBET Timeline'
-      : (lang === 'en' ? 'Dashboard observation' : 'Vëzhgim nga Dashboard');
+    const sourceLabel = dashboardIncidentSourceLabel(observation, lang);
     return [{
       id: 'dashboard:' + observation.id,
       kind, team: observation.team as 'home'|'away', minute,

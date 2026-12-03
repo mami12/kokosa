@@ -145,6 +145,7 @@ type ReviewItem = {
 type Decision = { status: string; reason: string; source: string };
 
 const labels: Record<string, string> = {
+   YELLOW_RED_CARD_MANUAL_REVIEW: 'Karton i verdhë-kuq / karton i dytë i verdhë: kërkon kontroll manual',
   VOID_NEEDS_CONFIRMATION: 'E pavlefshme: kontrollo nëse anulimi ishte i justifikuar',
   CONFLICTING_API_STATISTICS: 'Mospërputhje mes burimeve të statistikave të ndeshjes',
   MISSING_EVENT_TIMELINE: 'Mungon kronologjia e ngjarjeve (gol, korner ose interval)',

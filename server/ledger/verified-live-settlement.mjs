@@ -10,9 +10,11 @@
 import {query} from '../db.mjs';
 import {gradeLiveContract,gradeFromAcceptedCounters} from './live-contract-rules.mjs';
 import {isPlayerOfferMarket} from '../market-policy.mjs';
+import {yellowRedCardReviewExistsSql} from './card-manual-review.mjs';
 
 export const VERIFIED_LIVE_PROPOSALS_SQL=String.raw`
 select p.line_id,p.match_id,p.proposed_status,p.payload,p.updated_at as preview_at,
+       ${yellowRedCardReviewExistsSql('l.match_id')} as yellow_red_card_manual_review,
        l.ticket_id,l.live_contract,l.market_name,l.accepted_contract,l.builder_legs,t.placed_at,
        f.payload as provider_frame,f.observed_at as frame_at,
        c.last_seen_at as second_seen_at,
@@ -61,6 +63,7 @@ export function primaryLiveDecision(contract,frame){
 export function verifiedSecondLiveDecision(row,{now=Date.now}={}){
  if(row?.open_recovery_gap===true||!row||isPlayerOfferMarket(row))return null;
  const old=obj(row.payload),contract=obj(row.live_contract),current=obj(row.provider_frame);
+ if(contract?.event==='card'&&row.yellow_red_card_manual_review===true)return null;
  const oldFrame=old?.frame;
  if(!contract||!oldFrame||!current||!old?.contract||
     JSON.stringify(contract)!==JSON.stringify(old.contract))return null;

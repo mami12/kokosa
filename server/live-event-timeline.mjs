@@ -1,4 +1,4 @@
-import {classifyZizobetCardEvents} from './zizobet/card-events.mjs';
+import {classifyZizobetCardEvents,isZizobetYellowRedCardTimelineEvent} from './zizobet/card-events.mjs';
 import {zizobetEventIdentities} from './zizobet/event-identity.mjs';
 import {zizobetEventTime} from './zizobet/event-time.mjs';
 
@@ -24,10 +24,11 @@ export function providerTimeline(matchId,rows,match={}){
   if(!team)continue;
   const sourceType=String(row.type??'').toLowerCase();
   const color=cardEvents.colors.get(index);
+  const yellowRedCard=isZizobetYellowRedCardTimelineEvent(row)||cardEvents.secondYellow.has(index);
   const type=sourceType==='score_change'||sourceType==='goal'?'goal':
    sourceType==='corner_kick'||sourceType==='corner'?'corner':
+   yellowRedCard||/red/.test(sourceType)||color==='red'?'red_card':
    /yellow/.test(sourceType)||color==='yellow'?'yellow_card':
-   /red/.test(sourceType)||color==='red'?'red_card':
    cardEvents.cardIndices.has(index)?'card':
    /foul/.test(sourceType)?'foul':null;
   if(!type)continue;
@@ -49,7 +50,8 @@ export function providerTimeline(matchId,rows,match={}){
   events.set(id,{id,providerEventId,sequence:identity.sequence,matchId:String(matchId),type,minute,addedMinute:added,
    seconds:eventTime.seconds,minuteLabel:String(eventTime.minute),providerMinuteLabel:eventTime.label,
    phase:row.phase??row.period??row.periodName??row.period_name??row.half??eventTime.phase,
-   team,text,counterOrdinal,...(player?{player}:{})});
+   team,text,counterOrdinal,...(player?{player}:{}),
+   ...(yellowRedCard?{yellowRedCard:true,manualReviewReason:'YELLOW_RED_CARD_MANUAL_REVIEW'}:{})});
  }
  return [...events.values()].sort((a,b)=>a.minute-b.minute||a.addedMinute-b.addedMinute||a.sequence-b.sequence);
 }

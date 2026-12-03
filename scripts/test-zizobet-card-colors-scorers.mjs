@@ -68,10 +68,13 @@ assert.equal(secondYellow.cardColorsVerified,true,
  'the second generic card is recognised as a red dismissal after the same player’s first yellow');
 assert.deepEqual(secondYellow.teams.card,{home:0,away:2});
 assert.deepEqual(secondYellow.events.filter(e=>e.type==='card').map(e=>e.cardColor),['yellow','red']);
+assert.equal(secondYellow.events[1].yellowRedCard,true,
+ 'an identified second-yellow dismissal carries the manual-review marker');
 const displayedCards=providerTimeline(889870,[...secondYellowFrame.TimeLines],secondYellowFrame.Match);
 assert.deepEqual(displayedCards.map(e=>[e.type,e.minute,e.player]),[
  ['yellow_card',49,'Mathieu Buyens'],['red_card',65,'Mathieu Buyens']
 ],'Admin chronology displays the second-yellow dismissal as a red card');
+assert.equal(displayedCards[1].yellowRedCard,true);
 
 // Without player identity or an earlier yellow, the colour remains unknown.
 // This deliberately stays pending instead of guessing that every generic
@@ -96,6 +99,8 @@ const counterConfirmed=normalizeLiveFrame({
 });
 assert.equal(counterConfirmed.cardColorsVerified,true);
 assert.deepEqual(counterConfirmed.events.filter(e=>e.type==='card').map(e=>e.cardColor),['yellow','red']);
+assert.equal(counterConfirmed.events[1].yellowRedCard,undefined,
+ 'a red card inferred only from counters is not assumed to be a second-yellow dismissal');
 const counterDisplayed=providerTimeline(889871,[
  {id:'known-yellow',type:'yellow_card',team:2,gt:49,pl:'Mathieu Buyens'},
  {id:'anonymous-dismissal',type:'card',team:2,gt:65}

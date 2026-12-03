@@ -62,6 +62,7 @@ import {
  isPenaltyShootoutTotalGoalsMarket,gradePenaltyShootoutTotalGoals
 } from './penalty-shootout.mjs';
 import {marketEvidenceRequirement,pendingEvidenceReason as resolvePendingEvidenceReason} from './market-evidence-requirements.mjs';
+import {isCardSettlementMarket,hasYellowRedCardManualReview,matchHasYellowRedCardTimelineMarker,YELLOW_RED_CARD_MANUAL_REVIEW,yellowRedCardReviewExistsSql} from './card-manual-review.mjs';
 
 const legacyHandicapResult=(line,result)=>{
  const saved=line?.live_contract?.kind==='score-handicap'?line.live_contract:null;
@@ -930,6 +931,7 @@ export function isAggregateStatisticSettlement(line,result){
 }
 
 export function hasRequiredSettlementEvidence(line, result) {
+  if(isCardSettlementMarket(line)&&(line?.yellow_red_card_manual_review===true||line?.yellowRedCardManualReview===true||hasYellowRedCardManualReview(result)))return false;
   if(String(result?.source??'').toUpperCase()==='FEED'&&settlementStatisticFields(line).length&&!result?._zizobetVerified)return false;
   // A native quote awaiting rule review must never be graded by a
   // coincidentally similar legacy market-name fallback.
@@ -1092,6 +1094,7 @@ export function gradeVerifiedHeldNativeFinalRule(line,result){
 }
 
 export function gradeLine(line, result) {
+  if(isCardSettlementMarket(line)&&(line?.yellow_red_card_manual_review===true||line?.yellowRedCardManualReview===true||hasYellowRedCardManualReview(result)))return null;
   if(String(result?.source??'').toUpperCase()==='FEED'&&settlementStatisticFields(line).length&&!result?._zizobetVerified)return null;
   if(line?.accepted_contract?.settlementHold)
     return gradeHeldNativeCombo(line,result)??gradeVerifiedHeldNativeFinalRule(line,result);
@@ -1886,8 +1889,16 @@ export async function settleVerifiedHalftimes({
   "and ((h.source='ZIZOBET' and exists(select 1 from app_match_snapshot s where s.match_id=h.match_id and s.snapshot->'raw'->>'provider'='ZIZOBET' and s.snapshot->'periods_score'->0->>'t1'=h.half_home_score::text and s.snapshot->'periods_score'->0->>'t2'=h.half_away_score::text)) or (h.source='ZIZOBET_DASHBOARD' and h.evidence->>'source'='zizobet-dashboard'))",
   'and not exists(select 1 from app_settlement_override o where o.line_id=l.id)'
  ].join(' '),5000);
- const proposals=[];let held=0;
+ const proposals=[],unresolved=[];let held=0;
+ const yellowRedReviewByMatch=new Map();
  for(const line of rows){
+  const matchKey=String(line.match_id);
+  if(isCardSettlementMarket(line)&&!yellowRedReviewByMatch.has(matchKey))
+   yellowRedReviewByMatch.set(matchKey,await matchHasYellowRedCardTimelineMarker(line.match_id,runQuery));
+  if(isCardSettlementMarket(line)&&yellowRedReviewByMatch.get(matchKey)){
+   unresolved.push({line,result:{...line,source:'ZIZOBET',_yellowRedCardManualReview:true}});
+   held++;continue;
+  }
   const status=gradeAtVerifiedHalfTime(line,line);
   if(!status){held++;continue;}
   const auditResult={...line,source:'ZIZOBET',
@@ -1899,6 +1910,7 @@ export async function settleVerifiedHalftimes({
    settledOdds:settledOddsFor(line,line,status),line,result:auditResult,
    audit:settlementAuditForLine(line,auditResult,status)});
  }
+ await recordPendingReasons(unresolved,runQuery);
  const changed=await applyLineUpdates(proposals,{update});
  const tickets=new Set(changed.map(row=>row.ticket_id));
  const closed=(await mapLimit([...tickets],4,recalc)).filter(Boolean);
@@ -2042,6 +2054,8 @@ async function mapLimit(items,limit,fn){
  */
 export function pendingEventReason(line,result){
  const contract=line?.live_contract??line?.accepted_contract;
+ if(isCardSettlementMarket(line)&&(line?.yellow_red_card_manual_review===true||hasYellowRedCardManualReview(result)))
+  return YELLOW_RED_CARD_MANUAL_REVIEW;
  if(!result)return 'FINAL_RESULT_OR_LIVE_FACTS_UNVERIFIED';
  if(marketEvidenceRequirement(line).type==='penalty-result')
   return resolvePendingEvidenceReason(line,result);
@@ -2146,6 +2160,12 @@ export async function settleMatch(matchId) {
   const originalResult=canonicalState?.result??null;
   let result=canonicalState?.settlementResult??originalResult;
   if (!result) return { matchId: String(matchId), settled: 0, reason: 'no result stored yet' };
+  const hasCardMarkets=lines.some(isCardSettlementMarket);
+  const yellowRedCardManualReview=hasCardMarkets&&(
+   hasYellowRedCardManualReview(result)||
+   hasYellowRedCardManualReview({events:canonicalState?.events})||
+   await matchHasYellowRedCardTimelineMarker(matchId,query));
+  if(yellowRedCardManualReview)result={...result,_yellowRedCardManualReview:true};
 
   if (result.home_score != null && result.away_score != null &&
       (!result.first_team_to_score || !result.last_team_to_score)) {
@@ -2210,6 +2230,10 @@ export async function settleMatch(matchId) {
   const unresolved=[];
   const proposals=[];
   for (const line of lines) {
+    if(yellowRedCardManualReview&&isCardSettlementMarket(line)){
+      unresolved.push({line,result});
+      continue;
+    }
     // Shootout markets consume only the separately persisted, decisive shootout
     // score. They must never use the regular 90/120-minute result or timeline goals.
     if(isPenaltyShootoutWinningMarginMarket(line)||isPenaltyShootoutTotalGoalsMarket(line)){
@@ -2396,7 +2420,8 @@ export async function settleVerifiedEventFacts({
   recalc=recalcTicket, limit=120,matchId=null
 }={}){
  const cap=Math.max(1,Math.min(300,Number(limit)||120));
- const selectSql=`select l.* from app_ticket_line l
+ const selectSql=`select l.*,${yellowRedCardReviewExistsSql('l.match_id')} as yellow_red_card_manual_review
+   from app_ticket_line l
    join app_ticket t on t.id=l.ticket_id
    where l.status='PENDING' and t.status='PENDING'
      and l.live_contract is not null
@@ -2430,14 +2455,19 @@ export async function settleVerifiedEventFacts({
  const unresolved=[],proposals=[];
  for(const line of rows){
   if(isPlayerOfferMarket(line)||!SUPPORTED_FACT_KINDS.has(line.live_contract?.kind))continue;
-  const status=await grade(line,results.get(String(line.match_id))??null,{execute:runQuery});
+  const matchResult=results.get(String(line.match_id))??null;
+  if(isCardSettlementMarket(line)&&line.yellow_red_card_manual_review===true){
+   unresolved.push({line,result:{...(matchResult??{}),source:matchResult?.source??'ZIZOBET',_yellowRedCardManualReview:true}});
+   continue;
+  }
+  const status=await grade(line,matchResult,{execute:runQuery});
   if(!['WON','LOST','VOID'].includes(status)){
     unresolved.push({line,result:results.get(String(line.match_id))??null});
     continue;
   }
   proposals.push({lineId:line.id,ticketId:line.ticket_id,status,line,
-   result:results.get(String(line.match_id))??null,
-   audit:settlementAuditForLine(line,results.get(String(line.match_id))??null,status)});
+   result:matchResult,
+   audit:settlementAuditForLine(line,matchResult,status)});
  }
  await recordPendingReasons(unresolved,runQuery);
  const changed=await applyLineUpdates(proposals,{update});

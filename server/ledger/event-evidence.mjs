@@ -2,7 +2,8 @@ import {eventContract,eventInWindow} from './event-contract.mjs';
 const query=async(...args)=>(await import('../db.mjs')).query(...args);
 import {eventMarketRequirement} from './event-market-policy.mjs';
 import {parseTeamGoalMarket} from './live-contract-rules.mjs';
-import {classifyZizobetCardEvents} from '../zizobet/card-events.mjs';
+import {classifyZizobetCardEvents,isZizobetYellowRedCardTimelineEvent} from '../zizobet/card-events.mjs';
+import {isCardSettlementMarket,hasYellowRedCardManualReview} from './card-manual-review.mjs';
 import {isRegularTimeEvent} from './event-contract.mjs';
 import {zizobetEventIdentities} from '../zizobet/event-identity.mjs';
 import {zizobetEventTime} from '../zizobet/event-time.mjs';
@@ -98,9 +99,11 @@ export function normalizeEvents(data,source){
   const type=String(e.type??'').toLowerCase();
   const eventTime=zizobetEventTime(e.gt??e.minute??e.time,e.clk,e.injury),minute=eventTime.minute;
   const card=zizoCardEvents?.cardIndices.has(index)===true;
+  const yellowRedCard=card&&(isZizobetYellowRedCardTimelineEvent(e)||zizoCardEvents?.secondYellow.has(index)===true);
   return {disabled:!active(e)||cornerNotTaken(e),id:zizoIdentities[index].id,sequence:zizoIdentities[index].sequence,
    type:type==='score_change'?'goal':(type==='corner_kick'||type==='corner')?'corner':card?'card':/foul/.test(type)?'foul':/offside/.test(type)?'offside':e.type,
    cardColor:card?zizoCardEvents.colors.get(index)??null:null,
+   ...(yellowRedCard?{yellowRedCard:true,manualReviewReason:'YELLOW_RED_CARD_MANUAL_REVIEW'}:{}),
    ownGoal:type==='score_change'?explicitOwnGoal(e):null,
    team:/^(?:1|home|h)$/i.test(String(e.team))?'home':/^(?:2|away|a)$/i.test(String(e.team))?'away':null,
    minute:minute??NaN,seconds:eventTime.seconds,
@@ -151,6 +154,7 @@ const completeByTeam=(events,home,away)=>confirmedPair(home,away)&&events.every(
 // undefined = unsupported contract; null = incomplete evidence. Neither means loss.
 export function gradeEventLine(line,result){
  if(!needsEvents(line))return undefined;
+ if(isCardSettlementMarket(line)&&hasYellowRedCardManualReview(result?.event_evidence))return null;
  const evidence=result?.event_evidence;
  const candidates=[evidence,...(evidence?.alternatives??[])].filter(ev=>ev?.source==='zizobet');
  const statuses=new Set(candidates.map(event_evidence=>gradeSingleEventLine(line,{...result,event_evidence})).filter(x=>['WON','LOST','VOID'].includes(x)));

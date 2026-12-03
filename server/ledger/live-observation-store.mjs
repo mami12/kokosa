@@ -61,7 +61,8 @@ export function normalizeLiveFrame(data){
     .map(e=>({id:String(e.id),sequence:e.sequence??null,type:e.type,team:e.team,minute:e.minute,seconds:e.seconds??null,
       player:e.player??null,playerId:e.playerId??null,minuteLabel:e.minuteLabel??null,
       providerMinuteLabel:e.providerMinuteLabel??null,ownGoal:e.ownGoal??null,
-      cardColor:e.cardColor??null,phase:e.phase??null})):null;
+      cardColor:e.cardColor??null,phase:e.phase??null,
+      ...(e.yellowRedCard===true?{yellowRedCard:true,manualReviewReason:'YELLOW_RED_CARD_MANUAL_REVIEW'}:{})})):null;
  // Keep the exact native actor/time/event payload for later replay and
  // manual adjudication, without fetching additional upstream APIs.
  const rawTimeline=Array.isArray(timelineRows)?timelineRows.slice(0,2000):null;
