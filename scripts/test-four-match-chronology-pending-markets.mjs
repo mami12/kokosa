@@ -7,6 +7,7 @@ import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
 import {liveContract} from '../server/ledger/live-contract-rules.mjs';
 import {parseCornerComparison,gradeCornerComparisonFacts} from '../server/ledger/corner-comparisons.mjs';
 import {gradeHeldNativeCombo} from '../server/ledger/settler.mjs';
+import {pendingHistoricalEventRows} from '../server/stats-providers/service.mjs';
 
 const db=new PGlite();
 const run=(sql,params=[])=>db.query(sql,params);
@@ -100,6 +101,10 @@ try{
  const cornerResult={home_score:0,away_score:0,corners_home:2,corners_away:2,source:'ZIZOBET'};
  const nthCorner=makeQuote(cornerMatch,9025,'Who takes the [corner!] corner',
   {p3:3},'','1','NATIVE_PARAMETERS_UNMAPPED');
+ assert.deepEqual(pendingHistoricalEventRows([nthCorner]).map(row=>[
+  row.event,row.contract_kind,row.live_contract?.target
+ ]),[['corner','sequence',3]],
+ 'Historical recovery must discover corner chronology from a legacy accepted quote without live_contract');
  const nth=await grade(nthCorner,cornerResult);
  assert.deepEqual({kind:nth.contract.kind,event:nth.contract.event,target:nth.contract.target,side:nth.contract.side},
   {kind:'sequence',event:'corner',target:3,side:'home'});
@@ -107,6 +112,10 @@ try{
 
  const race=makeQuote(cornerMatch,9002,'Which team wins race to X corners?',
   {},'2','1','NATIVE_PARAMETERS_UNMAPPED');
+ assert.deepEqual(pendingHistoricalEventRows([race]).map(row=>[
+  row.event,row.contract_kind,row.live_contract?.target
+ ]),[['corner','race',2]],
+ 'Historical recovery must identify legacy Race-to-X corner chronology');
  const raced=await grade(race,cornerResult);
  assert.deepEqual({kind:raced.contract.kind,event:raced.contract.event,target:raced.contract.target},
   {kind:'race',event:'corner',target:2});
@@ -135,6 +144,10 @@ try{
  intervalQuote.accepted_contract.acceptedLiveSnapshot={isLive:true,
   clockMilliseconds:15*60000,capturedAt:observed.toISOString(),
   counters:{corner:{home:1,away:0}}};
+ assert.deepEqual(pendingHistoricalEventRows([intervalQuote]).map(row=>[
+  row.event,row.contract_kind,row.live_contract?.from,row.live_contract?.to
+ ]),[['corner','window-total',21,30]],
+ 'Historical recovery must identify legacy corner-window chronology');
  const interval=await grade(intervalQuote,{home_score:0,away_score:0,corners_home:2,corners_away:1,source:'ZIZOBET'});
  assert.deepEqual({kind:interval.contract.kind,event:interval.contract.event,
   from:interval.contract.from,to:interval.contract.to},
@@ -159,6 +172,10 @@ try{
  cardIntervalQuote.accepted_contract.acceptedLiveSnapshot={isLive:true,
   clockMilliseconds:15*60000,capturedAt:observed.toISOString(),
   counters:{card:{home:0,away:0}}};
+ assert.deepEqual(pendingHistoricalEventRows([cardIntervalQuote]).map(row=>[
+  row.event,row.contract_kind,row.live_contract?.from,row.live_contract?.to
+ ]),[['card','window-total',21,30]],
+ 'Historical recovery must identify legacy card-window chronology');
  const cardInterval=await grade(cardIntervalQuote,cardResult);
  assert.deepEqual({kind:cardInterval.contract.kind,event:cardInterval.contract.event,
   from:cardInterval.contract.from,to:cardInterval.contract.to},
