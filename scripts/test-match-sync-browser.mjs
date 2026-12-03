@@ -196,15 +196,22 @@ try {
   // Membership is replaced, not appended forever. Upcoming becomes live in all tabs.
   await Promise.all([left.evaluate(()=>window.setMode('live')),right.evaluate(()=>window.setMode('live'))]);
   await Promise.all([visible(left,'P',false),visible(right,'P',false)]);
+  // A compact membership-only packet must promote an already-listed prematch
+  // fixture without waiting for the REST refresh to succeed.
+  blocked.add('left');blocked.add('right');
+  const membershipAt=stamp();
+  io.emit('matches:live',{at:membershipAt,membershipOnly:true,matches:[{id:'P',snapshotAt:membershipAt}]});
+  await Promise.all([visible(left,'P'),visible(right,'P')]);
+  blocked.delete('left');blocked.delete('right');
   matches=matches.filter(m=>m.id!=='R').map(m=>m.id==='P'?{...m,status:'LIVE',period:'1H'}:m);
   stamp();io.emit('matches:live',board());
   await Promise.all([visible(left,'P'),visible(right,'P'),visible(left,'R',false),visible(right,'R',false)]);
-  console.log('PASS identical membership removals and upcoming-to-live transition');
+  console.log('PASS immediate membership-only live promotion and upcoming-to-live transition');
   // REST-only quote changes must update the button too; an old socket price cannot stick.
   matches=matches.map(m=>m.id==='A'?{...m,markets:m.markets.map(market=>({...market,outcomes:market.outcomes.map(outcome=>({...outcome,odds:2.5}))}))}:m);
   stamp();io.emit('matches:live',board());
   // Compact collector frames carry facts, not prices. An unchanged ID set
-  // waits for the 30s REST poll or browser resume; exercise resume explicitly.
+  // waits for the five-second REST fallback or browser resume; exercise resume explicitly.
   await resync(left);await resync(right);
   const price=async(page,value)=>page.waitForFunction(value=>window.feed.oddsDeltas['A|result||1']?.newOdds===value,{polling:100},value);
   await Promise.all([price(left,2.5),price(right,2.5)]);
@@ -240,6 +247,12 @@ try {
   await Promise.all([hasPrices(left,'A',false),hasPrices(right,'PRE',false),hasPrices(left,'J',true),hasPrices(right,'J',true)]);
   publishPolicy(true);await Promise.all([hasPrices(left,'A',true),hasPrices(right,'PRE',true)]);
   console.log('PASS real React multi-client global/scoped admin hide/reactivation: LIVE, PREMATCH, unaffected Japan and cached price cannot resurrect a hidden market');
+  // A missed socket membership notification must recover from the five-second
+  // visible-board poll, without requiring a manual resume or reload.
+  await left.bringToFront();
+  matches=[...matches,match('POLL','PREMATCH')];stamp();
+  await left.waitForFunction(()=>document.body.innerText.includes('Home POLL'),{timeout:8000,polling:100});
+  console.log('PASS five-second visible-board REST fallback');
   assert.deepEqual(errors,[]);
   console.log('PASS real multi-window match sync: delayed REST, stale socket, cold client, missed goal/reconnect, score correction, locks, membership, live transition, mobile resume and REST-only odds');
 } catch(error) {
