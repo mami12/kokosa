@@ -384,7 +384,40 @@ try{
  {execute:run});
  assert.equal(cornerSettled,'WON','The stored complete primary corner timeline settles HT/FT corners');
 
- console.log('PASS four-match legacy pending markets: goal interval, Nth corner, race to X, last corner, corner interval and separate yellow/red cards');
+ // Exact City-Leeds historical market titles: the fixed interval parser must
+// preserve the chosen team and the quoted 5/10/15-minute boundaries.
+const cityLeedsIntervals=[
+ ['Total 0.5 away team corners in minutes 46-50 (5-minute interval)','0.5','Over',{from:46,to:50,side:'away'}],
+ ['Total 0.5 home team corners in minutes 46-60 (15-minute interval)','0.5','Over',{from:46,to:60,side:'home'}],
+ ['Total 0.5 away team corners in minutes 51-60 (10-minute interval)','0.5','Over',{from:51,to:60,side:'away'}],
+ ['Total corners in minutes 46-50 (5-minute interval)','0.5','Over',{from:46,to:50,side:undefined}],
+ ['Who takes most corners in minutes 46-60 (15-minute interval)','', 'Home',{from:46,to:60,side:'home'}]
+];
+for(const [market_name,line,outcome_name,expected] of cityLeedsIntervals){
+ const contract=liveContract({market_name,line,outcome_name,period:0});
+ assert.equal(contract?.kind,market_name.startsWith('Who takes')?'interval-leader':'window-total',
+  market_name+' must map to a historical timeline contract');
+ assert.equal(contract?.event,'corner',market_name);
+ assert.equal(contract?.from,expected.from,market_name+' start minute');
+ assert.equal(contract?.to,expected.to,market_name+' end minute');
+ if(expected.side)assert.equal(contract.side,expected.side,market_name+' team scope');
+}
+const goalThree=liveContract({
+ market_name:'When will goal 3 be scored (10-minute intervals)',
+ outcome_name:'50-59',outcome_key:'50-59',period:0
+});
+assert.deepEqual({kind:goalThree?.kind,event:goalThree?.event,target:goalThree?.target,
+ from:goalThree?.from,to:goalThree?.to},
+ {kind:'nth-time',event:'goal',target:3,from:50,to:59},
+ 'When will goal 3 be scored must retain the exact ordinal and interval');
+const nextGoal=liveContract({market_name:'Next goal',outcome_name:'Home',period:0},
+ {counts:{goal:{home:1,away:0}},teams:{home:'Home',away:'Away'}});
+assert.deepEqual({kind:nextGoal?.kind,event:nextGoal?.event,target:nextGoal?.target,
+ side:nextGoal?.side,baseline:nextGoal?.baseline},
+ {kind:'sequence',event:'goal',target:2,side:'home',baseline:{home:1,away:0}},
+ 'Next Goal must retain the accepted pre-bet score baseline');
+
+console.log('PASS four-match legacy pending markets: goal interval, Nth corner, race to X, last corner, corner interval and separate yellow/red cards');
 }finally{
  await db.close();
 }
