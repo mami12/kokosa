@@ -112,6 +112,44 @@ const fullMatchUnder05Row={...row,live_contract:fullMatchUnder05,proposed_status
  provider_frame:twoVerifiedGoalsB};
 assert.equal(verifiedSecondLiveDecision(fullMatchUnder05Row,{now}),'LOST',
  'Two agreeing Dashboard reads settle the ordinary full-match Under 0.5 before FT');
+
+// Total-card markets use the independent Dashboard card counter even when
+// the native Timeline has only two incident rows and the Dashboard count is 3.
+// Yellow/red contracts additionally require both color counters in both reads.
+const dashboardCardFrame=(yellowHome,yellowAway,redHome,redAway,clock)=>({
+ source:'zizobet-dashboard',dashboardObservation:true,correctionRevision:0,
+ clock,phase:'second',
+ counts:{card:yellowHome+yellowAway+redHome+redAway},
+ teams:{
+  card:{home:yellowHome+redHome,away:yellowAway+redAway},
+  yellowCard:{home:yellowHome,away:yellowAway},
+  redCard:{home:redHome,away:redAway}
+ },
+ cardColorsVerified:true,events:[],coverage:{},ended:false
+});
+const dashboardTotalCardsUnder={version:1,kind:'under',event:'card',threshold:2.5};
+const dashboardCardsA=dashboardCardFrame(2,0,0,1,70);
+const dashboardCardsB=dashboardCardFrame(2,0,0,1,71);
+const dashboardCardsUnderRow={...row,live_contract:dashboardTotalCardsUnder,proposed_status:'LOST',
+ payload:{contract:dashboardTotalCardsUnder,frame:dashboardCardsA,frameAt:row.payload.frameAt},
+ provider_frame:dashboardCardsB};
+assert.equal(primaryLiveDecision(dashboardTotalCardsUnder,dashboardCardsA),'LOST',
+ 'Three confirmed Dashboard cards make full-time Under 2.5 irreversibly lose without a complete Timeline');
+assert.equal(verifiedSecondLiveDecision(dashboardCardsUnderRow,{now}),'LOST',
+ 'Two matching Dashboard card-counter reads verify the total-card decision before FT');
+
+const dashboardYellowUnder={version:1,kind:'under',event:'card',cardColor:'yellow',threshold:1.5};
+const dashboardYellowRow={...row,live_contract:dashboardYellowUnder,proposed_status:'LOST',
+ payload:{contract:dashboardYellowUnder,frame:dashboardCardsA,frameAt:row.payload.frameAt},
+ provider_frame:dashboardCardsB};
+assert.equal(verifiedSecondLiveDecision(dashboardYellowRow,{now}),'LOST',
+ 'Yellow-card totals use their own confirmed counter, not the combined card total');
+assert.equal(verifiedSecondLiveDecision({
+ ...dashboardYellowRow,
+ payload:{...dashboardYellowRow.payload,frame:{...dashboardCardsA,cardColorsVerified:false}},
+ provider_frame:{...dashboardCardsB,cardColorsVerified:false}
+},{now}),null,
+ 'Yellow/red card markets remain held when the Dashboard color split is not verified');
 const dashboardRace={version:1,kind:'race',event:'corner',target:6,side:'home',
  baseline:{home:4,away:3}};
 const dashboardRaceFrame=dashboardCounter('corner',6,3,50);
