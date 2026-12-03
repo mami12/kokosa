@@ -364,6 +364,9 @@ const second=await snapshot(8801,725,12,{home:1,away:0},{
 });
 assert.equal(second.snapshots,1);
 assert.equal(second.stored,3);
+assert.deepEqual(second.changes.map(change=>[change.kind,change.team,change.delta]),[
+ ['goal','home',1],['corner','home',1],['card','yellow',1]
+ ],'durable Dashboard deltas are the shared source for notifications and ticket-scoped enrichment');
 assert.equal(db.snapshots.filter(x=>x.match_id===8801).length,2);
 const goal=db.observations.find(row=>row.match_id===8801&&row.kind==='goal');
 assert.equal(goal.status,'provisional');
@@ -380,6 +383,9 @@ const third=await snapshot(8801,735,12,{home:1,away:0},{
  corner:{home:2,away:0},yellow:{home:1,away:0},red:{home:0,away:0}
 });
 const corners=db.observations.filter(row=>row.match_id===8801&&row.kind==='corner'&&row.observation_type==='event');
+assert.deepEqual(third.changes.map(change=>[change.kind,change.team,change.delta]),[
+ ['corner','home',1]
+ ],'each new Dashboard counter increment produces one durable notification delta');
 assert.equal(corners.length,2);
 assert.deepEqual(corners.map(row=>row.counter_ordinal),[1,2]);
 assert.equal(corners[0].observed_clock_minute,corners[1].observed_clock_minute);
