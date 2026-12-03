@@ -106,6 +106,11 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    Number.isSafeInteger(Number(change.beforeCount))&&Number.isSafeInteger(Number(change.afterCount))&&
    Number(change.afterCount)>Number(change.beforeCount);
   const explicit=Array.isArray(payload?.changes)?payload.changes.filter(validChange):[];
+  // The feed's in-memory comparison is authoritative while it has a baseline.
+  // Consult the persisted Dashboard archive only for the first frame after a
+  // process restart (or for older callers that do not provide explicit deltas).
+  const needsPersistedBaseline=payload?.baselineMissing===true||!Array.isArray(payload?.changes);
+  if(!needsPersistedBaseline)return explicit;
   const id=Number(payload?.matchId);
   if(!Number.isSafeInteger(id)||id<=0)return explicit;
   const at=payload?.observedAt??new Date(now()).toISOString();
@@ -115,10 +120,10 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     'select observed_at,score_home,score_away,corners_home,corners_away,yellow_home,yellow_away,red_home,red_away '+
     'from app_zizobet_dashboard_snapshot where match_id=$1 and observed_at<$2::timestamptz '+
     'order by observed_at desc,id desc limit 1',[id,at])).rows[0]??null;
-  }catch(error){
-   // Older/local deployments may not have the archive table during startup.
-   // Explicit Dashboard deltas remain usable even when this fallback is absent.
-   if(!explicit.length)throw error;
+  }catch{
+   // Older/local deployments may not have the archive table yet. The live
+   // in-memory delta path remains usable; only the optional restart fallback is lost.
+   previous=null;
   }
   if(!previous)return explicit;
   const persisted=[],push=(kind,team,before,after,cardColor=null)=>{
