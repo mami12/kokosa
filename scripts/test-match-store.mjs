@@ -99,6 +99,14 @@ check(
 );
 check('getById', store.getById(2)?.home === 'Alpha' && store.getById(9999) === null);
 check('knownIds', [...store.knownIds([1, 999, 3])].join() === '1,3');
+const syntheticId=99001;
+store.upsert([mkRow({match_id:syntheticId,tournament_name:'Virtual Football League'})]);
+check('virtual fixtures are rejected at memory-store ingress',store.getById(syntheticId)===null&&
+ !store.getMatches({includeEnded:true}).some(row=>row.match_id===syntheticId));
+store.upsert([mkRow({match_id:99002})]);
+store.upsert([mkRow({match_id:99002,tournament_name:'ePremier League'})]);
+check('a synthetic reappearance removes a previously cached real fixture identity',store.getById(99002)===null);
+
 
 const leagues = store.getLeagues();
 check('leagues aggregate by slug', leagues.length === 1 && leagues[0].live === 3 && leagues[0].prematch === 1, JSON.stringify(leagues[0]));
