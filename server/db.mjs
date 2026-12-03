@@ -86,6 +86,17 @@ export async function upsertMatches(rows, chunkSize = 150) {
 }
 
 /** Suspend missing listings first; only real FT or long feed loss retires them. */
+/** Hide fixtures explicitly identified as synthetic/e-sport at the ingestion boundary. */
+export async function deactivateMatches(matchIds=[]){
+  const ids=[...new Set((Array.isArray(matchIds)?matchIds:[])
+    .map(Number).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!ids.length)return 0;
+  const result=await query(
+    `update matches set active=false,listing_stale=true,updated_at=now()
+      where match_id=any($1::bigint[]) and active`,[ids]);
+  return result.rowCount??0;
+}
+
 export async function expireStaleMatches(graceSeconds = 150) {
   const res = await query(
     `update matches
