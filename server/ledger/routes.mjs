@@ -30,6 +30,7 @@ import {trackerTeamStatistics} from '../match-statistics.mjs';
 import {recentFinishedFavorites} from './favorite-history.mjs';
 import {publishedBoard,filterPublishedRows,refreshBoardSettings,saveBoardSettings} from './board-settings-store.mjs';
 import {DEFAULT_BOARD_SETTINGS} from '../board-settings.mjs';
+import {saveWebPushSubscription,removeWebPushSubscription,webPushStatus} from './web-push.mjs';
 
 import {catalogRows,categoryPolicies,marketFamily,nativeMarketPolicyKeys,scopeBlockRows} from '../market-catalog.mjs';
 import {refreshMarketCatalog,saveMarketPolicy,saveScopePolicy} from './market-catalog-store.mjs';
@@ -113,6 +114,21 @@ ledgerRouter.post(
 );
 
 ledgerRouter.get('/auth/me', requireLedger, requireAuth, (req, res) => res.json(req.user));
+
+/* ------------------------------------------------------- Android/browser push notifications */
+ledgerRouter.get('/me/push',requireLedger,requireAuth,guard(async(req,res)=>{
+ const status=await webPushStatus(req.user.id);
+ res.json(status);
+}));
+ledgerRouter.post('/me/push',requireLedger,requireAuth,guard(async(req,res)=>{
+ const status=await webPushStatus(req.user.id);
+ if(!status.enabled)return res.status(503).json({message:'Web Push VAPID keys are not configured on the server'});
+ return res.json(await saveWebPushSubscription(req.user.id,req.body??{}));
+}));
+ledgerRouter.delete('/me/push',requireLedger,requireAuth,guard(async(req,res)=>{
+ return res.json(await removeWebPushSubscription(req.user.id,req.body?.endpoint));
+}));
+
 
 ledgerRouter.get(
   '/me/transactions',
