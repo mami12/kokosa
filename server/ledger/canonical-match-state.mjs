@@ -136,6 +136,8 @@ function canonicalEvent(row) {
   player:row.player_name??row.playerName??row.player??null,
   playerId:row.player_id??row.playerId??null,
   cardColor:row.card_color??row.cardColor??null,
+  yellowRedCard:row.yellowRedCard===true||row.yellow_red_card===true||
+   row.manualReviewReason==='YELLOW_RED_CARD_MANUAL_REVIEW',
   ownGoal:typeof (row.own_goal??row.ownGoal)==='boolean'?(row.own_goal??row.ownGoal):null,
   penalty:typeof row.penalty==='boolean'?row.penalty:null,
   status:row.status??(row.active===false?'retracted':
@@ -278,6 +280,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
    player:event.player??old.player,
    playerId:event.playerId??old.playerId,
    cardColor:event.cardColor??old.cardColor,
+   yellowRedCard:old.yellowRedCard===true||event.yellowRedCard===true,
    ownGoal:event.ownGoal??old.ownGoal,
    penalty:event.penalty??old.penalty,
    phase:event.phase??old.phase,
