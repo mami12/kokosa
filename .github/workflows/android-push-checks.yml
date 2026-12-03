@@ -15,11 +15,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: node --check server/ledger/web-push.mjs
       - run: node --check scripts/generate-web-push-keys.mjs
       - run: npm --prefix web ci
       - run: npm --prefix web run typecheck
-      - run: npm --prefix web run build
+      - if: always()
+        run: npm --prefix web run build
