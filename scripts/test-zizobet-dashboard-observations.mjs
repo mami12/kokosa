@@ -1017,6 +1017,10 @@ const reclassClient={async query(sql,args=[]){
   return {rows:[{match_id:8899,phase:'second',finished:true,observed_at:at(1200),
    observed_clock_minute:118,payload:{score:{home:8,away:7}}}],rowCount:1};
  }
+ if(sql.startsWith('select id,kind,team,card_color,observed_at,')&&
+    sql.includes("observation_type='event'")){
+  return {rows:[],rowCount:0};
+ }
  throw new Error('Unexpected penalty reclassification SQL: '+sql);
 },release(){}};
 const reclassDb={connect:async()=>reclassClient};
