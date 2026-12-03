@@ -211,7 +211,7 @@ try {
   matches=matches.map(m=>m.id==='A'?{...m,markets:m.markets.map(market=>({...market,outcomes:market.outcomes.map(outcome=>({...outcome,odds:2.5}))}))}:m);
   stamp();io.emit('matches:live',board());
   // Compact collector frames carry facts, not prices. An unchanged ID set
-  // waits for the 30s REST poll or browser resume; exercise resume explicitly.
+  // waits for the five-second REST fallback or browser resume; exercise resume explicitly.
   await resync(left);await resync(right);
   const price=async(page,value)=>page.waitForFunction(value=>window.feed.oddsDeltas['A|result||1']?.newOdds===value,{polling:100},value);
   await Promise.all([price(left,2.5),price(right,2.5)]);
