@@ -30,9 +30,13 @@ export async function upsertMatches(rows, chunkSize = 150) {
 }
 
 export async function getMatches(opts = {}) {
-  // Read the full filtered catalog before paging so stale synthetic DB rows
-  // cannot consume the requested page size or appear in search results.
+  // Remove old in-memory rows and deactivate old database rows that were
+  // written before synthetic filtering was enforced.
+  if(inMemory())memory.removeSyntheticMatches();
   const rows=await driver().getMatches({...opts,catalog:true});
+  const rejected=(rows??[]).filter(isSyntheticFootballMatch);
+  if(rejected.length&&!inMemory())
+    await db.deactivateMatches(rejected.map(row=>row.match_id));
   const filtered=(rows??[]).filter(row=>!isSyntheticFootballMatch(row));
   if(opts.catalog===true)return filtered;
   const offset=Math.max(0,Math.trunc(Number(opts.offset)||0));
@@ -45,7 +49,14 @@ export async function expireStaleMatches(graceSeconds = 150) {
 }
 
 export async function getMatchById(matchId) {
-  return inMemory() ? memory.getById(matchId) : db.getMatchById(matchId);
+  const row=inMemory()?memory.getById(matchId):await db.getMatchById(matchId);
+  if(!row)return null;
+  if(isSyntheticFootballMatch(row)){
+    if(inMemory())memory.removeMatches([matchId]);
+    else await db.deactivateMatches([matchId]);
+    return null;
+  }
+  return row;
 }
 
 export async function getLeagues() {
