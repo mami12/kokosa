@@ -50,6 +50,25 @@ export function pendingHistoricalEventRows(rows=[]){
 }
 const finished=row=>row.final===true||[row.status,row.service,row.feed_status].some(value=>/^(?:ft|full.?time|finished|ended|cancelled|canceled|after (?:match|penalt(?:y|ies)))(?:\b|$)/i.test(String(value??'')));
 const live=row=>!finished(row)&&String(row.service??row.status).toUpperCase()==='LIVE';
+export function worldCupLeagueForRow(row,configuredLeagues=process.env.WORLDCUP26_LEAGUES){
+ const country=canonical(row?.category_name??row?.country_name);
+ const competition=canonical(row?.tournament_name??row?.competition??row?.league_name);
+ const rules=[
+  {league:'eng.1',country:'england',names:['premierleague','englishpremierleague']},
+  {league:'esp.1',country:'spain',names:[
+   'laliga','laligaeasports','laligasantander','primeradivision','spanishprimera'
+  ]},
+  {league:'ita.1',country:'italy',names:['seriea']},
+  {league:'ger.1',country:'germany',names:['bundesliga']},
+  {league:'fra.1',country:'france',names:['ligue1']},
+  {league:'por.1',country:'portugal',names:['primeiraliga','ligaportugal','ligaportugalbetclic']}
+ ];
+ const match=rules.find(rule=>country.includes(rule.country)&&rule.names.includes(competition));
+ if(!match)return null;
+ const allowed=String(configuredLeagues??'eng.1,esp.1,ita.1,ger.1,fra.1,por.1')
+  .split(',').map(value=>value.trim()).filter(Boolean);
+ return allowed.includes(match.league)?match.league:null;
+}
 export const providerUrls=Object.fromEntries(Object.entries(specs).map(([k,v])=>[k,v.base]));
 export const ticketIncidentEndpoints=Object.freeze({
  livescore:{
@@ -292,31 +311,12 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    return null;
   }
  };
- const worldCupLeagueForRow=row=>{
-  const country=canonical(row.category_name??row.country_name);
-  const competition=canonical(row.tournament_name??row.competition??row.league_name);
-  const rules=[
-   {league:'eng.1',country:'england',names:['premierleague']},
-   {league:'esp.1',country:'spain',names:[
-    'laliga','laligaeasports','laligasantander','primeradivision','spanishprimera'
-   ]},
-   {league:'ita.1',country:'italy',names:['seriea']},
-   {league:'ger.1',country:'germany',names:['bundesliga']},
-   {league:'fra.1',country:'france',names:['ligue1']},
-   {league:'por.1',country:'portugal',names:['primeiraliga','ligaportugal','ligaportugalbetclic']}
-  ];
-  const match=rules.find(rule=>country.includes(rule.country)&&rule.names.includes(competition));
-  if(!match)return null;
-  const allowed=String(env.WORLDCUP26_LEAGUES??'eng.1,esp.1,ita.1,ger.1,fra.1,por.1')
-   .split(',').map(value=>value.trim()).filter(Boolean);
-  return allowed.includes(match.league)?match.league:null;
- };
  const collectWorldCupIncident=async row=>{
   try{
    // worldcup26 is a historical gap-recovery source only. Never mix its
    // snapshots into an in-play comparison.
    if(!finished(row))return null;
-   const league=worldCupLeagueForRow(row);if(!league)return null;
+   const league=worldCupLeagueForRow(row,env.WORLDCUP26_LEAGUES);if(!league)return null;
    const meta=await api('worldcup26',ticketIncidentEndpoints.worldcup26.meta,60000);
    if(!worldCupMetaIsFresh(meta,now(),5*60*1000)||!worldCupLeagueIsAvailable(meta,league)){
     health.providers.worldcup26={...(health.providers.worldcup26??{}),lastError:'WORLDCUP26_META_STALE_OR_UNVERIFIED'};
