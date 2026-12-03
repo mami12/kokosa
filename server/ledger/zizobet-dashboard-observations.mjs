@@ -710,19 +710,13 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
    const result=await client.query(`update app_zizobet_dashboard_observation
     set status='timeline-confirmed',confirmation_source='ZIZOBET_TIMELINE',
      primary_source='zizobet-timeline',
-     -- Preserve the event clock delivered by the primary Dashboard. Timeline
-     -- confirms the same incident and contributes actor/provider metadata.
-     event_minute=coalesce(event_minute,display_minute,observed_clock_minute,$6),
-     event_seconds=coalesce(event_seconds,
-      case when observed_clock_second is not null
-       then coalesce(display_minute,observed_clock_minute,$6)*60+observed_clock_second
-       else $7 end),
+     -- Once the full Timeline reconciles with Dashboard counters, its event
+     -- clock is the precise occurrence time. Keep display_minute as audit context.
+     event_minute=$6,
+     event_seconds=$7,
      display_minute=coalesce(display_minute,$6),
-     minute_source=case
-      when coalesce(event_minute,display_minute,observed_clock_minute) is not null
-       then coalesce(minute_source,'zizobet_dashboard')
-      else 'zizobet_timeline' end,
-     phase=coalesce(phase,$10),provider_event_id=$8,player_name=$9,
+     minute_source='zizobet_timeline',
+     phase=coalesce($10,phase),provider_event_id=$8,player_name=$9,
      payload=coalesce(payload,'{}'::jsonb)||jsonb_build_object('timelineConfirmation',
       jsonb_build_object('providerEventId',$8,'minute',$6,'seconds',$7,
        'playerName',$9,'phase',$10,'confirmedAt',$11)),
@@ -741,11 +735,8 @@ export async function confirmZizobetDashboardObservationsFromTimeline(matchId,ev
     await client.query(
      `update app_match_event_fact f set
        minute=coalesce(o.event_minute,o.display_minute,o.observed_clock_minute,$2),
-       seconds=coalesce(o.event_seconds,
-        case when o.observed_clock_second is not null
-         then coalesce(o.display_minute,o.observed_clock_minute,$2)*60+o.observed_clock_second
-         else $3 end,f.seconds),
-       phase=coalesce(f.phase,$4),
+       seconds=o.event_seconds,
+       phase=coalesce($4,f.phase),
        player_name=coalesce($5,f.player_name),
        minute_source=coalesce(o.minute_source,f.minute_source,'zizobet_timeline'),
        canonical_event_id=coalesce(f.canonical_event_id,$7),
