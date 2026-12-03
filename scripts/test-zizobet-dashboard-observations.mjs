@@ -132,7 +132,7 @@ function fakeDatabase(){
     if(row)Object.assign(row,{
      minute:observation?.event_minute??observation?.display_minute??minute,
      seconds:observation?.event_seconds,
-     phase:phase??row.phase,player_name:player??row.player_name,
+     phase:row.phase??phase,player_name:player??row.player_name,
      minute_source:observation?.minute_source??row.minute_source??'zizobet_timeline',
      canonical_event_id:canonicalEventId??row.canonical_event_id,
      active:true,observed_at:observedAt});
