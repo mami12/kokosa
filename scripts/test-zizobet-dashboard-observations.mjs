@@ -6,6 +6,7 @@ import {backupIncidents} from '../server/stats-providers/supplemental-incidents.
 import {infoOf} from '../server/zizobet/normalize.mjs';
 import {gradePenaltyShootoutWinningMargin} from '../server/ledger/penalty-shootout.mjs';
 import {dashboardFinishedResultParameters} from '../server/ledger/results.mjs';
+import {gradeDashboardFinalCount} from '../server/ledger/match-event-facts.mjs';
 import {
  archiveZizobetDashboardObservation,
  confirmZizobetDashboardObservationsFromTimeline,
@@ -606,6 +607,43 @@ const aggregateCardCoverage=db.coverage.find(row=>row.match_id===8815&&row.kind=
 assert.equal(aggregateCardCoverage?.dashboard_count_complete,true,
  'Dashboard yellow+red totals reconcile with Zizobet aggregate cards without requiring a color split');
 assert.deepEqual([aggregateCardCoverage?.dashboard_count_home,aggregateCardCoverage?.dashboard_count_away],[3,1]);
+assert.equal(aggregateCardCoverage?.complete,false,
+ 'A final aggregate card-count proof must not claim that its individual chronology is complete');
+
+// A two-card Timeline may remain incomplete while the independent Dashboard
+// counter and Zizobet final card totals prove all three cards. Aggregate markets
+// settle from the confirmed count; color-qualified markets use the verified split.
+const dashboardCardProofState={
+ periodScopes:{extraTimeDetected:false},
+ evidence:{eventCoverage:{'zizobet-dashboard:card':{
+  dashboardCountHome:3,dashboardCountAway:1,
+  dashboardYellowHome:2,dashboardYellowAway:0,
+  dashboardRedHome:1,dashboardRedAway:1,
+  dashboardCountComplete:true,dashboardCountConfirmedAt:at(3600)
+ }}}
+};
+const dashboardCardResult={source:'ZIZOBET',cards_home:3,cards_away:1,
+ statistics:{yellow:{home:2,away:0},red:{home:1,away:1}}};
+assert.equal(await gradeDashboardFinalCount({
+ market_name:'Total Cards',period:0,
+ live_contract:{version:1,kind:'under',event:'card',threshold:2.5}
+},dashboardCardResult,{canonicalState:dashboardCardProofState}),'LOST',
+ 'Total Cards Under 2.5 loses from the confirmed 3-1 count despite an incomplete Timeline');
+assert.equal(await gradeDashboardFinalCount({
+ market_name:'Total Cards',period:0,
+ live_contract:{version:1,kind:'over',event:'card',threshold:2.5}
+},dashboardCardResult,{canonicalState:dashboardCardProofState}),'WON',
+ 'Total Cards Over 2.5 wins from the same independent final count proof');
+assert.equal(await gradeDashboardFinalCount({
+ market_name:'Total Yellow Cards',period:0,
+ live_contract:{version:1,kind:'under',event:'card',cardColor:'yellow',threshold:2.5}
+},dashboardCardResult,{canonicalState:dashboardCardProofState}),'WON',
+ 'Yellow-card markets use the separately confirmed yellow count');
+assert.equal(await gradeDashboardFinalCount({
+ market_name:'Total Red Cards',period:0,
+ live_contract:{version:1,kind:'under',event:'card',cardColor:'red',threshold:0.5}
+},dashboardCardResult,{canonicalState:dashboardCardProofState}),'LOST',
+ 'Red-card markets use the separately confirmed red count');
 
 // A finished 0-0 match with no incident rows still gets an exact zero-count proof.
 await snapshot(8813,90,0,{home:0,away:0},{corner:{home:0,away:0}},true);
@@ -1016,6 +1054,23 @@ const reclassClient={async query(sql,args=[]){
  if(sql.startsWith('select * from app_zizobet_dashboard_snapshot')){
   return {rows:[{match_id:8899,phase:'second',finished:true,observed_at:at(1200),
    observed_clock_minute:118,payload:{score:{home:8,away:7}}}],rowCount:1};
+ }
+ if(sql.startsWith('select id,kind,team,card_color,observed_at,')&&
+    sql.includes("observation_type='event'")){
+  return {rows:[],rowCount:0};
+ }
+ if(sql.includes("from app_match_event_fact where match_id=$1 and provider='zizobet-dashboard'")){
+  return {rows:[{home:0,away:0,yellow_home:0,yellow_away:0,red_home:0,red_away:0}],rowCount:1};
+ }
+ if(sql.startsWith('select count(*)')){
+  return {rows:[{n:0}],rowCount:1};
+ }
+ if(sql.startsWith('insert into app_zizobet_dashboard_observation')){
+  return {rows:[],rowCount:0};
+ }
+ if(sql.startsWith('insert into app_match_event_coverage')||
+    sql.startsWith('insert into app_match_event_source_state')){
+  return {rows:[],rowCount:1};
  }
  throw new Error('Unexpected penalty reclassification SQL: '+sql);
 },release(){}};

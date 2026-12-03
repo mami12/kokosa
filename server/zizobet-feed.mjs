@@ -124,7 +124,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   }
   return signal;
  };
- const observeHeaderEvents=(id,row,game)=>{
+ const observeHeaderEvents=(id,row,game,{updateSignal=true,triggerRefresh=true}={})=>{
   const previous=headerEventSignals.get(id),incoming=headerEventSignal(row,game,previous);
   const previousValue=key=>{
    if(!previous||previous[key]==null)return null;
@@ -138,10 +138,12 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   const previousClock=previousValue('clock');
   const next={...(previous??{})};
   for(const [key,value] of Object.entries(incoming))next[key]=JSON.stringify(value);
-  headerEventSignals.delete(id);
-  headerEventSignals.set(id,next);
-  if(headerEventSignals.size>3000)headerEventSignals.delete(headerEventSignals.keys().next().value);
-  if(previous&&changed){
+  if(updateSignal){
+   headerEventSignals.delete(id);
+   headerEventSignals.set(id,next);
+   if(headerEventSignals.size>3000)headerEventSignals.delete(headerEventSignals.keys().next().value);
+  }
+  if(triggerRefresh&&previous&&changed){
    eventRefreshIds.add(id);
    historyMismatchAttempts.delete(id);
    historyPollAt.set(id,0);
@@ -514,7 +516,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
      void collectEventEvidence(row,{...data,Match:game},{
        observedAt:sampledAt,factsPersisted:archiveFactsPersisted
      }).catch(()=>{});
-    await queue(async()=>{const published=await publish(row,game,historyOnly?[]:normalizeQuotes(row,full?data.gmk:mainQuotes(data.gmk,true),true,infoOf(row,game,meta).hasOpenOdds!==false&&row.status!=='ended',{full}),{complete:historyOnly?false:full,startedAt});if(startedAt>=(versions.get(row.match_id)??0)){observeHeaderEvents(Number(id),row,game);const promoted=!entry.live;entry.live=true;entry.row=published??row;entry.raw=game;entry.verifiedAt=now();transitions.delete(Number(id));delete entry.transitionAt;if(full&&!historyOnly&&Array.isArray(data.gmk))fullObserved.set(Number(id),now());if(promoted){const ids=liveIds();state.live=ids.length;mqtt?.setLiveIds(ids);await onCycle?.(state);}}});
+    await queue(async()=>{const published=await publish(row,game,historyOnly?[]:normalizeQuotes(row,full?data.gmk:mainQuotes(data.gmk,true),true,infoOf(row,game,meta).hasOpenOdds!==false&&row.status!=='ended',{full}),{complete:historyOnly?false:full,startedAt});if(startedAt>=(versions.get(row.match_id)??0)){observeHeaderEvents(Number(id),row,game,{updateSignal:false,triggerRefresh:false});const promoted=!entry.live;entry.live=true;entry.row=published??row;entry.raw=game;entry.verifiedAt=now();transitions.delete(Number(id));delete entry.transitionAt;if(full&&!historyOnly&&Array.isArray(data.gmk))fullObserved.set(Number(id),now());if(promoted){const ids=liveIds();state.live=ids.length;mqtt?.setLiveIds(ids);await onCycle?.(state);}}});
    }else{const result=await request(META+'prematch/getprematchgamefull/319/'+Number(id));const g=decode(result?.game);if(Number(g?.id)!==Number(id))throw Error('Zizobet prematch identity mismatch');
     const quotes=[];for(const[mid,list]of Object.entries(g.ev??{}))for(const[id,q]of Object.entries(list??{}))quotes.push({...q,id,mid});
     rememberFootballPrematchMarkets(quotes);
