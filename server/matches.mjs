@@ -44,10 +44,6 @@ export async function expireStaleMatches(graceSeconds = 150) {
   return inMemory() ? memory.expireStale(graceSeconds) : db.expireStaleMatches(graceSeconds);
 }
 
-export async function getMatches(opts = {}) {
-  return inMemory() ? memory.getMatches(opts) : db.getMatches(opts);
-}
-
 export async function getMatchById(matchId) {
   return inMemory() ? memory.getById(matchId) : db.getMatchById(matchId);
 }
