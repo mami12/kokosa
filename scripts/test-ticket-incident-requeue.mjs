@@ -10,7 +10,7 @@ await database.query("insert into app_ticket_line(ticket_id,match_id,status) val
 let firstListResolve,firstListStartedResolve;
 const firstListStarted=new Promise(resolve=>{firstListStartedResolve=resolve;});
 const firstListPayload=new Promise(resolve=>{firstListResolve=resolve;});
-let listCalls=0,scoreboardCalls=0,incidentCalls=0,statisticsCalls=0;
+let listCalls=0,scoreboardCalls=0,incidentCalls=0,statisticsCalls=0,cloudbetListCalls=0,cloudbetDetailCalls=0;
 const requestHosts=new Set();
 const fixture={
  Eid:'ls-9001',
@@ -23,8 +23,20 @@ const fixture={
 const json=value=>new Response(JSON.stringify(value),{
  status:200,headers:{'content-type':'application/json'}
 });
+const cloudbetFixture={
+ id:'cb-9001',home:'Inter Milan',away:'Milan',
+ start:'2026-12-02T18:00:00.000Z',competition:'Serie A',country:'Italy'
+};
 const request=async url=>{
  const parsed=new URL(url);requestHosts.add(parsed.hostname);
+ if(parsed.hostname==='www.cloudbet.com'){
+  if(parsed.pathname.endsWith('/events')){
+   cloudbetListCalls++;return json({events:[cloudbetFixture]});
+  }
+  if(parsed.pathname.includes('/events/cb-9001')){
+   cloudbetDetailCalls++;return json({...cloudbetFixture,events:[]});
+  }
+ }
  if(parsed.pathname==='/api/v2/live/soccer/1'){
   listCalls++;
   if(listCalls===1){firstListStartedResolve();return firstListPayload;}
@@ -68,10 +80,10 @@ const service=createStatsService({
  },
  clearTimeoutFn:timer=>{timer.cleared=true;}
 });
-const delta=(beforeCount,afterCount)=>({
+const delta=(beforeCount,afterCount,kind='goal')=>({
  matchId:9001,source:'zizobet-dashboard',
  observedAt:'2026-12-02T18:01:00.000Z',
- changes:[{kind:'goal',team:'home',beforeCount,afterCount,delta:afterCount-beforeCount}]
+ changes:[{kind,team:'home',beforeCount,afterCount,delta:afterCount-beforeCount}]
 });
 assert.equal((await service.observeDashboardIncident(delta(0,1))).scheduled,true);
 assert.equal(scheduled.length,1);
@@ -95,8 +107,10 @@ while(scoreboardCalls<1&&Date.now()<until)await new Promise(resolve=>setTimeout(
 assert.equal(scoreboardCalls,1,'the first coalesced request was completed');
 assert.equal(incidentCalls,1);
 assert.equal(statisticsCalls,1);
-assert.deepEqual([...requestHosts].sort(),['prod-cdn-mev-api.lsmedia1.com','prod-cdn-public-api.lsmedia1.com'],
- 'LiveScore requests must use only the two supplied lsmedia1 hosts, never an undocumented livescore.com fallback');
+assert.deepEqual([...requestHosts].sort(),[
+ 'prod-cdn-mev-api.lsmedia1.com','prod-cdn-public-api.lsmedia1.com','www.cloudbet.com'
+ ],
+ 'each Dashboard incident must call LiveScore and Cloudbet using their configured endpoints');
 const persistedUntil=Date.now()+5000;
 let persisted=0;
 while(persisted<1&&Date.now()<persistedUntil){
@@ -123,5 +137,24 @@ const rows=(await database.query(
 assert.deepEqual(rows.map(row=>[row.provider,row.kind,row.team,row.minute,row.player_name]),
  [['livescore','goal','home',12,'Inter Scorer']],
  'repeat verification upserts one source event instead of duplicating chronology rows');
+assert.equal(cloudbetListCalls,1,'Cloudbet fixture discovery runs for the initial goal trigger');
+assert.equal(cloudbetDetailCalls,2,'Cloudbet incident details are refreshed for both Dashboard goal triggers');
 
-console.log('PASS ticket incident requeue: in-flight Dashboard deltas are coalesced and retried once after cooldown');
+const triggerAndVerifyBothSources=async kind=>{
+ const beforeLivescore=scoreboardCalls,beforeCloudbet=cloudbetDetailCalls;
+ const result=await service.observeDashboardIncident(delta(2,3,kind));
+ assert.equal(result.scheduled,true,kind+' Dashboard delta is scheduled');
+ const timer=scheduled.at(-1);timer.fired=true;timer.fn();
+ const end=Date.now()+5000;
+ while((scoreboardCalls<beforeLivescore+1||cloudbetDetailCalls<beforeCloudbet+1)&&Date.now()<end)
+  await new Promise(resolve=>setTimeout(resolve,10));
+ assert.equal(scoreboardCalls,beforeLivescore+1,'LiveScore is activated for '+kind);
+ assert.equal(cloudbetDetailCalls,beforeCloudbet+1,'Cloudbet is activated for '+kind);
+};
+await triggerAndVerifyBothSources('corner');
+await triggerAndVerifyBothSources('card');
+const providerHealth=service.health().providers;
+assert.deepEqual(providerHealth.livescore.lastTicketIncidentTriggerKinds,['card']);
+assert.deepEqual(providerHealth.cloudbet.lastTicketIncidentTriggerKinds,['card']);
+
+console.log('PASS ticket incident requeue: LiveScore and Cloudbet are activated for goals, corners and cards; in-flight deltas are retried after cooldown');
