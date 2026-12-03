@@ -75,10 +75,20 @@ try{
     values($1,'normal-yellow', $2::jsonb, now())`,[
       711002,JSON.stringify({rawTimeline:[{type:'yellow_card',team:1,gt:20}]})
     ]);
+  await q(`insert into app_live_event_frame(match_id,fingerprint,payload,observed_at)
+    values($1,'normalized-second-yellow', $2::jsonb, now())`,[
+      711003,JSON.stringify({
+        rawTimeline:[{type:'card',team:1,gt:65}],
+        events:[{type:'card',team:'home',yellowRedCard:true,
+          manualReviewReason:YELLOW_RED_CARD_MANUAL_REVIEW}]
+      })
+    ]);
   assert.equal(await matchHasYellowRedCardTimelineMarker(711001,q),true,
     'raw Zizobet Timeline is checked even when card chronology cannot be fully reconciled');
   assert.equal(await matchHasYellowRedCardTimelineMarker(711002,q),false,
     'an ordinary yellow card does not activate manual review');
+  assert.equal(await matchHasYellowRedCardTimelineMarker(711003,q),true,
+    'a generic card archived with a proven second-yellow marker is also detected');
   assert.equal(await matchHasYellowRedCardTimelineMarker(0,q),false);
   console.log('PASS yellow-red card manual review: Timeline marker, red display, card-only hold and independent non-card settlement');
 }finally{
