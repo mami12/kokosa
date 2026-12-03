@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {rowOf} from '../server/zizobet/normalize.mjs';
 import {isAllowedYbetsMatch} from '../server/ybets-feed.mjs';
-import {normalizeMatch} from '../server/ybets-normalize.mjs';
+import {normalizeMatch,isYbetsFootball} from '../server/ybets-normalize.mjs';
 import {selectPublishedMatches} from '../server/board-settings.mjs';
 import {rankCompetitionRow} from '../server/football-competitions.mjs';
 
