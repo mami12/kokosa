@@ -46,15 +46,29 @@ export function yellowRedCardReviewExistsSql(matchIdExpression) {
   return `exists (
     select 1
     from app_live_event_frame yrc_frame
-    cross join lateral jsonb_array_elements(
-      case when jsonb_typeof(yrc_frame.payload->'rawTimeline')='array'
-        then yrc_frame.payload->'rawTimeline' else '[]'::jsonb end
-    ) as yrc_event(value)
     where yrc_frame.match_id=${matchIdExpression}
-      and concat_ws(' ',yrc_event.value->>'type',yrc_event.value->>'cardType',
-        yrc_event.value->>'card_type',yrc_event.value->>'detail',
-        yrc_event.value->>'description')
-        ~* '(yellow[_ -]?red[_ -]?card|second[_ -]?yellow)'
+      and (
+        exists (
+          select 1
+          from jsonb_array_elements(
+            case when jsonb_typeof(yrc_frame.payload->'rawTimeline')='array'
+              then yrc_frame.payload->'rawTimeline' else '[]'::jsonb end
+          ) as yrc_raw_event(value)
+          where concat_ws(' ',yrc_raw_event.value->>'type',yrc_raw_event.value->>'cardType',
+            yrc_raw_event.value->>'card_type',yrc_raw_event.value->>'detail',
+            yrc_raw_event.value->>'description')
+            ~* '(yellow[_ -]?red[_ -]?card|second[_ -]?yellow)'
+        )
+        or exists (
+          select 1
+          from jsonb_array_elements(
+            case when jsonb_typeof(yrc_frame.payload->'events')='array'
+              then yrc_frame.payload->'events' else '[]'::jsonb end
+          ) as yrc_normalized_event(value)
+          where yrc_normalized_event.value->'yellowRedCard'='true'::jsonb
+            or yrc_normalized_event.value->>'manualReviewReason'='YELLOW_RED_CARD_MANUAL_REVIEW'
+        )
+      )
   )`;
 }
 
