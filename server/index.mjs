@@ -1318,6 +1318,12 @@ async function boot() {
       },
       onDashboardObservation:payload=>{
         if(!ledgerReady||shuttingDown)return;
+        // Start OS push delivery from the provider's immediate counter delta.
+        // Do not make users wait for the observational DB archive to finish.
+        // The archive-triggered retry below remains as recovery for deltas
+        // discovered only from the durable snapshot; delivery keys deduplicate.
+        trackBackground(sendDashboardPushNotifications(payload)
+          .catch(error=>console.warn('[web-push] immediate Dashboard notification:',payload?.matchId,error?.message)));
         // The durable snapshot is the canonical delta detector. It survives
         // process restarts and gives admin, ticket-scoped enrichment and push
         // notifications the exact same Dashboard changes.
