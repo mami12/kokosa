@@ -1024,12 +1024,7 @@ const reclassClient={async query(sql,args=[]){
  if(sql.includes("from app_match_event_fact where match_id=$1 and provider='zizobet-dashboard'")){
   return {rows:[{home:0,away:0,yellow_home:0,yellow_away:0,red_home:0,red_away:0}],rowCount:1};
  }
- if(sql.includes("select count(*)::int as n")&&
-    sql.includes("observation_type='aggregate_dashboard_correction'")){
-  return {rows:[{n:0}],rowCount:1};
- }
- if(sql.includes("select count(*)::int as n")&&
-    sql.includes("observation_type='event'")){
+ if(sql.startsWith('select count(*)')){
   return {rows:[{n:0}],rowCount:1};
  }
  if(sql.startsWith('insert into app_zizobet_dashboard_observation')){
