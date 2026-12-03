@@ -142,6 +142,29 @@ function trackBackground(task) {
   return pending;
 }
 
+/** Coalesce background writes per match and bound DB concurrency. The latest
+ * snapshot wins while a write is in flight; a slow match cannot queue unlimited
+ * persistence work or delay the provider-to-browser delivery path.
+ */
+function createMatchWorkQueue(label,limit=3){
+ const pending=new Map(),active=new Set();
+ const concurrency=Math.max(1,Math.min(6,Math.trunc(Number(limit)||3)));
+ const drain=()=>{
+  while(active.size<concurrency&&pending.size){
+   const [id,task]=pending.entries().next().value;
+   pending.delete(id);active.add(id);
+   trackBackground(Promise.resolve().then(task)
+    .catch(error=>console.warn('['+label+']',id,error?.message??error))
+    .finally(()=>{active.delete(id);drain();}));
+  }
+ };
+ return(matchId,task)=>{const id=String(matchId??'').trim();if(!id||typeof task!=='function')return;pending.set(id,task);drain();};
+}
+const scheduleMatchPersistence=createMatchWorkQueue('feed persistence',
+ process.env.LIVE_MATCH_PERSISTENCE_CONCURRENCY||3);
+const scheduleTimelineArchive=createMatchWorkQueue('timeline archive',
+ process.env.LIVE_TIMELINE_ARCHIVE_CONCURRENCY||3);
+
 // Trigger match-scoped milestone settlement as soon as primary evidence has
 // been archived. Coalesce repeated updates and cap concurrent match passes so
 // a busy Dashboard cannot saturate the ledger connection pool.
@@ -759,7 +782,7 @@ async function applyInfoFromFeed(info) {
     // Keep durable settlement evidence, FT archival and risk-lock refreshes,
     // but run them off the feed-delivery path so one slow DB operation cannot
     // serialize updates for every other live fixture.
-    trackBackground((async()=>{
+    scheduleMatchPersistence(updated.match_id,async()=>{
       if(ledgerReady&&updated){
         try{await matchSnapshots.save(updated);}
         catch(error){console.error('[settle] provider snapshot persistence failed:',info.matchId,error.message);}
@@ -778,7 +801,7 @@ async function applyInfoFromFeed(info) {
         }
       }
       await broadcastLiveRiskLocks(info.matchId,updated);
-    })().catch(error=>console.error('[feed] deferred match persistence failed:',info.matchId,error?.message??error)));
+    });
   }
   return updated;
 }
@@ -1320,11 +1343,11 @@ async function boot() {
         // observational DB archive. Persist the exact Timeline asynchronously;
         // the financial path still requires independently reconciled evidence.
         if(Array.isArray(info.events)&&info.events.length){
-          trackBackground((async()=>{
+          scheduleTimelineArchive(info.matchId,async()=>{
             try{await archiveObservedZizobetTimeline(info.matchId,info.events);}
             catch(error){console.warn('[zizobet] live frontend timeline archive:',info.matchId,error?.message);}
             scheduleLiveMilestoneSettlement(info.matchId);
-          })());
+          });
         }
         if(info.homeScore==null&&info.matchTimeMs==null){
           trackBackground(Promise.resolve().then(()=>applyMatchInfo(info))
