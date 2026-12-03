@@ -167,7 +167,7 @@ export function getLeagues() {
   const groups = new Map();
 
   for (const match of byId.values()) {
-    if (!match.active || !validCompetitionRank(match)) continue;
+    if (!match.active || !validCompetitionRank(match) || isSyntheticFootballMatch(match)) continue;
     const slug = match.category_slug ?? '';
     let group = groups.get(slug);
     if (!group) {
@@ -192,7 +192,7 @@ export function getCounts() {
   let finished = 0;
 
   for (const match of byId.values()) {
-    if (!match.active || !validCompetitionRank(match)) continue;
+    if (!match.active || !validCompetitionRank(match) || isSyntheticFootballMatch(match)) continue;
     if (match.status === 'ended') finished++;
     else if (match.service === 'LIVE') live++;
     else if (match.service === 'PREMATCH') prematch++;
