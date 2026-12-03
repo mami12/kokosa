@@ -62,6 +62,7 @@ import {
  isPenaltyShootoutTotalGoalsMarket,gradePenaltyShootoutTotalGoals
 } from './penalty-shootout.mjs';
 import {marketEvidenceRequirement,pendingEvidenceReason as resolvePendingEvidenceReason} from './market-evidence-requirements.mjs';
+import {isCardSettlementMarket,hasYellowRedCardManualReview,matchHasYellowRedCardTimelineMarker,YELLOW_RED_CARD_MANUAL_REVIEW,yellowRedCardReviewExistsSql} from './card-manual-review.mjs';
 
 const legacyHandicapResult=(line,result)=>{
  const saved=line?.live_contract?.kind==='score-handicap'?line.live_contract:null;
@@ -930,6 +931,7 @@ export function isAggregateStatisticSettlement(line,result){
 }
 
 export function hasRequiredSettlementEvidence(line, result) {
+  if(isCardSettlementMarket(line)&&hasYellowRedCardManualReview(result))return false;
   if(String(result?.source??'').toUpperCase()==='FEED'&&settlementStatisticFields(line).length&&!result?._zizobetVerified)return false;
   // A native quote awaiting rule review must never be graded by a
   // coincidentally similar legacy market-name fallback.
@@ -1092,6 +1094,7 @@ export function gradeVerifiedHeldNativeFinalRule(line,result){
 }
 
 export function gradeLine(line, result) {
+  if(isCardSettlementMarket(line)&&hasYellowRedCardManualReview(result))return null;
   if(String(result?.source??'').toUpperCase()==='FEED'&&settlementStatisticFields(line).length&&!result?._zizobetVerified)return null;
   if(line?.accepted_contract?.settlementHold)
     return gradeHeldNativeCombo(line,result)??gradeVerifiedHeldNativeFinalRule(line,result);
@@ -2042,6 +2045,8 @@ async function mapLimit(items,limit,fn){
  */
 export function pendingEventReason(line,result){
  const contract=line?.live_contract??line?.accepted_contract;
+ if(isCardSettlementMarket(line)&&(line?.yellow_red_card_manual_review===true||hasYellowRedCardManualReview(result)))
+  return YELLOW_RED_CARD_MANUAL_REVIEW;
  if(!result)return 'FINAL_RESULT_OR_LIVE_FACTS_UNVERIFIED';
  if(marketEvidenceRequirement(line).type==='penalty-result')
   return resolvePendingEvidenceReason(line,result);
@@ -2146,6 +2151,12 @@ export async function settleMatch(matchId) {
   const originalResult=canonicalState?.result??null;
   let result=canonicalState?.settlementResult??originalResult;
   if (!result) return { matchId: String(matchId), settled: 0, reason: 'no result stored yet' };
+  const hasCardMarkets=lines.some(isCardSettlementMarket);
+  const yellowRedCardManualReview=hasCardMarkets&&(
+   hasYellowRedCardManualReview(result)||
+   hasYellowRedCardManualReview({events:canonicalState?.events})||
+   await matchHasYellowRedCardTimelineMarker(matchId,query));
+  if(yellowRedCardManualReview)result={...result,_yellowRedCardManualReview:true};
 
   if (result.home_score != null && result.away_score != null &&
       (!result.first_team_to_score || !result.last_team_to_score)) {
@@ -2210,6 +2221,10 @@ export async function settleMatch(matchId) {
   const unresolved=[];
   const proposals=[];
   for (const line of lines) {
+    if(yellowRedCardManualReview&&isCardSettlementMarket(line)){
+      unresolved.push({line,result});
+      continue;
+    }
     // Shootout markets consume only the separately persisted, decisive shootout
     // score. They must never use the regular 90/120-minute result or timeline goals.
     if(isPenaltyShootoutWinningMarginMarket(line)||isPenaltyShootoutTotalGoalsMarket(line)){
