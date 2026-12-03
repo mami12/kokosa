@@ -19,7 +19,7 @@ export function isSyntheticFootballMatch(match={}) {
     if(!container||typeof container!=='object')continue;
     for(const [key,value] of Object.entries(container)){
       const normalized=String(key).toLowerCase().replace(/[^a-z]/g,'');
-      if(/^(?:is)?(?:esport|esports|electronicsport|electronic sports|simulated|simulation|virtual|synthetic)$/.test(normalized)&&truthy(value))
+      if(/^(?:is)?(?:esport|esports|electronicsport|electronicsports|simulated|simulation|virtual|synthetic)$/.test(normalized)&&truthy(value))
         return true;
       if(normalized==='isreal'&&!truthy(value))return true;
     }
