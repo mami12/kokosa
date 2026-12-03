@@ -164,7 +164,10 @@ function MatchIncidentTimeline({match, observations, lang}: {
     return [{
       id: 'dashboard:' + observation.id,
       kind, team: observation.team as 'home'|'away', minute,
-      minuteLabel: formatMatchMinute(minute, observation.phase),
+      // Dashboard clocks mark when the counter change was observed, not
+      // the exact incident second. Prefix estimates until Timeline supplies it.
+      minuteLabel: (observation.status === 'timeline-confirmed' ? '' : '~') +
+        formatMatchMinute(minute, observation.phase),
       second: secondValue == null || !Number.isFinite(Number(secondValue))
         ? null : Math.floor(Number(secondValue)),
       cardColor: color,
@@ -307,7 +310,13 @@ export default function MatchDetail() {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const { isFavorite, toggleFavorite, isAlertEnabled, toggleAlert } = useFavorites();
   const patch = useLivePatch(id);
-  const { lockedMarkets, lockedOutcomes, riskLockedOutcomes, combosEnabled, refreshVersion, acceptMatches } = useLiveFeed();
+  const { lockedMarkets, lockedOutcomes, riskLockedOutcomes, combosEnabled, refreshVersion, acceptMatches, matchEvents } = useLiveFeed();
+  // Match Timeline frames are pushed over the scoped socket. Keep them separate
+  // from market derivation so an event update does not rebuild every market group.
+  const pushedTimelineEvents = useMemo(
+    () => matchEvents.filter(event => String(event.matchId) === id),
+    [matchEvents,id],
+  );
   const refreshRef = useRef<((force?:boolean) => void) | null>(null);
   const lastRefreshVersion = useRef(refreshVersion);
   // The live clock pushes seconds every tick. Only facts relevant to market
@@ -318,6 +327,12 @@ export default function MatchDetail() {
   );
   // Keep the detail scoreboard clock independent from market derivation so
   // provider seconds can tick without rebuilding every market group.
+  const timelineMatch = useMemo(() => liveMarketMatch ? ({
+    ...liveMarketMatch,
+    events: pushedTimelineEvents.length
+      ? retainEventPlayerNames(pushedTimelineEvents,liveMarketMatch.events??[])
+      : (liveMarketMatch.events??[]),
+  }) : null, [liveMarketMatch,pushedTimelineEvents]);
   const scoreboardMatch = useMemo(() => liveMarketMatch ? ({
     ...liveMarketMatch,
     currentMinute: patch?.currentMinute ?? liveMarketMatch.currentMinute,
@@ -449,7 +464,7 @@ export default function MatchDetail() {
     let active=true,busy=false;
     const controller=new AbortController();
     const enrich=async()=>{
-      if(!active||busy)return;
+      if(!active||busy||document.visibilityState==='hidden')return;
       busy=true;
       try{
         const response=await apiClient.get(`/matches/${id}/incidents`,{
@@ -473,9 +488,11 @@ export default function MatchDetail() {
       }finally{busy=false;}
     };
     void enrich();
-    const pollMs=match?.status==='LIVE'?20000:60000;
+    const resume=()=>{if(document.visibilityState!=='hidden')void enrich();};
+    document.addEventListener('visibilitychange',resume);
+    const pollMs=match?.status==='LIVE'?5000:60000;
     const timer=window.setInterval(()=>void enrich(),pollMs);
-    return()=>{active=false;controller.abort();window.clearInterval(timer);};
+    return()=>{active=false;controller.abort();document.removeEventListener('visibilitychange',resume);window.clearInterval(timer);};
   },[id,match?.status]);
 
   useEffect(()=>{
@@ -621,7 +638,7 @@ export default function MatchDetail() {
   if(live.status==='ENDED'){
     return <div className="zshop-detail space-y-2">
       <ZshopScoreboard match={scoreboardMatch ?? live}/>
-      <MatchIncidentTimeline match={live} observations={dashboardObservations} lang={lang}/>
+      <MatchIncidentTimeline match={timelineMatch??live} observations={dashboardObservations} lang={lang}/>
     </div>;
   }
 
@@ -639,7 +656,7 @@ export default function MatchDetail() {
   return (
     <div className="zshop-detail space-y-2">
       <ZshopScoreboard match={scoreboardMatch ?? live}/>
-      {isLive&&<MatchIncidentTimeline match={live} observations={dashboardObservations} lang={lang}/>}
+      {isLive&&<MatchIncidentTimeline match={timelineMatch??live} observations={dashboardObservations} lang={lang}/>}
       {match?.fullMarketsReady === false && <div role="status" className="rounded-lg border border-tertiary bg-secondary px-3 py-2 text-xs text-text-secondary">
         {lang==='en'?'Loading the remaining markets for this match…':'Po ngarkohen tregjet e tjera të kësaj ndeshjeje…'}
       </div>}

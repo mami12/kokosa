@@ -113,8 +113,11 @@ export default function MatchList({ tournamentId, categoryId, sportId, isLiveOnl
     refreshRef.current=refresh;
     nextPageRef.current=()=>{if(active&&!busy&&more)void fetchPage(nextOffset);};
     void fetchPage(0,true);
-    const interval=window.setInterval(refresh,30000);
-    return()=>{active=false;refreshRef.current=null;nextPageRef.current=null;controller.abort();window.clearInterval(interval);};
+    const resume=()=>{if(document.visibilityState!=='hidden')refresh();};
+    document.addEventListener('visibilitychange',resume);
+    window.addEventListener('pageshow',resume);
+    const interval=window.setInterval(()=>{if(document.visibilityState!=='hidden')refresh();},10000);
+    return()=>{active=false;refreshRef.current=null;nextPageRef.current=null;controller.abort();document.removeEventListener('visibilitychange',resume);window.removeEventListener('pageshow',resume);window.clearInterval(interval);};
   }, [tournamentId, categoryId, sportId, isLiveOnly,viewMode,dateFilter, debouncedSearch,acceptMatches,favorites]);
 
   // An observer with prefetch margin avoids loading on every pixel of scroll.

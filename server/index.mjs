@@ -142,6 +142,29 @@ function trackBackground(task) {
   return pending;
 }
 
+/** Coalesce background writes per match and bound DB concurrency. The latest
+ * snapshot wins while a write is in flight; a slow match cannot queue unlimited
+ * persistence work or delay the provider-to-browser delivery path.
+ */
+function createMatchWorkQueue(label,limit=3){
+ const pending=new Map(),active=new Set();
+ const concurrency=Math.max(1,Math.min(6,Math.trunc(Number(limit)||3)));
+ const drain=()=>{
+  while(active.size<concurrency&&pending.size){
+   const [id,task]=pending.entries().next().value;
+   pending.delete(id);active.add(id);
+   trackBackground(Promise.resolve().then(task)
+    .catch(error=>console.warn('['+label+']',id,error?.message??error))
+    .finally(()=>{active.delete(id);drain();}));
+  }
+ };
+ return(matchId,task)=>{const id=String(matchId??'').trim();if(!id||typeof task!=='function')return;pending.set(id,task);drain();};
+}
+const scheduleMatchPersistence=createMatchWorkQueue('feed persistence',
+ process.env.LIVE_MATCH_PERSISTENCE_CONCURRENCY||3);
+const scheduleTimelineArchive=createMatchWorkQueue('timeline archive',
+ process.env.LIVE_TIMELINE_ARCHIVE_CONCURRENCY||3);
+
 // Trigger match-scoped milestone settlement as soon as primary evidence has
 // been archived. Coalesce repeated updates and cap concurrent match passes so
 // a busy Dashboard cannot saturate the ledger connection pool.
@@ -749,28 +772,36 @@ async function applyInfoFromFeed(info) {
     statsProviders.observeMatch(updated);
     footballInformation.observeMatch(updated);
   }
-  if(ledgerReady&&updated){try{await matchSnapshots.save(updated);}catch(error){console.error('[settle] provider snapshot persistence failed:',info.matchId,error.message);}}
-  if (ledgerReady) {
-    try { await pendingResults.observe(enriched, updated); }
-    catch(error) { console.error('[settle] pending final snapshot could not be saved:',info.matchId,error.message); }
-  }
   if (updated) {
-    // Save a *feed-confirmed* FT result at the moment it arrives. Without this
-    // write, the next deploy/idle expiry can erase the only stored score and
-    // leave ticket lines PENDING indefinitely.
-    if (ledgerReady && !archivedTerminalMatches.has(String(updated.match_id)) && isFinished(updated)) {
-      try {
+    // Publish the authoritative in-memory match facts before optional ledger
+    // persistence. A slow Postgres write must never hold back the live clock,
+    // score, corners, cards or Timeline in an already-open browser.
+    if(!isSyntheticFootballMatch(updated)&&!overrides.isMatchHidden(updated))
+      emitScopedMatchInfo(io,updated.match_id,{ ...enriched, ...updated, at: new Date().toISOString(), stats: statsFromRow(updated),syncStream:feedStreamId,syncSequence:++matchInfoSequence });
+  }
+
+  // Keep the original pending-result observation even when the in-memory
+  // match row is temporarily unavailable. Coalesce and bound all durable work.
+  if(updated||ledgerReady)scheduleMatchPersistence(info.matchId,async()=>{
+    if(ledgerReady&&updated){
+      try{await matchSnapshots.save(updated);}
+      catch(error){console.error('[settle] provider snapshot persistence failed:',info.matchId,error.message);}
+    }
+    if(ledgerReady){
+      try{await pendingResults.observe(enriched, updated);}
+      catch(error){console.error('[settle] pending final snapshot could not be saved:',info.matchId,error.message);}
+    }
+    if(ledgerReady&&updated&&!archivedTerminalMatches.has(String(updated.match_id))&&isFinished(updated)){
+      try{
         await archiveFinishedMatch(updated);
         archivedTerminalMatches.add(String(updated.match_id));
         void runSettlement('provider final score');
-      } catch (e) {
-        // A later FT frame or the 30s periodic pass will retry.
-        console.error('[settle] failed to preserve provider FT match', updated.match_id, e.message);
+      }catch(error){
+        console.error('[settle] failed to preserve provider FT match',updated.match_id,error.message);
       }
     }
-    if(!isSyntheticFootballMatch(updated)&&!overrides.isMatchHidden(updated))emitScopedMatchInfo(io,updated.match_id,{ ...enriched, ...updated, at: new Date().toISOString(), stats: statsFromRow(updated),syncStream:feedStreamId,syncSequence:++matchInfoSequence });
-    await broadcastLiveRiskLocks(info.matchId, updated);
-  }
+    if(updated)await broadcastLiveRiskLocks(info.matchId,updated);
+  });
   return updated;
 }
 
@@ -1306,16 +1337,22 @@ async function boot() {
           scheduleLiveMilestoneSettlement(payload?.matchId);
         })());
       },
-      onInfo:async info=>{
-        // Archive the exact primary event list delivered to Match statistics and
-        // events before buffering/broadcasting it. The DB copy is observational
-        // only; financial facts still require a reconciled provider TimeLines frame.
+      onInfo:info=>{
+        // The browser must receive the provider frame without waiting for the
+        // observational DB archive. Persist the exact Timeline asynchronously;
+        // the financial path still requires independently reconciled evidence.
         if(Array.isArray(info.events)&&info.events.length){
-          try{await archiveObservedZizobetTimeline(info.matchId,info.events);}
-          catch(error){console.warn('[zizobet] live frontend timeline archive:',info.matchId,error?.message);}
-          scheduleLiveMilestoneSettlement(info.matchId);
+          scheduleTimelineArchive(info.matchId,async()=>{
+            try{await archiveObservedZizobetTimeline(info.matchId,info.events);}
+            catch(error){console.warn('[zizobet] live frontend timeline archive:',info.matchId,error?.message);}
+            scheduleLiveMilestoneSettlement(info.matchId);
+          });
         }
-        if(info.homeScore==null&&info.matchTimeMs==null)return applyMatchInfo(info);
+        if(info.homeScore==null&&info.matchTimeMs==null){
+          trackBackground(Promise.resolve().then(()=>applyMatchInfo(info))
+            .catch(error=>console.warn('[zizobet] clock/stat frame apply:',info.matchId,error?.message)));
+          return;
+        }
         infoBuffer.set(info.matchId,mergeInfo(infoBuffer.get(info.matchId),info));
       },
       onStatus:s=>{oddsStatus={...oddsStatus,...s,provider:config.sportsProvider.toUpperCase()};io.emit('odds:socket',oddsStatus);},
