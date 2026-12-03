@@ -10,7 +10,7 @@ const vapidPrivate=()=>String(process.env.WEB_PUSH_VAPID_PRIVATE_KEY??'').trim()
 const subject=()=>String(process.env.WEB_PUSH_VAPID_SUBJECT??'mailto:admin@kokosa.app').trim();
 
 export async function ensureWebPushSchema(){
- if(!schemaReady)schemaReady=pool.query(\`
+ if(!schemaReady)schemaReady=pool.query(`
   create table if not exists app_web_push_subscription(
    id bigserial primary key,user_id text not null,endpoint text not null unique,
    p256dh text not null,auth text not null,created_at timestamptz not null default now(),
@@ -21,7 +21,7 @@ export async function ensureWebPushSchema(){
    event_key text not null,subscription_id bigint not null references app_web_push_subscription(id) on delete cascade,
    created_at timestamptz not null default now(),primary key(event_key,subscription_id)
   );
- \`).catch(error=>{schemaReady=null;throw error;});
+ `).catch(error=>{schemaReady=null;throw error;});
  await schemaReady;
  return true;
 }
@@ -90,9 +90,9 @@ export async function saveWebPushSubscription(userId,subscription){
  try{parsed=new URL(endpoint);}catch{throw Object.assign(new Error('Invalid push endpoint'),{status:400});}
  if(!['https:'].includes(parsed.protocol)||!p256dh||!auth)
   throw Object.assign(new Error('Incomplete push subscription'),{status:400});
- await pool.query(\`insert into app_web_push_subscription(user_id,endpoint,p256dh,auth)
+ await pool.query(`insert into app_web_push_subscription(user_id,endpoint,p256dh,auth)
   values($1,$2,$3,$4) on conflict(endpoint) do update set user_id=excluded.user_id,
-  p256dh=excluded.p256dh,auth=excluded.auth,updated_at=now()\`,
+  p256dh=excluded.p256dh,auth=excluded.auth,updated_at=now()`,
   [String(userId),endpoint,p256dh,auth]);
  return {ok:true};
 }
