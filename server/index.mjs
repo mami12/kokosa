@@ -29,6 +29,7 @@ import {pruneUnbetMatchEvidence} from './ledger/event-evidence.mjs';
 import {matchSnapshots} from './ledger/match-snapshots.mjs';
 import {archiveObservedZizobetTimeline} from './ledger/zizobet-match-history.mjs';
 import {archiveZizobetDashboardObservation,confirmZizobetDashboardObservationsFromTimeline} from './ledger/zizobet-dashboard-observations.mjs';
+import {createMatchFifoQueue} from './ledger/match-fifo-queue.mjs';
 import {sendDashboardPushNotifications} from './ledger/web-push.mjs';
 import {mergeTeamStats} from './match-statistics.mjs';
 import {pool as financialDatabase} from './db.mjs';
@@ -164,6 +165,14 @@ const scheduleMatchPersistence=createMatchWorkQueue('feed persistence',
  process.env.LIVE_MATCH_PERSISTENCE_CONCURRENCY||3);
 const scheduleTimelineArchive=createMatchWorkQueue('timeline archive',
  process.env.LIVE_TIMELINE_ARCHIVE_CONCURRENCY||3);
+// Dashboard snapshots are chronology evidence: unlike general feed persistence,
+// they must never use latest-only coalescing. Keep FIFO order per fixture while
+// bounding concurrent database work across fixtures.
+const scheduleZizobetDashboardArchive=createMatchFifoQueue({
+ concurrency:process.env.ZIZO_DASHBOARD_ARCHIVE_CONCURRENCY||3,
+ track:task=>trackBackground(task),
+ onError:(error,matchId)=>console.warn('[zizobet] Dashboard FIFO archive',matchId,error?.message??error)
+});
 
 // Trigger match-scoped milestone settlement as soon as primary evidence has
 // been archived. Coalesce repeated updates and cap concurrent match passes so
@@ -1303,7 +1312,9 @@ async function boot() {
         }
         const newlyConfirmed=Array.isArray(info?.newlyConfirmed)?info.newlyConfirmed:[];
         const timelineChanged=info?.timelineChanged===true;
-        if(newlyConfirmed.length||timelineChanged){
+        // Timeline-to-ledger reconciliation is an all-match archive operation.
+        // Only the financial follow-up remains ticket-scoped.
+        if(info?.needsTicketEvidence&&(newlyConfirmed.length||timelineChanged)){
           scheduleLiveMilestoneSettlement(info?.matchId);
           const kinds=Array.isArray(info?.kinds)?info.kinds.join(','):'event';
           trackBackground(runSettlement(`confirmed Zizobet ${kinds} history for ${info?.matchId??'match'}`));
@@ -1327,7 +1338,7 @@ async function boot() {
         // The durable snapshot is the canonical delta detector. It survives
         // process restarts and gives admin, ticket-scoped enrichment and push
         // notifications the exact same Dashboard changes.
-        trackBackground((async()=>{
+        scheduleZizobetDashboardArchive.schedule(payload?.matchId,async()=>{
           let effectivePayload=payload;
           try{
             const archived=await archiveZizobetDashboardObservation(payload);
@@ -1341,7 +1352,7 @@ async function boot() {
           trackBackground(sendDashboardPushNotifications(effectivePayload)
             .catch(error=>console.warn('[web-push] Dashboard notification:',payload?.matchId,error?.message)));
           scheduleLiveMilestoneSettlement(payload?.matchId);
-        })());
+        });
       },
       onInfo:info=>{
         // The browser must receive the provider frame without waiting for the

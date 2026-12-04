@@ -290,6 +290,28 @@ export function knownIds(ids = []) {
  * or a clock leaves the stored value alone - only the freshness anchor moves when the
  * feed really reported it. Returns the updated row (what the socket broadcasts).
  */
+const normalizedClockPhase=value=>{
+  const label=String(value??'').trim().toLowerCase();
+  if(!label)return null;
+  if(/\\b(?:ht|half[\\s-]*time|break[\\s-]*time|pushim)\\b/.test(label))return 'break';
+  if(/\\b(?:ft|full[\\s-]*time|ended|finished)\\b/.test(label))return 'finished';
+  if(/penalt|shootout/.test(label))return 'penalties';
+  if(/extra[\\s-]*time|\\baet\\b/.test(label))return 'extra-time';
+  if(/\\b(?:2nd|second)\\s*(?:half|period)\\b|\\b(?:2h|h2)\\b|secondhalf/.test(label))return 'second';
+  if(/\\b(?:1st|first)\\s*(?:half|period)\\b|\\b(?:1h|h1)\\b|firsthalf/.test(label))return 'first';
+  return null;
+};
+export function shouldPreservePreciseClock(match,info){
+  if(!match||!info||info.matchTimeHasSeconds!==false||match.match_time_has_seconds!==true||
+     !Number.isFinite(Number(match.match_time_ms))||!Number.isFinite(Number(info.matchTimeMs)))return false;
+  if(Math.floor(Number(match.match_time_ms)/60000)!==Math.floor(Number(info.matchTimeMs)/60000))return false;
+  const previousPhase=normalizedClockPhase(match.feed_status);
+  const nextPhase=normalizedClockPhase(info.feedStatus);
+  if(nextPhase==='break'||nextPhase==='finished')return false;
+  if(previousPhase&&nextPhase&&previousPhase!==nextPhase)return false;
+  return true;
+}
+
 export function applyInfo(info) {
   if (!info?.matchId) return null;
   const match = byId.get(Number(info.matchId));
@@ -308,14 +330,13 @@ export function applyInfo(info) {
   if (Array.isArray(info.periodsScore) && info.periodsScore.length) match.periods_score = info.periodsScore;
   if (Number.isFinite(info.enabledOddsCount)) match.odds_count = info.enabledOddsCount;
   if (info.stats && Object.keys(info.stats).length) match.stats = mergeTeamStats(match.stats,info.stats,{observedAt:at});
-  const preservePreciseClock=hasClock&&info.matchTimeHasSeconds===false&&
-    match.match_time_has_seconds===true;
+  const preservePreciseClock=hasClock&&shouldPreservePreciseClock(match,info);
   if (hasClock&&!preservePreciseClock) {
     match.match_time_ms = info.matchTimeMs;
     match.clock_at = info.providerClockAt && Number.isFinite(Date.parse(info.providerClockAt)) ? new Date(info.providerClockAt) : at;
   }
   if (info.matchTimeHasSeconds===true) match.match_time_has_seconds=true;
-  else if(info.matchTimeHasSeconds===false&&match.match_time_has_seconds!==true)
+  else if(hasClock&&info.matchTimeHasSeconds===false&&!preservePreciseClock)
     match.match_time_has_seconds=false;
   if (typeof info.feedStatus === 'string') {
     match.feed_status = info.feedStatus;

@@ -4,7 +4,10 @@ import {PGlite} from '@electric-sql/pglite';
 import {LEDGER_SQL} from '../server/ledger/schema.mjs';
 import {projectZizobetHistory,createZizobetHistoryArchive,createObservedZizobetTimelineArchive} from '../server/ledger/zizobet-match-history.mjs';
 import {normalizeLiveFrame} from '../server/ledger/live-observation-store.mjs';
-import {startZizoFeed,timelineCounterMismatches} from '../server/zizobet-feed.mjs';
+import {startZizoFeed,timelineCounterMismatches,liveTimelineRetryDelay} from '../server/zizobet-feed.mjs';
+assert.equal(liveTimelineRetryDelay(1),10000,'first live Timeline retry is scheduled after 10 seconds');
+assert.equal(liveTimelineRetryDelay(2),25000,'second live Timeline retry is scheduled after 25 seconds');
+assert.equal(liveTimelineRetryDelay(3),60000,'later retries return to the configured history interval');
 import {providerTimeline,mergeProviderTimeline} from '../server/live-event-timeline.mjs';
 
 const game=(score,clock,events,extra={})=>({
@@ -240,7 +243,7 @@ try{
  let at=Date.parse('2026-11-12T13:00:00Z');
  let score='0:0',homeCorners=0,events=[];
  let detailReads=0;
- const publishedInfos=[];
+ const publishedInfos=[],historyCallbacks=[];
  const liveHeader=()=>({
   ID:31,Sport:1,Team1:1,Team2:2,Region:1,Champ:1,
   MatchStatusID:10,Score:score,MatchTime:35,StartTime:'2026-11-12T12:25:00Z',
@@ -261,8 +264,10 @@ try{
  };
  const liveFeed=startZizoFeed({
   autoStart:false,historyEnabled:true,now:()=>at,request,
-  archiveHistory:async()=>({stored:true,confirmedKinds:[]}),
+  archiveHistory:async()=>({stored:true,confirmedKinds:events.length?['goal','corner']:[]}),
   connectMqtt:()=>({setLiveIds(){},stop(){},pause(){},resume(){}}),
+  getWatchedIds:()=>[],
+  onHistoryConfirmed:info=>historyCallbacks.push(info),
   onMatch(){},onInfo:info=>publishedInfos.push(info),onOdds(){}
  });
  try{
@@ -279,18 +284,28 @@ try{
   assert.deepEqual(publishedInfos.at(-1).events,[]);
   at+=5000;
   await liveFeed.tick();
-  assert.equal(detailReads,2,'A mismatch does not cause an unbounded immediate retry');
+  assert.equal(detailReads,2,'The first 10-second retry is not pulled forward by the normal 3-second flush');
+  at+=5000;
+  await liveFeed.tick();
+  assert.equal(detailReads,3,'The first bounded retry runs at 10 seconds');
   events=[
    {id:'goal-31',type:'score_change',gt:36,team:1,player_name:'Scorer'},
    {id:'corner-31',type:'corner_kick',gt:37,team:1}
   ];
-  at+=1000;
+  at+=20000;
   await liveFeed.tick();
-  assert.equal(detailReads,3,'A bounded six-second retry picks up the delayed goal and corner');
+  assert.equal(detailReads,3,'The second retry waits for its 25-second backoff');
+  at+=5000;
+  await liveFeed.tick();
+  assert.equal(detailReads,4,'The second bounded retry picks up the delayed goal and corner');
   assert.deepEqual(publishedInfos.at(-1).events.map(e=>e.type),['goal','corner']);
   assert.deepEqual(publishedInfos.at(-1).events.map(e=>e.minute),[36,37]);
+  assert.ok(historyCallbacks.length>0,'a confirmed Timeline is reconciled even without a pending ticket');
+  assert.equal(historyCallbacks.at(-1).needsTicketEvidence,false,
+   'the all-match chronology callback explicitly carries the absence of ticket evidence');
+  assert.deepEqual(historyCallbacks.at(-1).kinds,['goal','corner']);
   await liveFeed.tick();
-  assert.equal(detailReads,3,'After reconciliation the normal history interval resumes');
+  assert.equal(detailReads,4,'After reconciliation the normal history interval resumes');
  }finally{liveFeed.stop();await liveFeed.drain();}
 }
 

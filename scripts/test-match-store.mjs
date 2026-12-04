@@ -60,9 +60,18 @@ check('poll upsert keeps the clock + anchor', afterPoll.match_time_ms === 282000
 check('poll upsert keeps exact clock-seconds precision', afterPoll.match_time_has_seconds === true);
 const lastExactClockAt=afterPoll.clock_at;
 store.applyInfo({matchId:1,matchTimeMs:2880000,matchTimeHasSeconds:false});
-const minuteOnlyFrame=store.getById(1);
-check('minute-only snapshots do not erase the last exact clock',minuteOnlyFrame.match_time_ms===2820000&&minuteOnlyFrame.clock_at===lastExactClockAt);
-check('seconds stay available after a minute-only partial snapshot',minuteOnlyFrame.match_time_has_seconds===true);
+const nextMinuteFrame=store.getById(1);
+check('a minute-only snapshot advances when the provider minute changes',nextMinuteFrame.match_time_ms===2880000&&nextMinuteFrame.clock_at!==lastExactClockAt);
+check('seconds are marked unavailable after advancing without precise seconds',nextMinuteFrame.match_time_has_seconds===false);
+store.applyInfo({matchId:1,matchTimeMs:2885000,matchTimeHasSeconds:true,feedStatus:'2nd Half'});
+const exactSameMinute=store.getById(1);
+const exactSameMinuteAt=exactSameMinute.clock_at;
+store.applyInfo({matchId:1,matchTimeMs:2880000,matchTimeHasSeconds:false,feedStatus:'2nd Half'});
+const retainedSameMinute=store.getById(1);
+check('minute-only partial frames preserve exact seconds only within the same minute',retainedSameMinute.match_time_ms===2885000&&retainedSameMinute.clock_at===exactSameMinuteAt&&retainedSameMinute.match_time_has_seconds===true);
+store.applyInfo({matchId:1,matchTimeMs:2700000,matchTimeHasSeconds:false,feedStatus:'Half-time'});
+const halfTimeFrame=store.getById(1);
+check('half-time phase changes reset a stale precise clock',halfTimeFrame.match_time_ms===2700000&&halfTimeFrame.match_time_has_seconds===false);
 check('poll upsert keeps stats', afterPoll.stats?.[111]?.corners === 3);
 check('poll upsert keeps score_at', afterPoll.score_at instanceof Date);
 
