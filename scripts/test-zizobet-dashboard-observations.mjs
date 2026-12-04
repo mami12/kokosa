@@ -484,17 +484,19 @@ const varGoal=db.observations.find(row=>row.match_id===8814&&row.kind==='goal');
 const varFact=db.facts.find(row=>row.dashboard_observation_id===varGoal.id);
 assert.equal(varGoal.status,'provisional',
  'a single unchanged snapshot must leave an event provisional');
+assert.equal(varFact,undefined,
+ 'a still-provisional Dashboard event is not promoted into an active settlement fact');
 await snapshot(8814,65,1,{home:0,away:0},{corner:{home:0,away:0}});
 assert.equal(varGoal.status,'reversed',
  'a correction received before the stable window retracts the provisional event without a false conflict');
-assert.equal(varFact.active,false);
+assert.equal(varFact,undefined);
 const emptyTimeline=await confirmZizobetDashboardObservationsFromTimeline(8814,[],{
  database:db,confirmedKinds:['goal'],now:()=>new Date(at(70))
 });
 assert.equal(emptyTimeline.conflicts,1);
 assert.equal(varGoal.status,'reversed');
 assert.equal(varGoal.retraction_reason,'timeline_confirms_dashboard_reversal');
-assert.equal(varFact.active,false);
+assert.equal(varFact,undefined);
 assert.equal(db.coverage.find(row=>row.match_id===8814&&row.kind==='goal')?.count_home,0);
 
 // A replacement event with the same counter ordinal must attach to the newer
@@ -506,7 +508,8 @@ const oldGoal=db.observations.find(row=>row.match_id===8815&&row.kind==='goal');
 const oldFact=db.facts.find(row=>row.dashboard_observation_id===oldGoal.id);
 await snapshot(8815,65,1,{home:0,away:0},{corner:{home:0,away:0}});
 assert.equal(oldGoal.status,'reversed');
-assert.equal(oldFact.active,false);
+assert.equal(oldFact,undefined,
+ 'a Dashboard event retracted before stability never becomes a settlement fact');
 await snapshot(8815,75,75,{home:1,away:0},{corner:{home:0,away:0}});
 await snapshot(8815,76,76,{home:1,away:0},{corner:{home:0,away:0}});
 const newGoal=db.observations.filter(row=>row.match_id===8815&&row.kind==='goal'&&row.id!==oldGoal.id)
@@ -753,14 +756,17 @@ assert.equal(retractedCard.status,'provisional',
 await snapshot(8816,65,1,{home:0,away:0},{
  yellow:{home:0,away:0},red:{home:0,away:0}
 });
-assert.equal(retractedCard.status,'conflict');
-assert.equal(retractedCardFact.active,false);
+assert.equal(retractedCard.status,'reversed',
+ 'a card corrected before the stable window is reversed rather than treated as a confirmed conflict');
+assert.equal(retractedCardFact,undefined,
+ 'a provisional card event is not a settlement fact before stable confirmation');
 const cardRetraction=await confirmZizobetDashboardObservationsFromTimeline(8816,[],{
  database:db,confirmedKinds:['card'],now:()=>new Date(at(70))
 });
 assert.equal(cardRetraction.conflicts,1);
 assert.equal(retractedCard.status,'reversed');
-assert.equal(retractedCardFact.active,false);
+assert.equal(retractedCardFact,undefined,
+ 'a provisional card event is not a settlement fact before stable confirmation');
 
 // 15. Backup adapters preserve known penalty/own-goal flags but keep unknown data null.
 const backupMethodRows=backupIncidents({events:[
