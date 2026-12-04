@@ -591,7 +591,8 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
   if(historyEnabled){
    const interval=Math.max(30000,Number(process.env.ZIZO_HISTORY_REFRESH_MS)||60000);
    const batch=Math.max(1,Math.min(8,Number(process.env.ZIZO_HISTORY_PER_FLUSH)||4));
-   const bootstrapLimit=Math.max(1,Math.min(8,Number(process.env.ZIZO_HISTORY_BOOTSTRAP_PER_FLUSH)||4));
+   // Bootstrap and round-robin history details share one per-flush budget.
+   const bootstrapLimit=Math.max(1,Math.min(8,batch,Number(process.env.ZIZO_HISTORY_BOOTSTRAP_PER_FLUSH)||4));
    const bootstrapDue=[...historyBootstrapIds].filter(id=>games.get(id)?.live&&
      now()>=(historyBootstrapNextAt.get(id)??0)).slice(0,bootstrapLimit);
    for(const id of bootstrapDue){
@@ -607,7 +608,8 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
     now()-Math.max(e.seenAt??0,e.verifiedAt??0)<retentionMs&&
     now()>=(historyPollAt.get(id)??0))
     .sort((a,b)=>(historyPollAt.get(a[0])??0)-(historyPollAt.get(b[0])??0));
-   for(const [id] of due.slice(0,batch)){
+   const remainingHistoryBudget=Math.max(0,batch-bootstrapDue.length);
+   for(const [id] of due.slice(0,remainingHistoryBudget)){
     historyPollAt.set(id,now()+interval);
     if(!ids.has(id)){ids.add(id);historyOnlyIds.add(id);}
    }
