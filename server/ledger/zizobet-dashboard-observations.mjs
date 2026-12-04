@@ -470,15 +470,22 @@ export async function archiveZizobetDashboardObservation(payload,{database=pool}
   };
   const confirmStable=async(kind,team,color,currentCount)=>{
    if(!Number.isSafeInteger(currentCount))return;
+   // Require five unchanged follow-up snapshots and at least 25 seconds since
+   // the first observation before calling a Dashboard delta stable. This gives
+   // delayed VAR/stat corrections time to arrive before financial evidence is promoted.
    await client.query(`update app_zizobet_dashboard_observation
     set stable_snapshot_count=stable_snapshot_count+1,
-     status='confirmed-by-stable-dashboard',
-     confirmation_source='ZIZOBET_DASHBOARD_STABLE_SNAPSHOT',
+     status=case when stable_snapshot_count+1 >= $7
+       and $5::timestamptz-observed_at >= interval '25 seconds'
+       then 'confirmed-by-stable-dashboard' else status end,
+     confirmation_source=case when stable_snapshot_count+1 >= $7
+       and $5::timestamptz-observed_at >= interval '25 seconds'
+       then 'ZIZOBET_DASHBOARD_STABLE_SNAPSHOT' else confirmation_source end,
      updated_at=$5
     where match_id=$1 and observation_type='event' and kind=$2 and team=$3
      and coalesce(card_color,'')=coalesce($4,'')
      and counter_ordinal<=$6 and observed_at<$5 and status='provisional'`,
-    [matchId,kind,team,color,observed,currentCount]);
+    [matchId,kind,team,color,observed,currentCount,5]);
   };
   const applyDelta=async(kind,team,color,before,after)=>{
    if(!Number.isSafeInteger(before)||!Number.isSafeInteger(after)||before===after)return;

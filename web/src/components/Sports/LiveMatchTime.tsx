@@ -8,7 +8,7 @@ export default function LiveMatchTime({ minute=0, second=0, period, seconds=fals
   const [now,setNow]=useState(Date.now());
   useEffect(()=>{anchor.current={minute,second,at:Date.now()};setNow(Date.now());},[minute,second,period]);
   useEffect(()=> {
-    if (/^(?:HT|FT|Break Time|Half Time|Ended)$/i.test(period??'')) return;
+    if (/\b(?:HT|FT|half[\s-]*time|break[\s-]*time|pushim|ended|full[\s-]*time)\b/i.test(period??'')) return;
     const timer=window.setInterval(()=>setNow(Date.now()),1000);
     return ()=>window.clearInterval(timer);
   },[period]);

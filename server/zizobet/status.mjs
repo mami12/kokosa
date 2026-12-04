@@ -38,6 +38,11 @@ export function classifyZizobetPhase({phaseLabel='',feedStatus='',clockMinute=nu
  if(secondExtra.test(label))return 'extra_time_2';
  if(/\b(?:aet|after\s+extra\s+time|extra\s*time|after\s+et)\b/i.test(label))
   return 'extra_time';
+ // Explicit provider phase labels beat a rounded/minute-only clock. In
+ // particular, 45+ stoppage can be rounded to 46 while still in the first half.
+ if(/\b(?:2nd|second)\s*(?:half|period)\b|\b(?:2h|h2)\b|secondhalf/.test(label))return 'second';
+ if(/\b(?:1st|first)\s*(?:half|period)\b|\b(?:1h|h1)\b|firsthalf/.test(label))return 'first';
+ if(/\b(?:ht|half[\s-]*time|break[\s-]*time|pushim)\b/.test(label))return previousPhase==='second'?'second':'first';
  const minute=Number(clockMinute);
  return Number.isFinite(minute)&&minute>=46?'second':'first';
 }

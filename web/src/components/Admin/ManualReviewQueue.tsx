@@ -77,6 +77,7 @@ type DashboardObservation = {
   eventMinute: number | null;
   eventSeconds: number | null;
   providerEventId?: string | null;
+  reason?: string | null;
   playerName?: string | null;
   supplementalPlayerName?: string | null;
   supplementalActorProvider?: string | null;
@@ -626,6 +627,21 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                       : observation.cardColor === 'yellow' ? 'Kartoni i verdhë' : 'Karton')
                     : observation.kind;
               const aggregateCorrection = observation.observationType === 'aggregate_dashboard_correction';
+              const timelineProof = coverage.find(entry => String(entry.provider ?? '').toLowerCase() === 'zizobet' && entry.kind === observation.kind);
+              const dashboardProof = coverage.find(entry => String(entry.provider ?? '').toLowerCase() === 'zizobet-dashboard' && entry.kind === observation.kind);
+              const timelineSideCount = timelineProof ? asNumber(observation.team === 'home' ? timelineProof.countHome : timelineProof.countAway) : null;
+              const timelineExpectedCount = observation.kind === 'card'
+                ? observation.cardColor ? null
+                  : asNumber(observation.team === 'home' ? dashboardProof?.dashboardCountHome : dashboardProof?.dashboardCountAway)
+                : asNumber(observation.afterCount);
+              const timelineGap = aggregateCorrection && timelineSideCount !== null && timelineExpectedCount !== null
+                ? timelineExpectedCount - timelineSideCount : null;
+              const aggregateReasons: Record<string, string> = {
+                first_dashboard_snapshot_has_no_zero_baseline: 'Monitorimi filloi pasi ndeshja ishte live; nuk ekzistonte një snapshot fillestar me zero.',
+                dashboard_counter_baseline_missing: 'Snapshot-i paraardhës i Dashboard-it nuk kishte këtë numërues.',
+                dashboard_counter_jump_missing_intermediate_snapshots: 'Numëruesi u rrit me disa njësi ndërmjet snapshot-eve; minutat individuale nuk mund të nxirren.',
+                counter_decreased_without_matching_dashboard_event: 'Numëruesi u ul pa një ngjarje individuale përkatëse në arkiv.',
+              };
               const shootoutBase = observation.team === 'home'
                 ? item.penaltyShootoutResult?.baseHomeScore : item.penaltyShootoutResult?.baseAwayScore;
               const shootoutOrdinal = observation.phase === 'penalties' && shootoutBase != null
@@ -664,6 +680,18 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                         Numëruesi: {observation.beforeCount ?? '—'} → {observation.afterCount ?? '—'}.
                         Ngjarjet individuale nuk u hamendësuan.
                       </span>
+                    )}
+                    {aggregateCorrection && observation.reason && (
+                      <span className="text-text-secondary">Arsyeja: {aggregateReasons[observation.reason] ?? observation.reason}</span>
+                    )}
+                    {aggregateCorrection && timelineSideCount !== null && timelineExpectedCount !== null && (
+                      <span className={timelineGap === 0 && timelineProof?.complete === true ? 'text-emerald-200' : 'text-amber-200'}>
+                        Timeline: {timelineSideCount}/{timelineExpectedCount} {coverageLabels[observation.kind] ?? observation.kind}
+                        {timelineGap > 0 ? ` · mungojnë ${timelineGap}` : timelineGap < 0 ? ` · ${Math.abs(timelineGap)} më shumë se Dashboard-i` : timelineProof?.complete !== true ? ' · totali përputhet, por kronologjia nuk është konfirmuar' : ' · përputhet'}.
+                      </span>
+                    )}
+                    {aggregateCorrection && (timelineSideCount === null || timelineExpectedCount === null) && (
+                      <span className="text-amber-200">Timeline: nuk ka ende numërues të krahasueshëm për këtë kategori.</span>
                     )}
                     {observation.phase && <span className="text-text-secondary">Faza: {eventPhaseLabel(observation.phase)}</span>}
                     {observation.retractionReason && (

@@ -8,6 +8,7 @@
  * Run: node scripts/test-match-store.mjs
  */
 import * as store from '../server/match-store.mjs';
+import * as clockStore from '../server/match-store.mjs?clock-regression';
 
 let failures = 0;
 const check = (label, ok, detail = '') => {
@@ -58,11 +59,25 @@ const afterPoll = store.getById(1);
 check('poll upsert keeps the score', afterPoll.home_score === 2 && afterPoll.away_score === 1, `${afterPoll.home_score}-${afterPoll.away_score}`);
 check('poll upsert keeps the clock + anchor', afterPoll.match_time_ms === 2820000 && afterPoll.clock_at instanceof Date);
 check('poll upsert keeps exact clock-seconds precision', afterPoll.match_time_has_seconds === true);
-const lastExactClockAt=afterPoll.clock_at;
-store.applyInfo({matchId:1,matchTimeMs:2880000,matchTimeHasSeconds:false});
-const minuteOnlyFrame=store.getById(1);
-check('minute-only snapshots do not erase the last exact clock',minuteOnlyFrame.match_time_ms===2820000&&minuteOnlyFrame.clock_at===lastExactClockAt);
-check('seconds stay available after a minute-only partial snapshot',minuteOnlyFrame.match_time_has_seconds===true);
+// Run clock-specific regressions in an isolated module instance so these
+// clock mutations cannot alter the later stats-only baseline assertions.
+clockStore.clear();
+clockStore.upsert([mkRow({match_id:505})]);
+clockStore.applyInfo({matchId:505,matchTimeMs:2820000,matchTimeHasSeconds:true,feedStatus:'2nd Half'});
+const lastExactClockAt=clockStore.getById(505).clock_at;
+clockStore.applyInfo({matchId:505,matchTimeMs:2880000,matchTimeHasSeconds:false});
+const nextMinuteFrame=clockStore.getById(505);
+check('a minute-only snapshot advances when the provider minute changes',nextMinuteFrame.match_time_ms===2880000&&nextMinuteFrame.clock_at!==lastExactClockAt);
+check('seconds are marked unavailable after advancing without precise seconds',nextMinuteFrame.match_time_has_seconds===false);
+clockStore.applyInfo({matchId:505,matchTimeMs:2885000,matchTimeHasSeconds:true,feedStatus:'2nd Half'});
+const exactSameMinute=clockStore.getById(505);
+const exactSameMinuteAt=exactSameMinute.clock_at;
+clockStore.applyInfo({matchId:505,matchTimeMs:2880000,matchTimeHasSeconds:false,feedStatus:'2nd Half'});
+const retainedSameMinute=clockStore.getById(505);
+check('minute-only partial frames preserve exact seconds only within the same minute',retainedSameMinute.match_time_ms===2885000&&retainedSameMinute.clock_at===exactSameMinuteAt&&retainedSameMinute.match_time_has_seconds===true);
+clockStore.applyInfo({matchId:505,matchTimeMs:2700000,matchTimeHasSeconds:false,feedStatus:'Half-time'});
+const halfTimeFrame=clockStore.getById(505);
+check('half-time phase changes reset a stale precise clock',halfTimeFrame.match_time_ms===2700000&&halfTimeFrame.match_time_has_seconds===false);
 check('poll upsert keeps stats', afterPoll.stats?.[111]?.corners === 3);
 check('poll upsert keeps score_at', afterPoll.score_at instanceof Date);
 

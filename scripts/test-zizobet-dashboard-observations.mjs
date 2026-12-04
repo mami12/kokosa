@@ -1,6 +1,12 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
 import {classifyZizobetPhase,isAwaitingZizobetPenalty,isFinalZizobetMatch,shouldProcessFinalHistoryDetail} from '../server/zizobet/status.mjs';
+assert.equal(classifyZizobetPhase({phaseLabel:'1st Half',clockMinute:46}),'first',
+ 'explicit first-half status wins over a rounded minute 46 clock');
+assert.equal(classifyZizobetPhase({phaseLabel:'2nd Half',clockMinute:45}),'second',
+ 'explicit second-half status wins over a stale minute 45 clock');
+assert.equal(classifyZizobetPhase({phaseLabel:'Half-time',clockMinute:45}),'first',
+ 'half-time keeps the phase that just ended');
 import {enrichDashboardActors} from '../server/stats-providers/primary-actor-enrichment.mjs';
 import {backupIncidents} from '../server/stats-providers/supplemental-incidents.mjs';
 import {infoOf,mergeDashboardCounterPair} from '../server/zizobet/normalize.mjs';
@@ -263,15 +269,18 @@ function fakeDatabase(){
      return {rowCount:row?1:0,rows:[]};
     }
     if(sql.includes("stable_snapshot_count=stable_snapshot_count+1")){
-     const [matchId,kind,team,color,updatedAt,ordinal]=args;
+     const [matchId,kind,team,color,updatedAt,ordinal,minimumSnapshots]=args;
      const changed=observations.filter(row=>row.match_id===Number(matchId)&&
       row.observation_type==='event'&&row.kind===kind&&row.team===team&&
       (row.card_color??'')===(color??'')&&row.counter_ordinal<=ordinal&&
       row.status==='provisional'&&Date.parse(row.observed_at)<Date.parse(updatedAt));
      for(const row of changed){
-      row.status='confirmed-by-stable-dashboard';
-      row.confirmation_source='ZIZOBET_DASHBOARD_STABLE_SNAPSHOT';
       row.stable_snapshot_count=(row.stable_snapshot_count??0)+1;
+      if(row.stable_snapshot_count>=minimumSnapshots&&
+         Date.parse(updatedAt)-Date.parse(row.observed_at)>=25000){
+       row.status='confirmed-by-stable-dashboard';
+       row.confirmation_source='ZIZOBET_DASHBOARD_STABLE_SNAPSHOT';
+      }
       row.updated_at=updatedAt;
      }
      return {rowCount:changed.length,rows:changed.map(row=>({id:row.id}))};
@@ -448,11 +457,19 @@ assert.equal(new Date(provisionalVar.retracted_at).toISOString(),at(90));
 await snapshot(8808,0,0,{home:0,away:0},{corner:{home:0,away:0}});
 await snapshot(8808,60,1,{home:0,away:0},{corner:{home:1,away:0}});
 await snapshot(8808,75,1,{home:0,away:0},{corner:{home:1,away:0}});
+const earlyStableCorner=db.observations.find(row=>row.match_id===8808&&row.kind==='corner');
+assert.equal(earlyStableCorner.status,'provisional',
+ 'one unchanged follow-up snapshot must not confirm the Dashboard event');
+await snapshot(8808,90,1,{home:0,away:0},{corner:{home:1,away:0}});
+await snapshot(8808,105,1,{home:0,away:0},{corner:{home:1,away:0}});
+await snapshot(8808,120,1,{home:0,away:0},{corner:{home:1,away:0}});
+await snapshot(8808,135,1,{home:0,away:0},{corner:{home:1,away:0}});
 const stableCorner=db.observations.find(row=>row.match_id===8808&&row.kind==='corner');
 const stableFact=db.facts.find(row=>row.dashboard_observation_id===stableCorner.id);
+assert.equal(stableCorner.stable_snapshot_count,5);
 assert.equal(stableCorner.status,'confirmed-by-stable-dashboard');
 assert.ok(stableFact?.active,JSON.stringify({stableCorner,facts:db.facts.filter(row=>row.match_id===8808),observations:db.observations.filter(row=>row.match_id===8808)}));
-await snapshot(8808,90,1,{home:0,away:0},{corner:{home:0,away:0}});
+await snapshot(8808,150,1,{home:0,away:0},{corner:{home:0,away:0}});
 assert.equal(stableCorner.status,'conflict');
 assert.equal(stableFact.active,false,'reversed Dashboard fact must not remain settleable');
 assert.equal(db.coverage.find(row=>row.match_id===8808&&row.kind==='corner')?.confirmed_at,null,
@@ -465,17 +482,21 @@ await snapshot(8814,60,1,{home:1,away:0},{corner:{home:0,away:0}});
 await snapshot(8814,61,1,{home:1,away:0},{corner:{home:0,away:0}});
 const varGoal=db.observations.find(row=>row.match_id===8814&&row.kind==='goal');
 const varFact=db.facts.find(row=>row.dashboard_observation_id===varGoal.id);
-assert.equal(varGoal.status,'confirmed-by-stable-dashboard');
+assert.equal(varGoal.status,'provisional',
+ 'a single unchanged snapshot must leave an event provisional');
+assert.equal(varFact,undefined,
+ 'a still-provisional Dashboard event is not promoted into an active settlement fact');
 await snapshot(8814,65,1,{home:0,away:0},{corner:{home:0,away:0}});
-assert.equal(varGoal.status,'conflict');
-assert.equal(varFact.active,false);
+assert.equal(varGoal.status,'reversed',
+ 'a correction received before the stable window retracts the provisional event without a false conflict');
+assert.equal(varFact,undefined);
 const emptyTimeline=await confirmZizobetDashboardObservationsFromTimeline(8814,[],{
  database:db,confirmedKinds:['goal'],now:()=>new Date(at(70))
 });
 assert.equal(emptyTimeline.conflicts,1);
 assert.equal(varGoal.status,'reversed');
 assert.equal(varGoal.retraction_reason,'timeline_confirms_dashboard_reversal');
-assert.equal(varFact.active,false);
+assert.equal(varFact,undefined);
 assert.equal(db.coverage.find(row=>row.match_id===8814&&row.kind==='goal')?.count_home,0);
 
 // A replacement event with the same counter ordinal must attach to the newer
@@ -486,8 +507,9 @@ await snapshot(8815,61,1,{home:1,away:0},{corner:{home:0,away:0}});
 const oldGoal=db.observations.find(row=>row.match_id===8815&&row.kind==='goal');
 const oldFact=db.facts.find(row=>row.dashboard_observation_id===oldGoal.id);
 await snapshot(8815,65,1,{home:0,away:0},{corner:{home:0,away:0}});
-assert.equal(oldGoal.status,'conflict');
-assert.equal(oldFact.active,false);
+assert.equal(oldGoal.status,'reversed');
+assert.equal(oldFact,undefined,
+ 'a Dashboard event retracted before stability never becomes a settlement fact');
 await snapshot(8815,75,75,{home:1,away:0},{corner:{home:0,away:0}});
 await snapshot(8815,76,76,{home:1,away:0},{corner:{home:0,away:0}});
 const newGoal=db.observations.filter(row=>row.match_id===8815&&row.kind==='goal'&&row.id!==oldGoal.id)
@@ -729,18 +751,22 @@ await snapshot(8816,61,1,{home:0,away:0},{
 const retractedCard=db.observations.find(row=>row.match_id===8816&&row.kind==='card'&&row.card_color==='yellow');
 const retractedCardFact=db.facts.find(row=>row.dashboard_observation_id===retractedCard.id);
 assert.ok(retractedCard);
-assert.equal(retractedCard.status,'confirmed-by-stable-dashboard');
+assert.equal(retractedCard.status,'provisional',
+ 'a single follow-up card snapshot must remain provisional');
 await snapshot(8816,65,1,{home:0,away:0},{
  yellow:{home:0,away:0},red:{home:0,away:0}
 });
-assert.equal(retractedCard.status,'conflict');
-assert.equal(retractedCardFact.active,false);
+assert.equal(retractedCard.status,'reversed',
+ 'a card corrected before the stable window is reversed rather than treated as a confirmed conflict');
+assert.equal(retractedCardFact,undefined,
+ 'a provisional card event is not a settlement fact before stable confirmation');
 const cardRetraction=await confirmZizobetDashboardObservationsFromTimeline(8816,[],{
  database:db,confirmedKinds:['card'],now:()=>new Date(at(70))
 });
 assert.equal(cardRetraction.conflicts,1);
 assert.equal(retractedCard.status,'reversed');
-assert.equal(retractedCardFact.active,false);
+assert.equal(retractedCardFact,undefined,
+ 'a provisional card event is not a settlement fact before stable confirmation');
 
 // 15. Backup adapters preserve known penalty/own-goal flags but keep unknown data null.
 const backupMethodRows=backupIncidents({events:[
