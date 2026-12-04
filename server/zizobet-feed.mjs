@@ -372,11 +372,12 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    if(previous?.live&&(previous.row.status==='ended'||startedAt<(versions.get(r.match_id)??0)))return;
    if(Array.isArray(previous?.row?.raw?.eventTimeline))r.raw={...r.raw,eventTimeline:previous.row.raw.eventTimeline};
    const hadLive=previous?.live;
-   if(!hadLive){historyBootstrapIds.add(id);historyBootstrapNextAt.set(id,0);}
+   if(historyEnabled&&!hadLive){historyBootstrapIds.add(id);historyBootstrapNextAt.set(id,0);}
    // For a newly discovered live fixture, wait for its immediate full detail
    // snapshot before archiving the first Dashboard baseline. The lightweight
-   // header may not include every counter yet.
-   if(hadLive&&!historyBootstrapIds.has(id))observeHeaderEvents(id,r,g);
+   // header may not include every counter yet. If history archiving is disabled,
+   // preserve the ordinary header-observation behavior.
+   if(!historyEnabled||hadLive&&!historyBootstrapIds.has(id))observeHeaderEvents(id,r,g);
    const entry=previous??{};entry.row=r;entry.raw={...entry.raw,...g};entry.live=true;
    entry.seenAt=now();delete entry.transitionAt;transitions.delete(id);games.set(id,entry);
    if(hadLive&&fullObserved.has(id)&&r.status!=='ended'){

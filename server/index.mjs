@@ -1450,6 +1450,9 @@ installGracefulShutdown({
   },
   async waitForBackground() {
     await collector?.drain?.();
+    // FIFO tasks that are queued behind an active write are not yet in the
+    // generic background-task set. Drain them explicitly before closing DB.
+    await scheduleZizobetDashboardArchive.whenIdle();
     while (backgroundTasks.size || collector?.state.running || settlementBusy || flushing || socketTasks) {
       await new Promise(resolve => setTimeout(resolve, 20));
     }

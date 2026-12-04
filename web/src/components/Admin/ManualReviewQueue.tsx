@@ -631,7 +631,8 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
               const dashboardProof = coverage.find(entry => String(entry.provider ?? '').toLowerCase() === 'zizobet-dashboard' && entry.kind === observation.kind);
               const timelineSideCount = timelineProof ? asNumber(observation.team === 'home' ? timelineProof.countHome : timelineProof.countAway) : null;
               const timelineExpectedCount = observation.kind === 'card'
-                ? asNumber(observation.team === 'home' ? dashboardProof?.dashboardCountHome : dashboardProof?.dashboardCountAway)
+                ? observation.cardColor ? null
+                  : asNumber(observation.team === 'home' ? dashboardProof?.dashboardCountHome : dashboardProof?.dashboardCountAway)
                 : asNumber(observation.afterCount);
               const timelineGap = aggregateCorrection && timelineSideCount !== null && timelineExpectedCount !== null
                 ? timelineExpectedCount - timelineSideCount : null;

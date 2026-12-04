@@ -293,12 +293,12 @@ export function knownIds(ids = []) {
 const normalizedClockPhase=value=>{
   const label=String(value??'').trim().toLowerCase();
   if(!label)return null;
-  if(/\\b(?:ht|half[\\s-]*time|break[\\s-]*time|pushim)\\b/.test(label))return 'break';
-  if(/\\b(?:ft|full[\\s-]*time|ended|finished)\\b/.test(label))return 'finished';
+  if(/\b(?:ht|half[\s-]*time|break[\s-]*time|pushim)\b/.test(label))return 'break';
+  if(/\b(?:ft|full[\s-]*time|ended|finished)\b/.test(label))return 'finished';
   if(/penalt|shootout/.test(label))return 'penalties';
-  if(/extra[\\s-]*time|\\baet\\b/.test(label))return 'extra-time';
-  if(/\\b(?:2nd|second)\\s*(?:half|period)\\b|\\b(?:2h|h2)\\b|secondhalf/.test(label))return 'second';
-  if(/\\b(?:1st|first)\\s*(?:half|period)\\b|\\b(?:1h|h1)\\b|firsthalf/.test(label))return 'first';
+  if(/extra[\s-]*time|\baet\b/.test(label))return 'extra-time';
+  if(/\b(?:2nd|second)\s*(?:half|period)\b|\b(?:2h|h2)\b|secondhalf/.test(label))return 'second';
+  if(/\b(?:1st|first)\s*(?:half|period)\b|\b(?:1h|h1)\b|firsthalf/.test(label))return 'first';
   return null;
 };
 export function shouldPreservePreciseClock(match,info){
