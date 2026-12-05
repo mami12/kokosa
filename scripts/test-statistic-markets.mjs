@@ -350,12 +350,12 @@ try{
  stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];assert.equal(stored.statistics.fouls.home,9,'settledstats cannotbe silently rewritten');
  // Explicit extra-time aggregates read a different period bucket. A standard
  // Total Cards line remains on the regular-time bucket.
- const phaseTotals={statistics:{
+ const phaseTotals={source:'WINBEAST_FEEDCONSTRUCT',statistics:{
   cards:{home:1,away:1},yellow:{home:1,away:1},red:{home:0,away:0},
   periods:{extraTime:{
    corners:{home:2,away:2},cards:{home:1,away:1},
    yellow:{home:1,away:1},red:{home:0,away:0},
-   _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:true}
+   _evidence:{source:'WINBEAST_FEEDCONSTRUCT_PERIOD_DELTA',confirmed:true}
   }}
  }};
  const standardCards={market_name:'Total Cards',line:'2.5',outcome_name:'Under 2.5'};
