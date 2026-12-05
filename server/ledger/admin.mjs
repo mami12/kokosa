@@ -843,6 +843,32 @@ const matchDetail = guard(async (req, res) => {
 adminRouter.get('/admin/matches/:id', ...admin, matchDetail);
 adminRouter.get('/manager/matches/:id', ...manager, matchDetail);
 
+// Winbeast + FeedConstruct are the sole automated event-timeline evidence pair.
+// Registration fetches both provider payloads and validates their common match
+// URN, provider team IDs, home/away direction and the current Kokosa fixture.
+adminRouter.get('/admin/matches/:id/sporting-provider-mapping', ...admin, guard(async(req,res)=>{
+ const mapping=await loadWinbeastFeedConstructMapping(req.params.id);
+ res.json({mapping:mapping??null,configured:!!mapping});
+}));
+adminRouter.post('/admin/matches/:id/sporting-provider-mapping', ...admin, guard(async(req,res)=>{
+ try{
+  const mapping=await registerWinbeastFeedConstructMapping(req.params.id,{
+   winbeastMatchId:req.body?.winbeastMatchId,
+   feedConstructMatchId:req.body?.feedConstructMatchId
+  },{actorId:req.user?.id});
+  res.json({saved:true,mapping});
+ }catch(error){
+  res.status(error.status??502).json({
+   error:String(error.message??'SPORTING_MAPPING_FAILED'),
+   message:'Mapping-u nuk u ruajt. Kontrolli i identitetit të ndeshjes ose i burimeve dështoi.'
+  });
+ }
+}));
+adminRouter.delete('/admin/matches/:id/sporting-provider-mapping', ...admin, guard(async(req,res)=>{
+ const deleted=await deleteWinbeastFeedConstructMapping(req.params.id);
+ res.json({deleted});
+}));
+
 adminRouter.post('/admin/markets/bulk-suspend', ...admin, guard(async (req, res) => {
   const country = String(req.body?.country ?? '').trim();
   const competitionId = String(req.body?.competitionId ?? '').trim();
