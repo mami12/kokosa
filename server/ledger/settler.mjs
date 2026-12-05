@@ -1954,16 +1954,17 @@ export async function updatePendingLine(lineId,status,ticketId,{database=pool,se
 function settlementAuditForLine(line,result,status){
  const fields=settlementStatisticFields(line),review=result?.statistics_review??{};
  const statistics={};
- const primarySource=String(result?.source??'UNKNOWN').toUpperCase();
+ const canonicalSource=value=>String(value??'').trim().toUpperCase().replace(/[-\s]+/g,'_');
+ const primarySource=canonicalSource(result?.source??'UNKNOWN');
  const eventKind=String(line?.live_contract?.event??'');
- const eventSources=eventKind?(result?._settlementEventSources?.[eventKind]??[]):[];
- const penaltySource=String(result?.penaltyShootout?.source??'').toUpperCase();
- const halfTimeSource=String(result?._halfTimeEvidenceSource??'').toUpperCase();
+ const eventSources=eventKind?(result?._settlementEventSources?.[eventKind]??[]).map(canonicalSource):[];
+ const penaltySource=canonicalSource(result?.penaltyShootout?.source);
+ const halfTimeSource=canonicalSource(result?._halfTimeEvidenceSource);
  const sources=new Set([primarySource,...eventSources,penaltySource,halfTimeSource]);
  for(const field of fields){
   const stat=result?.statistics?.[field]??(field==='corners'?{home:result?.corners_home,away:result?.corners_away}:field==='cards'?{home:result?.cards_home,away:result?.cards_away}:null);
   const providerFacts=result?._settlementSources?.[field]??[];
-  for(const item of providerFacts)sources.add(typeof item==='string'?item:String(item?.provider??''));
+  for(const item of providerFacts)sources.add(canonicalSource(typeof item==='string'?item:item?.provider));
   statistics[field]={value:stat??null,sources:providerFacts,
    consensus:review.consensus?.[field]??null,conflict:review.conflicts?.[field]??null};
  }
