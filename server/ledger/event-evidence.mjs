@@ -165,8 +165,10 @@ export function gradeEventLine(line,result){
  if(!needsEvents(line))return undefined;
  if(isCardSettlementMarket(line)&&hasYellowRedCardManualReview(result?.event_evidence))return null;
  const evidence=result?.event_evidence;
+ if(isCardSettlementMarket(line)&&evidence?.cardsReconciled!==true)return null;
  const candidates=[evidence,...(evidence?.alternatives??[])].filter(item=>
-  isVerifiedWinbeastFeedConstructEvidence(item)&&item.zizobetReconciled===true);
+  isVerifiedWinbeastFeedConstructEvidence(item)&&item.zizobetReconciled===true&&
+  (!isCardSettlementMarket(line)||item.cardsReconciled===true));
  const statuses=new Set(candidates.map(event_evidence=>{
   const score=event_evidence.score??{},counts=event_evidence.counts??{};
   const verifiedResult={
@@ -183,7 +185,8 @@ export function gradeEventLine(line,result){
 function gradeSingleEventLine(line,result){
  if(!needsEvents(line))return undefined;
  const ev=result?.event_evidence;
- if(!isVerifiedWinbeastFeedConstructEvidence(ev)||ev.zizobetReconciled!==true)return null;
+ if(!isVerifiedWinbeastFeedConstructEvidence(ev)||ev.zizobetReconciled!==true||
+    isCardSettlementMarket(line)&&ev.cardsReconciled!==true)return null;
  const contract=eventContract(line),name=contract.name??'',label=String(line.outcome_name??''),key=String(line.outcome_key??'').toLowerCase();
  if(!supportedContract(line))return null;
  if(/extra time|overtime|shootout|early payout|scoring type|scoring method|shots?|fouls?/i.test(name))return null;
