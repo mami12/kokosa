@@ -34,7 +34,7 @@ const isCancelled = row => row.cancelled === true || row.canceled === true ||
   /cancel|overturn|disallow|void|ruled.?out/i.test(String(row.status ?? row.resultStatus ?? ''));
 export function providerEventRows(payload) {
   if (Array.isArray(payload)) return payload;
-  for (const key of ['events','incidents','timeline','matchEvents','data','results','items']) {
+  for (const key of ['events','incidents','timeline','matchEvents','currentMatch','match','data','results','items']) {
     const value = payload?.[key];
     if (Array.isArray(value)) return value;
     if (value && typeof value === 'object') {
@@ -50,7 +50,7 @@ export function providerEventRows(payload) {
 // bc:competitor URN. Side 1 is home and side 2 is away when
 // competition.matchMemberReversed is explicitly false.
 const competitorUrnId = value => {
-  const match = String(value ?? '').match(/^bc:competitor:(\\d+)$/);
+  const match = String(value ?? '').match(/^bc:competitor:(\d+)$/);
   return match?.[1] ?? null;
 };
 const matchUrn = value => String(value ?? '').trim();
@@ -106,11 +106,11 @@ export function resolveFeedConstructMemberMap({ winbeastMatch, feedConstructMatc
 const feedConstructClock = value => {
   if (value == null || value === '') return { minute: null, seconds: null, clock: null };
   const raw = String(value).trim();
-  if (/^00:00:00(?:\\.0+)?$/.test(raw)) return { minute: null, seconds: null, clock: raw };
+  if (/^00:00:00(?:\.0+)?$/.test(raw)) return { minute: null, seconds: null, clock: raw };
   // FeedConstruct serializes its elapsed event clock as HH:MM:SS. Preserve
   // the original clock; only expose a minute when it can be read unambiguously
   // from a zero-hour value. Do not invent a minute from periodId.
-  const match = raw.match(/^(\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d+)?$/);
+  const match = raw.match(/^(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?$/);
   if (!match) return { minute: normalizeMinute(raw), seconds: null, clock: raw };
   const hours = Number(match[1]), minutes = Number(match[2]), seconds = Number(match[3]);
   if (hours !== 0 || minutes > 120 || seconds > 59 || (minutes === 0 && seconds === 0)) {
@@ -119,14 +119,32 @@ const feedConstructClock = value => {
   return { minute: String(minutes), seconds, clock: raw };
 };
 
+export function feedConstructScore(match, memberMap) {
+  const rows = Array.isArray(match?.matchResults) ? match.matchResults : [];
+  const fullTime = rows.filter(row => {
+    const label = String(row?.description ?? row?.matchResultType?.name ?? row?.matchResultType?.description ?? '');
+    return /full.?time.?result/i.test(label);
+  });
+  if (!fullTime.length || !memberMap?.verified) return null;
+  const score = {};
+  for (const row of fullTime) {
+    const member = memberMap.byMatchMemberId?.[String(row?.matchMemberId ?? '')];
+    const value = Number(row?.value);
+    if (!member || !Number.isFinite(value)) continue;
+    score[member.side] = value;
+  }
+  if (!Number.isFinite(score.home) || !Number.isFinite(score.away)) return null;
+  return { home: score.home, away: score.away, source: 'FEEDCONSTRUCT_MATCH_RESULTS' };
+}
+
 export function feedConstructMatchStatistics(payload, memberMap) {
   const rows = providerEventRows(payload);
   const stats = { home: {}, away: {} };
   const aliases = [
-    ['goals', /\\bgoal(s)?\\b/i],
-    ['corners', /\\bcorner(s)?\\b/i],
+    ['goals', /\bgoal(s)?\b/i],
+    ['corners', /\bcorner(s)?\b/i],
     ['shotsOnTarget', /shots? on target/i],
-    ['fouls', /\\bfoul(s)?\\b/i],
+    ['fouls', /\bfoul(s)?\b/i],
     ['yellowCards', /yellow card/i],
     ['redCards', /red card/i]
   ];
@@ -268,7 +286,7 @@ export async function fetchFeedConstructEvidence(providerMatchId, options = {}) 
  * required. Aggregate final statistics may prove count markets, but never event
  * minute/order/period markets without a complete reconciled event list.
  */
-export function buildDualSourceEvidence({ mappingVerified = false, winbeast, feedConstruct } = {}) {
+export function buildDualSourceEvidence({ mappingVerified = false, winbeast, feedConstruct, feedConstructMemberMap } = {}) {
   if (!mappingVerified) return { status: 'UNMAPPED_FIXTURE', settlementEligible: false };
   if (!winbeast || !feedConstruct) return { status: 'SOURCE_MISSING', settlementEligible: false };
   const scoreA = winbeast.score ?? winbeast.result ?? null;
@@ -279,7 +297,7 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
   if (!scoreMatches) return { status: 'FINAL_SCORE_MISMATCH', settlementEligible: false, scoreA, scoreB };
   const winbeastEvents = providerEventRows(winbeast.events ?? winbeast.timeline ?? []);
   const feedConstructEvents = providerEventRows(feedConstruct.events ?? feedConstruct.timeline ?? []);
-  const timeline = reconcileProviderTimelines(winbeastEvents, feedConstructEvents);
+  const timeline = reconcileProviderTimelines(winbeastEvents, feedConstructEvents, { feedConstructMemberMap });
   return {
     status: timeline.status,
     settlementEligible: timeline.status === 'MATCH',
