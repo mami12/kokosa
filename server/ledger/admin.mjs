@@ -855,7 +855,13 @@ adminRouter.post('/admin/matches/:id/sporting-provider-mapping', ...admin, guard
   const mapping=await registerWinbeastFeedConstructMapping(req.params.id,{
    winbeastMatchId:req.body?.winbeastMatchId,
    feedConstructMatchId:req.body?.feedConstructMatchId
-  },{actorId:req.user?.id});
+  },{
+   actorId:req.user?.id,
+   winbeastHeaders:process.env.WINBEAST_API_KEY
+    ?{Authorization:'Bearer '+String(process.env.WINBEAST_API_KEY)}:{},
+   feedConstructHeaders:process.env.FEEDCONSTRUCT_API_KEY
+    ?{'X-API-Key':String(process.env.FEEDCONSTRUCT_API_KEY)}:{}
+  });
   res.json({saved:true,mapping});
  }catch(error){
   res.status(error.status??502).json({
