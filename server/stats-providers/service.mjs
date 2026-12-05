@@ -531,9 +531,12 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const liveRevision=previous.liveSignature===signature
     ?Number(previous.liveCorrectionRevision??1)
     :Math.max(1,Number(previous.liveCorrectionRevision??0)+1);
+   // Publish the live chronology for display even when its event list is
+   // temporarily incomplete. The frame carries timelineComplete=false, so
+   // the verified-live settlement gate cannot use it for a payout.
    const canPublishLive=evidence.matchStatus==='LIVE'&&
     evidence.mappingVerified===true&&evidence.scoreVerified===true&&
-    evidence.timelineComplete===true&&Number.isFinite(evidence.clock);
+    Number.isFinite(evidence.clock);
    // A verified second-half/half-time provider phase closes the first-half
    // betting scope. Reconstruct HT only from FeedConstruct goals with explicit
    // period IDs; never infer the cutoff from a final score or a minute alone.
@@ -600,7 +603,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     const frame={
      source:'winbeast-feedconstruct',
      matchId:Number(id),
-     mappingVerified:true,scoreVerified:true,timelineComplete:true,
+     mappingVerified:true,scoreVerified:true,
+     timelineComplete:evidence.timelineComplete===true,
      clock:Number(evidence.clock),phase:evidence.phase??null,
      ended:false,observedAt:evidence.observedAt,
      correctionRevision:liveRevision,
@@ -616,14 +620,14 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      cardColorsVerified,
      hasYellowRed:evidence.hasYellowRed===true,
      yellowRedCardManualReview:evidence.hasYellowRed===true,
-     coverage:{
+     coverage:evidence.timelineComplete===true?{
       goalThrough:Number(evidence.clock),
       cornerThrough:Number(evidence.clock),
       cardThrough:Number(evidence.clock)
-     },
+     }:{},
      events:(evidence.events??[]).map(event=>({
       id:String(event.id),type:event.type,team:event.team,
-      minute:Number(event.minute),injury:Number(event.injury??0),
+      minute:event.minute==null?null:Number(event.minute),injury:Number(event.injury??0),
       seconds:event.seconds==null?null:Number(event.seconds),
       sequence:event.sequence??null,cardColor:event.cardColor??null,
       phase:event.phase??null,player:event.player??null,
