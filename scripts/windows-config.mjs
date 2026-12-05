@@ -19,12 +19,19 @@ const numberKeys = [
   'PREMATCH_SOON_MIN', 'SUBSCRIBE_PREMATCH_LIMIT',
 ];
 
-/** Create once using exclusive creation. Existing secrets and settings are never rewritten. */
+/** Create once; migrate only the former Windows default port while preserving all other local settings. */
 export async function ensureWindowsEnv({ rootDir = defaultRoot } = {}) {
   const envPath = resolve(rootDir, '.env');
   try {
-    await readFile(envPath);
-    return { created: false, envPath };
+    const existing = await readFile(envPath, 'utf8');
+    // The previous Windows template selected 3001 even though the documented
+    // local address is 3000. Move that legacy default once; retain every other
+    // setting and secret in the user's private .env.
+    if (/^PORT=3001$/m.test(existing)) {
+      await writeFile(envPath, existing.replace(/^PORT=3001$/m, 'PORT=3000'), { mode: 0o600 });
+      return { created: false, migratedPort: true, envPath };
+    }
+    return { created: false, migratedPort: false, envPath };
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
@@ -45,7 +52,7 @@ export async function ensureWindowsEnv({ rootDir = defaultRoot } = {}) {
 export function parseWindowsConfig(source, baseEnv = {}) {
   const saved = parseEnv(source);
   const env = {
-    NODE_ENV: 'production', PORT: '3001', SEED_DEFAULT_ACCOUNTS: 'false',
+    NODE_ENV: 'production', PORT: '3000', SEED_DEFAULT_ACCOUNTS: 'false',
     ...baseEnv, ...saved,
     DB_DRIVER: saved.DB_DRIVER ?? 'postgres',
   };
