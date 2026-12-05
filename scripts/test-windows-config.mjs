@@ -31,12 +31,16 @@ try {
 
   // Existing Windows installs created from the old template are migrated from
   // its incorrect 3001 default without touching secrets or unrelated settings.
-  const legacy = first.replace(/^PORT=3000$/m, 'PORT=3001');
+  const legacy = first.replace(/^PORT=3000$/m, 'PORT=3001')
+    .replaceAll('http://localhost:3000', 'http://localhost:3001')
+    .replaceAll('http://127.0.0.1:3000', 'http://127.0.0.1:3001');
   await writeFile(resolve(root, '.env'), legacy);
   const migrated = await ensureWindowsEnv({ rootDir: root });
   assert.equal(migrated.migratedPort, true);
   const migratedEnv = await readFile(resolve(root, '.env'), 'utf8');
   assert.match(migratedEnv, /^PORT=3000$/m);
+  assert.match(migratedEnv, /^ALLOWED_ORIGINS=.*localhost:3000.*127\\.0\\.0\\.1:3000/m);
+  assert.doesNotMatch(migratedEnv, /localhost:3001|127\\.0\\.0\\.1:3001/);
   assert.equal(parseEnv(migratedEnv).JWT_SECRET, generated.JWT_SECRET);
   assert.equal(parseEnv(migratedEnv).INGEST_TOKEN, generated.INGEST_TOKEN);
 
