@@ -191,241 +191,61 @@ try{
   'Original, stoppage-minute regression, duplicate-corner regression and independent fixture are archived separately');
 }finally{await pg.close();}
 
-// A fixture without a visitor or pending ticket still enters the detail poll.
-const teams=[{ID:1,Name:'Home United',Sport:1},{ID:2,Name:'Away United',Sport:1}];
-const regions=[{ID:1,Name:'England'}],champs=[{ID:1,Name:'Premier League'}];
-const games=Array.from({length:5},(_,i)=>({
- ID:i+1,Sport:1,Team1:1,Team2:2,Region:1,Champ:1,
- MatchStatusID:10,Score:'0:0',MatchTime:15,StartTime:'2026-11-12T12:00:00Z'
-}));
-const archiveCalls=[],detailReads=[],oddsCalls=[];
-let now=Date.parse('2026-11-12T12:15:00Z');
-const request=async url=>{
- if(url.includes('getheader/teams'))return teams;
- if(url.includes('getlivemarkets'))return {StatusNames:[{it:'1_10',nm:'1st half'}],PositionNames:[],MarketNames:[]};
- if(url.includes('getprematchmarketsbysport'))return [Object.fromEntries(Array.from({length:11},(_,i)=>[i+1,{ID:i+1,Name:'Result'}]))];
- if(url.includes('headerformobilenew'))return {Games:games,Teams:teams,Regions:regions,Championats:champs};
- if(url.includes('sport/getheader/en'))return {EN:{Sports:{1:{Regions:{}}}}};
- const id=Number(url.match(/live\/gamenew\/(\d+)/)?.[1]);
- if(id){detailReads.push(id);
-  const response={...game('0:0','15:00',[]),Match:{...game('0:0','15:00',[]).Match,GameID:id}};
-  if(id===5)delete response.gmk; // Suspended match still has real history.
-  return response;
- }
- throw Error('Unexpected provider request '+url);
-};
-const feed=startZizoFeed({
- autoStart:false,historyEnabled:true,now:()=>now,request,
- archiveHistory:async (id,raw)=>{archiveCalls.push({id,raw});},
- connectMqtt:()=>({setLiveIds(){},stop(){},pause(){},resume(){}}),
- getWatchedIds:()=>[],onMatch:()=>{},onInfo:()=>{},onOdds:rows=>oddsCalls.push(rows)
-});
-try{
- await feed.tick();
- assert.deepEqual(detailReads,[1,2,3,4],
-  'Background all-match history is bounded to four details per flush');
- await feed.tick();
- assert.deepEqual(detailReads,[1,2,3,4,5],
-  'The fifth unbet fixture must not starve');
- assert.equal(archiveCalls.length,5);
- assert.equal(oddsCalls.length,0,
-  'Archive-only refresh must never publish new market odds');
- assert.ok(archiveCalls.every(v=>!('gmk' in v.raw)&&!('hprs' in v.raw)));
- now+=61000;
- await feed.tick();
- await feed.tick();
- assert.equal(archiveCalls.length,10,'Scheduled background history continues after 60 seconds');
-}finally{feed.stop();await feed.drain();}
-
+// Zizobet is restricted to fixture discovery, market catalogues and odds.
+// Even an old caller passing historyEnabled=true cannot enable Dashboard/Timeline
+// reads, all-match polling, event archive writes or chronology callbacks.
 {
- // A goal/corner change in the fast live header must bypass the 60-second
- // background-history interval and fetch the full TimeLines snapshot now.
- let at=Date.parse('2026-11-12T13:00:00Z');
- let score='0:0',homeCorners=0,events=[];
- let detailReads=0;
- const publishedInfos=[],historyCallbacks=[];
- const liveHeader=()=>({
-  ID:31,Sport:1,Team1:1,Team2:2,Region:1,Champ:1,
-  MatchStatusID:10,Score:score,MatchTime:35,StartTime:'2026-11-12T12:25:00Z',
-  CornersTeam1:homeCorners,CornersTeam2:0,
-  YellowCardsTeam1:0,YellowCardsTeam2:0,RedCardsTeam1:0,RedCardsTeam2:0
- });
- const request=async url=>{
-  if(url.includes('getheader/teams'))return teams;
-  if(url.includes('getlivemarkets'))return {StatusNames:[{it:'1_10',nm:'1st half'}],PositionNames:[],MarketNames:[]};
-  if(url.includes('getprematchmarketsbysport'))return [Object.fromEntries(Array.from({length:11},(_,i)=>[i+1,{ID:i+1,Name:'Result'}]))];
-  if(url.includes('headerformobilenew'))return {Games:[liveHeader()],Teams:teams,Regions:regions,Championats:champs};
-  if(url.includes('sport/getheader/en'))return {EN:{Sports:{1:{Regions:{}}}}};
-  if(url.includes('live/gamenew/31')){
-   detailReads++;
-   return {Match:{...liveHeader(),GameID:31,EventStatus:10},TimeLines:events,gmk:[]};
-  }
-  throw Error('Unexpected event-trigger request '+url);
- };
- const liveFeed=startZizoFeed({
-  autoStart:false,historyEnabled:true,now:()=>at,request,
-  archiveHistory:async()=>({stored:true,confirmedKinds:events.length?['goal','corner']:[]}),
-  connectMqtt:()=>({setLiveIds(){},stop(){},pause(){},resume(){}}),
-  getWatchedIds:()=>[],
-  onHistoryConfirmed:info=>historyCallbacks.push(info),
-  onMatch(){},onInfo:info=>publishedInfos.push(info),onOdds(){}
- });
- try{
-  await liveFeed.tick();
-  assert.equal(detailReads,1,'Initial background history snapshot is fetched');
-  assert.deepEqual(publishedInfos.at(-1).events,[]);
-  // The fast header sees the new score/corner count first. Its first
-  // TimeLines fetch is empty, so the provider must be retried quickly without
-  // inventing a goal from the scoreboard.
-  score='1:0';homeCorners=1;events=[];
-  at+=15000;
-  await liveFeed.tick();
-  assert.equal(detailReads,2,'A header score/stat change immediately refreshes TimeLines');
-  assert.deepEqual(publishedInfos.at(-1).events,[]);
-  at+=5000;
-  await liveFeed.tick();
-  assert.equal(detailReads,2,'The first 10-second retry is not pulled forward by the normal 3-second flush');
-  at+=5000;
-  await liveFeed.tick();
-  assert.equal(detailReads,3,'The first bounded retry runs at 10 seconds');
-  events=[
-   {id:'goal-31',type:'score_change',gt:36,team:1,player_name:'Scorer'},
-   {id:'corner-31',type:'corner_kick',gt:37,team:1}
-  ];
-  at+=20000;
-  await liveFeed.tick();
-  assert.equal(detailReads,3,'The second retry waits for its 25-second backoff');
-  at+=5000;
-  await liveFeed.tick();
-  assert.equal(detailReads,4,'The second bounded retry picks up the delayed goal and corner');
-  assert.deepEqual(publishedInfos.at(-1).events.map(e=>e.type),['goal','corner']);
-  assert.deepEqual(publishedInfos.at(-1).events.map(e=>e.minute),[36,37]);
-  assert.ok(historyCallbacks.length>0,'a confirmed Timeline is reconciled even without a pending ticket');
-  assert.equal(historyCallbacks.at(-1).needsTicketEvidence,false,
-   'the all-match chronology callback explicitly carries the absence of ticket evidence');
-  assert.deepEqual(historyCallbacks.at(-1).kinds,['goal','corner']);
-  await liveFeed.tick();
-  assert.equal(detailReads,4,'After reconciliation the normal history interval resumes');
- }finally{liveFeed.stop();await liveFeed.drain();}
-}
-
-
-{
- // A provider may publish stoppage-time incidents after its first FT frame.
- // Continue polling for a fixed 45-minute recovery window even if coverage
- // remains incomplete; expiry never authorizes a financial result.
  const teams=[{ID:1,Name:'Home United',Sport:1},{ID:2,Name:'Away United',Sport:1}];
  const regions=[{ID:1,Name:'England'}],champs=[{ID:1,Name:'Premier League'}];
- const finishedHeader=()=>({
-  ID:77,Sport:1,Team1:1,Team2:2,Region:1,Champ:1,MatchStatusID:40,
-  Score:'2:1',MatchTime:90,StartTime:'2026-11-12T12:00:00Z',
-  CornersTeam1:4,CornersTeam2:3,YellowCardsTeam1:1,YellowCardsTeam2:0,
-  RedCardsTeam1:0,RedCardsTeam2:0
- });
- let now=Date.parse('2026-11-12T14:00:00Z'),detailReads=0;
- const archiveCalls=[],infos=[];
+ let score='0:0',corners=0,status=10,now=Date.parse('2026-11-12T12:15:00Z');
+ const games=Array.from({length:5},(_,i)=>({
+  ID:i+1,Sport:1,Team1:1,Team2:2,Region:1,Champ:1,
+  MatchStatusID:status,EventStatus:status,Score:score,CornersTeam1:corners,
+  CornersTeam2:0,MatchTime:status===40?90:15,StartTime:'2026-11-12T12:00:00Z'
+ }));
+ const requests=[],archiveCalls=[],dashboardCalls=[],historyCallbacks=[];
  const request=async url=>{
+  requests.push(url);
   if(url.includes('getheader/teams'))return teams;
   if(url.includes('getlivemarkets'))return {StatusNames:[{it:'1_10',nm:'1st half'}],PositionNames:[],MarketNames:[]};
   if(url.includes('getprematchmarketsbysport'))return [Object.fromEntries(Array.from({length:11},(_,i)=>[i+1,{ID:i+1,Name:'Result'}]))];
-  if(url.includes('headerformobilenew'))return {Games:[finishedHeader()],Teams:teams,Regions:regions,Championats:champs};
+  if(url.includes('headerformobilenew'))return {Games:games.map(g=>({...g})),Teams:teams,Regions:regions,Championats:champs};
   if(url.includes('sport/getheader/en'))return {EN:{Sports:{1:{Regions:{}}}}};
-  if(url.includes('live/gamenew/77')){
-   detailReads++;
-   const timeline=[{id:'goal-90',type:'score_change',gt:89,team:1}];
-   if(detailReads>=3)timeline.push({id:'goal-90-plus-3',type:'score_change',gt:'90+3',team:2});
-   if(detailReads>=5)timeline.push({id:'goal-90-plus-6',type:'score_change',gt:'90+6',team:1});
-   return {Match:{...finishedHeader(),GameID:77,EventStatus:40,
-    MatchStatusID:40,MatchTimeExtended:'90:00'},TimeLines:timeline,gmk:[]};
-  }
-  throw Error('Unexpected post-FT history request '+url);
+  if(/live\/gamenew\/\d+/.test(url))throw Error('Zizobet Timeline must not be fetched for chronology');
+  throw Error('Unexpected provider request '+url);
  };
  const feed=startZizoFeed({
   autoStart:false,historyEnabled:true,now:()=>now,request,
-  archiveHistory:async(id,raw)=>{
-   archiveCalls.push({id,raw});
-   const confirmedKinds=archiveCalls.length>=2?['goal','corner','card']:[];
-   return {stored:archiveCalls.length===1||archiveCalls.length>=3,
-    verifiedKinds:['goal','corner','card'],confirmedKinds};
-  },
+  archiveHistory:async(id,raw)=>{archiveCalls.push({id,raw});},
   connectMqtt:()=>({setLiveIds(){},stop(){},pause(){},resume(){}}),
-  getWatchedIds:()=>[],onMatch(){},onInfo:info=>infos.push(info),onOdds(){}
+  getWatchedIds:()=>[],onMatch(){},onInfo(){},onOdds(){},
+  onDashboardObservation:payload=>dashboardCalls.push(payload),
+  onHistoryConfirmed:payload=>historyCallbacks.push(payload)
  });
  try{
   await feed.tick();
-  assert.equal(detailReads,1,'FT fixture receives its first native detail snapshot');
-  now+=61000;
+  assert.equal(requests.filter(url=>/live\/gamenew\//.test(url)).length,0,
+   'No background details or Timeline requests are made for unbet fixtures');
+  assert.equal(archiveCalls.length,0,'Zizobet history is never written to the chronology archive');
+  assert.equal(dashboardCalls.length,0,'Zizobet Dashboard snapshots are never emitted');
+  assert.equal(historyCallbacks.length,0,'Zizobet history cannot confirm sporting evidence');
+
+  // Score, corner and FT changes in the bookmaker header must not wake its
+  // legacy Timeline endpoint or become incidents.
+  score='1:0';corners=1;now+=60000;
+  for(const game of games){game.Score=score;game.CornersTeam1=corners;}
   await feed.tick();
-  assert.equal(detailReads,2,'second FT observation confirms the initial timeline');
-  now+=61000;
+  status=40;now+=60000;
+  for(const game of games){game.MatchStatusID=status;game.EventStatus=status;}
   await feed.tick();
-  assert.equal(detailReads,3,'confirmed FT does not immediately stop chronology polling');
-  assert.ok(archiveCalls[2].raw.TimeLines.some(event=>event.gt==='90+3'),
-   'the delayed 90+ incident is passed to the history archive');
-  assert.ok(infos.at(-1).events.some(event=>event.minuteLabel==='93'),
-   'the admin-facing match timeline receives the delayed 90+ event');
-  now+=11*60_000;
-  await feed.tick();
-  assert.equal(detailReads,4,'An incomplete FT timeline continues to be polled within 45 minutes');
-  now+=30*60_000;
-  await feed.tick();
-  assert.equal(detailReads,5,'Late 90+ corrections are still fetched near the end of the recovery window');
-  assert.ok(archiveCalls[4].raw.TimeLines.some(event=>event.gt==='90+6'),
-   'the late correction reaches the archive before polling expires');
-  now+=6*60_000;
-  await feed.tick();
-  assert.equal(detailReads,5,'Post-FT polling stops after the fixed 45-minute bound');
+  assert.equal(requests.filter(url=>/live\/gamenew\//.test(url)).length,0,
+   'Bookmaker score/counter/FT changes do not trigger Timeline polling');
+  assert.equal(archiveCalls.length,0);
+  assert.equal(dashboardCalls.length,0);
+  assert.equal(historyCallbacks.length,0);
+  assert.ok(requests.some(url=>url.includes('headerformobilenew')),
+   'Fixture discovery and the match board continue to work');
  }finally{feed.stop();await feed.drain();}
 }
 
-
-{
- // The primary Match statistics and events socket payload can retain incidents
- // that are no longer present in the provider's next TimeLines response. Archive
- // that exact list immediately, without treating it as reconciled settlement proof.
- const observedPg=new PGlite();
- try{
-  await observedPg.exec(LEDGER_SQL);
-  const observedDb={connect:async()=>({query:(sql,args=[])=>observedPg.query(sql,args),release(){}})};
-  let observedAt=Date.parse('2026-11-29T19:00:00Z');
-  const archive=createObservedZizobetTimelineArchive({database:observedDb,now:()=>new Date(observedAt)});
-  const matchId=8000000000094;
-  const pisilli={id:'pisilli-yellow-94',matchId:String(matchId),type:'yellow_card',
-   minute:94,minuteLabel:'94',providerMinuteLabel:'90+4',sequence:12,team:'home',text:'Yellow card',
-   player:'Niccolo Pisilli',counterOrdinal:2};
-  const first=await archive(matchId,[pisilli]);
-  assert.equal(first.stored,1,'A live 94th-minute card shown on the frontend is archived immediately');
-  let saved=(await observedPg.query(
-   "select kind,provider_event_id,team,minute,sequence,detail,active "+
-   "from app_zizobet_match_incident where match_id=$1",[matchId])).rows;
-  assert.equal(saved.length,1);
-  assert.equal(saved[0].kind,'card');
-  assert.equal(saved[0].minute,94);
-  assert.equal(saved[0].detail.minuteLabel,'94');
-  assert.equal(saved[0].detail.providerMinuteLabel,'90+4');
-  assert.equal(saved[0].detail.playerName,'Niccolo Pisilli');
-  assert.equal(saved[0].detail.cardColor,'yellow');
-  const repeated=await archive(matchId,[pisilli]);
-  assert.equal(repeated.reason,'UNCHANGED','Unchanged socket timelines do not cause repeated database transactions');
-  const goal={id:'late-goal-95',matchId:String(matchId),type:'goal',
-   minute:95,minuteLabel:'95',providerMinuteLabel:'90+5',sequence:13,team:'away',text:'Goal',player:'Away Scorer'};
-  observedAt+=1000;
-  await archive(matchId,[pisilli,goal]);
-  observedAt+=1000;
-  await archive(matchId,[goal]); // a partial update must not retire the earlier card
-  saved=(await observedPg.query(
-   "select kind,provider_event_id,active from app_zizobet_match_incident "+
-   "where match_id=$1 order by minute",[matchId])).rows;
-  assert.deepEqual(saved.map(row=>[row.kind,row.provider_event_id,row.active]),[
-   ['card','pisilli-yellow-94',true],['goal','late-goal-95',true]
-  ],'A retained/partial frontend timeline is append-only and never deletes earlier incidents');
-  assert.equal((await observedPg.query(
-   'select count(*)::int as n from app_match_event_fact where match_id=$1',[matchId])).rows[0].n,0,
-   'Display timeline archiving does not create financial event facts');
-  assert.equal((await observedPg.query(
-   'select count(*)::int as n from app_match_event_coverage where match_id=$1',[matchId])).rows[0].n,0,
-   'Display timeline archiving does not claim verified coverage');
- }finally{await observedPg.close();}
-}
-
-console.log('PASS all-match Zizobet history, actor minute labels, 45-minute FT recovery bound, corrections and odds exclusion');
+console.log('PASS Zizobet runtime boundary: fixture/market/odds only; no Timeline, Dashboard or sporting chronology ingestion');
