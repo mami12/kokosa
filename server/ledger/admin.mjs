@@ -26,10 +26,7 @@ import {isExcludedOfferMarket, isRetiredPlayerOfferMarket, isHandicapOfferMarket
 import {isCurrentSettlementCheckQuote} from './settlement-check.mjs';
 import {isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin} from './penalty-shootout.mjs';
 import {attachTicketMatchEvidence} from './ticket-match-evidence.mjs';
-import {
- registerWinbeastFeedConstructMapping,loadWinbeastFeedConstructMapping,
- deleteWinbeastFeedConstructMapping
-} from './sporting-provider-mapping.mjs';
+import {loadWinbeastFeedConstructMapping} from './sporting-provider-mapping.mjs';
 
 export const adminRouter = express.Router();
 
@@ -887,36 +884,10 @@ const matchDetail = guard(async (req, res) => {
 adminRouter.get('/admin/matches/:id', ...admin, matchDetail);
 adminRouter.get('/manager/matches/:id', ...manager, matchDetail);
 
-// Winbeast + FeedConstruct are the sole automated event-timeline evidence pair.
-// Registration fetches both provider payloads and validates their common match
-// URN, provider team IDs, home/away direction and the current Kokosa fixture.
+// Read-only status for the automatic, ticket-scoped Winbeast + FeedConstruct mapping.
 adminRouter.get('/admin/matches/:id/sporting-provider-mapping', ...admin, guard(async(req,res)=>{
  const mapping=await loadWinbeastFeedConstructMapping(req.params.id);
- res.json({mapping:mapping??null,configured:!!mapping});
-}));
-adminRouter.post('/admin/matches/:id/sporting-provider-mapping', ...admin, guard(async(req,res)=>{
- try{
-  const mapping=await registerWinbeastFeedConstructMapping(req.params.id,{
-   winbeastMatchId:req.body?.winbeastMatchId,
-   feedConstructMatchId:req.body?.feedConstructMatchId
-  },{
-   actorId:req.user?.id,
-   winbeastHeaders:process.env.WINBEAST_API_KEY
-    ?{Authorization:'Bearer '+String(process.env.WINBEAST_API_KEY)}:{},
-   feedConstructHeaders:process.env.FEEDCONSTRUCT_API_KEY
-    ?{'X-API-Key':String(process.env.FEEDCONSTRUCT_API_KEY)}:{}
-  });
-  res.json({saved:true,mapping});
- }catch(error){
-  res.status(error.status??502).json({
-   error:String(error.message??'SPORTING_MAPPING_FAILED'),
-   message:'Mapping-u nuk u ruajt. Kontrolli i identitetit të ndeshjes ose i burimeve dështoi.'
-  });
- }
-}));
-adminRouter.delete('/admin/matches/:id/sporting-provider-mapping', ...admin, guard(async(req,res)=>{
- const deleted=await deleteWinbeastFeedConstructMapping(req.params.id);
- res.json({deleted});
+ res.json({mapping:mapping??null,configured:!!mapping,automatic:true});
 }));
 
 adminRouter.post('/admin/markets/bulk-suspend', ...admin, guard(async (req, res) => {
