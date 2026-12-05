@@ -256,7 +256,7 @@ try{
  assert.equal(await gradeStoredEventContract({
   ...bet('corner','window',{from:105,to:120,choice:true,normalTimeOnly:false}),
   match_id:aetId
- },{home_score:1,away_score:1,corners_home:1,corners_away:0},
+ },{source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:1,corners_home:1,corners_away:0},
  {execute:run}),'WON','A 105th-minute corner grades only in a contract that explicitly includes extra time');
 
  // Zizobet final totals and alternate providers cannot fill sporting evidence.
