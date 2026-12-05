@@ -396,21 +396,16 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   if(!(await activeTicketForMatch(row.match_id)))return {skipped:'NO_ACTIVE_TICKET'};
   const kinds=[...new Set(job.kinds??[])].filter(kind=>['goal','corner','card'].includes(kind));
   if(!kinds.length)return {skipped:'NO_SUPPORTED_DASHBOARD_INCIDENT'};
-  // Legacy backup-only trigger path. The Zizobet Dashboard delta is a wake-up
-  // signal here, not financial evidence; LiveScore/Cloudbet are not the new
-  // primary timeline. The WB/FC ticket-scoped poller replaces this path once
-  // the persistent provider fixture mapping is available.
-  const results=await Promise.all([
-   collectLiveScoreIncident(row,kinds),
-   collectCloudbetIncident(row,kinds)
-  ]);
-  const complete=new Set(results.filter(Boolean).flatMap(evidence=>evidence.completeKinds??[]));
-  const missing=kinds.filter(kind=>!complete.has(kind));
-  // WorldCup26 is deliberately excluded from live triggers; it is a final-only
-  // historical recovery source and runs only after the match has ended.
-  const historical=finished(row)?await collectWorldCupIncident(row):null;
-  return {sources:results.filter(Boolean).length+(historical?1:0),missing,
-   triggeredProviders:['livescore','cloudbet'],triggerKinds:kinds};
+  // Dashboard changes are wake-up signals only. No Zizobet, LiveScore,
+  // Cloudbet or WorldCup26 event rows can become settlement evidence.
+  const evidence=await pollWinbeastFeedConstructEvidence(row,{force:true});
+  return {
+   sources:evidence?.finalReady?1:0,
+   missing:evidence?.status==='MATCH'?[]:kinds,
+   triggeredProviders:['winbeast-feedconstruct'],
+   triggerKinds:kinds,
+   status:evidence?.status??'UNAVAILABLE'
+  };
  };
  const scheduleIncidentRetry=id=>{
   if(incidentTimers.has(id))return;
@@ -805,6 +800,10 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  }
  async function warmStatistics(row){
   if(!enabled()||!row||(!live(row)&&!finished(row)&&!viewed.has(String(row.match_id??row.id))&&!(realtime()&&prematchSoon(row,now(),env))))return;
+  // The only automatic event/score verification path is Winbeast + FeedConstruct.
+  // This function is reached only from ticket-scoped watch IDs or an opened
+  // detail; the poller rechecks for an active ticket before issuing requests.
+  await pollWinbeastFeedConstructEvidence(row);
   let final=finished(row);
   const primary=teamStatisticsFromRow(row),id=String(row.match_id??row.id),identity=identityOf(row),localTtl=refreshFor(row);
   const dataTtl=urgent.has(id)?0:localTtl;
