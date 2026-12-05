@@ -657,18 +657,17 @@ export function gradeOfficialCornerPeriodContract(contract,result){
 }
 const DASHBOARD_FINAL_COUNT_KINDS=new Set(['over','under','exact','atLeast','range','team-total-goals']);
 export async function gradeDashboardFinalCount(line,result,{execute,canonicalState=null}={}){
- // The Dashboard final counters cover the full fixture, including extra time.
- // Once ET is explicit, regular-time totals must use the 90-minute projection
- // or a verified regular-time event chronology, never these combined counters.
+ // Only verified Winbeast + FeedConstruct final counters can authorize this
+ // full-fixture contract. Legacy Zizobet Dashboard snapshots are display-only.
  if(canonicalState?.periodScopes?.extraTimeDetected===true)return null;
  const c=line?.live_contract;
  const requirement=marketEvidenceRequirement(line);
  if(requirement.type!=='final-counter'||requirement.scope!=='full_time'||
     !c||!DASHBOARD_FINAL_COUNT_KINDS.has(c.kind)||!['goal','corner','card','foul'].includes(c.event)||
-    !result||String(result.source??'').toUpperCase()!=='ZIZOBET'||(!canonicalState&&typeof execute!=='function'))return null;
+    !result||!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(String(result.source??'').toUpperCase())||(!canonicalState&&typeof execute!=='function'))return null;
  let proof=null;
  if(canonicalState){
-  const saved=canonicalState.evidence?.eventCoverage?.[`zizobet-dashboard:${c.event}`];
+  const saved=canonicalState.evidence?.eventCoverage?.[`winbeast-feedconstruct:${c.event}`];
   if(saved)proof={
    dashboard_count_home:saved.dashboardCountHome,dashboard_count_away:saved.dashboardCountAway,
    dashboard_yellow_home:saved.dashboardYellowHome,dashboard_yellow_away:saved.dashboardYellowAway,
@@ -681,7 +680,7 @@ export async function gradeDashboardFinalCount(line,result,{execute,canonicalSta
    dashboard_yellow_home,dashboard_yellow_away,dashboard_red_home,dashboard_red_away,
    dashboard_count_complete,dashboard_count_confirmed_at
   from app_match_event_coverage
-  where match_id=$1 and provider='zizobet-dashboard' and kind=$2`,[line.match_id,c.event]);
+  where match_id=$1 and provider='winbeast-feedconstruct' and kind=$2`,[line.match_id,c.event]);
   proof=rows?.[0]??null;
  }
  if(!proof||proof.dashboard_count_complete!==true||proof.dashboard_count_confirmed_at==null)return null;
