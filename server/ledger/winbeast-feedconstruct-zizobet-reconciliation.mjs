@@ -110,6 +110,8 @@ export async function reconcileFinalWinbeastFeedConstructWithZizobet(matchId,evi
   const saved=grouped.get('card');
   if(!saved||saved.coverage.complete!==true||saved.coverage.confirmed_at==null){
    result.kinds.card={status:'INCOMPLETE',reason:'ZIZOBET_CARD_TIMELINE_NOT_CONFIRMED'};
+  }else if(evidence.cardColorsVerified!==true||saved.coverage.card_colors_verified!==true){
+   result.kinds.card={status:'INCOMPLETE',reason:'CARD_COLOR_SPLIT_NOT_VERIFIED'};
   }else{
    const winEvents=evidence.events.filter(event=>event.type==='card').map(event=>({
     ...event,source:'winbeast-feedconstruct'
@@ -118,12 +120,18 @@ export async function reconcileFinalWinbeastFeedConstructWithZizobet(matchId,evi
    const counts=evidence.counts?.card;
    const countsMatch=!!counts&&Number(saved.coverage.count_home)===Number(counts.home)&&
     Number(saved.coverage.count_away)===Number(counts.away);
+   const colorsMatch=countsMatch&&['home','away'].every(side=>
+    winEvents.filter(event=>event.team===side&&event.cardColor==='yellow').length===
+     saved.events.filter(event=>event.team===side&&event.cardColor==='yellow').length&&
+    winEvents.filter(event=>event.team===side&&event.cardColor==='red').length===
+     saved.events.filter(event=>event.team===side&&event.cardColor==='red').length);
    result.kinds.card={
     ...compared,
-    status:compared.status==='MATCH'&&countsMatch?'MATCH':
+    status:compared.status==='MATCH'&&countsMatch&&colorsMatch?'MATCH':
      compared.status==='MATCH'?'MISMATCH':compared.status,
-    reason:compared.status==='MATCH'&&!countsMatch?'ZIZOBET_CARD_COUNTER_MISMATCH':compared.reason,
-    cardColorsVerified:saved.coverage.card_colors_verified===true,
+    reason:compared.status==='MATCH'&&!countsMatch?'ZIZOBET_CARD_COUNTER_MISMATCH':
+     compared.status==='MATCH'&&countsMatch&&!colorsMatch?'CARD_COLOR_SPLIT_MISMATCH':compared.reason,
+    cardColorsVerified:true,
     zizobetConfirmedAt:saved.coverage.confirmed_at
    };
   }
