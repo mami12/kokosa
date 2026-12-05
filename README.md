@@ -343,14 +343,13 @@ The first real payload pair validated the matching structure using Persijap Jepa
 
 **Current integration:** verified fixture mappings are stored in `app_sporting_provider_mapping` and can be registered from Admin → Match Control. The server fetches both provider records and verifies the shared match URN, team IDs, kickoff consistency and home/away orientation before saving. IDs are entered manually; provider discovery is not automatic.
 
-The statistics service polls only fixtures with active tickets. Winbeast + FeedConstruct live frames are retained for chronology display and SHADOW previews; they cannot trigger irreversible live payouts. A final result waits at least five minutes on a stable final signature, then the FeedConstruct goals/corners timeline is compared against confirmed Zizobet Timeline facts. Goal/corner mismatch or missing Zizobet coverage leaves the result uncommitted and tickets pending. Cards are reconciled independently; yellow-red events and incomplete card-color proof remain manual/pending.
+The statistics service polls only fixtures with active tickets. Winbeast + FeedConstruct live frames are retained for chronology display and SHADOW previews; they cannot trigger irreversible live payouts. A final result waits at least five minutes on a stable final signature, then both primary providers are polled again. Winbeast must independently confirm the fixture, final score and FINISHED state; FeedConstruct must provide the complete timed event chronology. If Winbeast supplies its own event list, it is compared as an additional check. No Zizobet Timeline or Dashboard data is queried or required. Yellow-red events and incomplete card-color proof remain manual/pending.
 
-Only after final reconciliation passes are the verified result and historical event facts written for settlement. The admin ticket chronology shows WB+FC live frames as unconfirmed and the final stored WB+FC events as verified. Zizobet remains fixture/market/odds discovery and an independent final chronology comparator, not the event source or settlement fallback.
+Only after final reconciliation passes are the verified result and historical event facts written for settlement. The admin ticket chronology shows WB+FC live frames as unconfirmed and the final stored WB+FC events as verified. Zizobet remains fixture/market/odds discovery only; it is not a chronology comparator, score verifier or settlement fallback.
 
 Regression commands:
 - `node scripts/test-winbeast-feedconstruct-evidence.mjs`
 - `node --import ./scripts/fixtures/isolated-casino-env.mjs scripts/test-sporting-provider-mapping.mjs`
-- `node --import ./scripts/fixtures/isolated-casino-env.mjs scripts/test-winbeast-feedconstruct-zizobet-reconciliation.mjs`
 
 The full settlement regression workflow must pass before merging this branch into `main`.
 
@@ -367,6 +366,6 @@ A real fixture used for regression coverage is Elche Ilicitano – Real Murcia B
 - FeedConstruct members `7094324` (home) and `7094333` (away)
 - The seven supplied incidents normalize to two goals, two corners and three yellow cards.
 
-**Final eligibility gates:** both providers must explicitly report FINISHED, agree on score and fixture identity, and FeedConstruct must provide a complete timed chronology that reconciles with the score. Separately, Zizobet must have complete, confirmed goal and corner Timeline coverage matching the WB+FC event counts, teams and times. Cards need their own matching event chronology and verified yellow/red split; a yellow-red dismissal is never auto-settled. Missing or contradictory Zizobet Timeline data leaves the result pending.
+**Final eligibility gates:** both providers must explicitly report FINISHED, agree on score and fixture identity, and FeedConstruct must provide a complete timed chronology whose goals reconcile with the independently verified score. If Winbeast provides event rows, those rows are compared with FeedConstruct; an absent Winbeast event list is not a blocker. Card colours must be explicit and internally consistent; a yellow-red dismissal is never auto-settled. Missing or contradictory Winbeast/FeedConstruct evidence leaves the result pending. Zizobet is not queried for this verification.
 
 **Provider limitation:** the supplied Winbeast match endpoint exposes identity, stage, clock and score, but no event array. FeedConstruct therefore supplies the canonical event list; Winbeast independently verifies identity, score and state. Provider IDs are currently entered through the Admin mapping control rather than discovered automatically. These are intentional fail-closed requirements, not reasons to fall back to Zizobet Dashboard or to manufacture missing incidents.
