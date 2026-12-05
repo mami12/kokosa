@@ -48,11 +48,9 @@ export function createEventEvidenceStore({runQuery=query,now=Date.now,cacheMs=10
          (select count(*)::int from expired_snapshots) as snapshots`);
  },async saveEventEvidence(id,payload){
   if(!payload||!Array.isArray(payload.events)||payload.events.length>20000)throw new Error('Invalid event evidence');
-  // Legacy Zizobet evidence remains supported. Dual-source external evidence is
-  // stored separately and is never exposed to the legacy grader as Zizobet facts.
-  const dualSource = payload.source === 'winbeast-feedconstruct' &&
-    payload.dualSourceVerified === true && payload.mappingVerified === true &&
-    payload.reconciliation?.status === 'MATCH';
+  // Keep legacy snapshots for audit/display compatibility, but the financial
+  // grader below no longer accepts Zizobet as event-timeline proof.
+  const dualSource = isVerifiedWinbeastFeedConstructEvidence(payload);
   if(payload.source!=='zizobet'&&!dualSource)return false;
   if(!(await acceptedBetWatchIds()).has(String(id)))return false;
   await init();
@@ -155,18 +153,25 @@ const person=s=>norm(String(s??'').includes(',')?String(s).split(',').reverse().
 export const supportedContract=line=>eventContract(line).valid===true;
 const confirmedPair=(home,away)=>[home,away].every(v=>v!=null&&Number.isInteger(Number(v))&&Number(v)>=0);
 const completeByTeam=(events,home,away)=>confirmedPair(home,away)&&events.every(e=>e.team==='home'||e.team==='away')&&events.filter(e=>e.team==='home').length===Number(home)&&events.filter(e=>e.team==='away').length===Number(away);
+export function isVerifiedWinbeastFeedConstructEvidence(evidence){
+ return evidence?.source==='winbeast-feedconstruct' &&
+  evidence.dualSourceVerified===true && evidence.mappingVerified===true &&
+  evidence.complete===true && evidence.reconciliation?.status==='MATCH' &&
+  evidence.matchStatus==='FINISHED' && Array.isArray(evidence.events) &&
+  evidence.events.length>0;
+}
 // undefined = unsupported contract; null = incomplete evidence. Neither means loss.
 export function gradeEventLine(line,result){
  if(!needsEvents(line))return undefined;
  if(isCardSettlementMarket(line)&&hasYellowRedCardManualReview(result?.event_evidence))return null;
  const evidence=result?.event_evidence;
- const candidates=[evidence,...(evidence?.alternatives??[])].filter(ev=>ev?.source==='zizobet');
+ const candidates=[evidence,...(evidence?.alternatives??[])].filter(isVerifiedWinbeastFeedConstructEvidence);
  const statuses=new Set(candidates.map(event_evidence=>gradeSingleEventLine(line,{...result,event_evidence})).filter(x=>['WON','LOST','VOID'].includes(x)));
  return statuses.size===1?[...statuses][0]:null;
 }
 function gradeSingleEventLine(line,result){
  if(!needsEvents(line))return undefined;
- const ev=result?.event_evidence;if(ev?.source!=='zizobet'||!ev.events||ev.complete!==true)return null;
+ const ev=result?.event_evidence;if(!isVerifiedWinbeastFeedConstructEvidence(ev))return null;
  const contract=eventContract(line),name=contract.name??'',label=String(line.outcome_name??''),key=String(line.outcome_key??'').toLowerCase();
  if(!supportedContract(line))return null;
  if(/extra time|overtime|shootout|early payout|scoring type|scoring method|shots?|fouls?/i.test(name))return null;
@@ -264,7 +269,7 @@ export function gradeClosedCornerWindow(line,evidence){
  const contract=eventContract(line);
  if(!contract.valid||!contract.window||contract.half||!/^(?:total corners)$/.test(contract.name))return null;
  const through=Number(evidence?.coverage?.cornersThrough);
- if(!evidence||evidence.source!=='zizobet'||evidence.coverage?.cornersThrough==null||
+ if(!isVerifiedWinbeastFeedConstructEvidence(evidence)||evidence.coverage?.cornersThrough==null||
     !Number.isFinite(through)||through<=contract.window.to||!Array.isArray(evidence.events))return null;
  const label=String(line.outcome_name??line.outcomeName??'').trim().toLowerCase();
  const key=String(line.outcome_key??line.outcomeKey??'').trim().toLowerCase();
