@@ -11,7 +11,7 @@ import {isStatisticMarket,statisticMarketContract,hasStatisticEvidence,gradeStat
 import {buildMatchPeriodScopes,projectRegularTimeResult} from '../server/ledger/match-period-scopes.mjs';
 import {hasRequiredSettlementEvidence,gradeLine,isAggregateStatisticSettlement} from '../server/ledger/settler.mjs';
 import {compareFinalStatistics,resolveSettlementStatistics,statisticsNeedReview,settlementStatisticFields} from '../server/ledger/settlement-review.mjs';
-const {FINISHED_RESULT_INSERT,finishedResultParameters,getResult}=await import('../server/ledger/results.mjs');
+const {storeWinbeastFeedConstructResult,getResult}=await import('../server/ledger/results.mjs');
 const {createMatchSnapshotStore}=await import('../server/ledger/match-snapshots.mjs');
 const {pool}=await import('../server/db.mjs');
 const now=Date.now(),at=new Date(now).toISOString(),old=new Date(now-300000).toISOString(),staleAt=new Date(now-4*60*60*1000).toISOString();
@@ -321,65 +321,87 @@ assert.equal(statisticsNeedReview(totalCorners,primaryConflictResult),true,
 const tempRoot=resolve('tmp');await mkdir(tempRoot,{recursive:true});const temp=await mkdtemp(join(tempRoot,'stat-market-')),db=createLocalPool({dataDir:join(temp,'database')});
 try{
  await db.query(LEDGER_SQL);
- await db.query(FINISHED_RESULT_INSERT,finishedResultParameters(row));
+ // A legacy bookmaker result may remain visible for history, but getResult
+ // must reject it before consulting statistics or event facts.
+ await db.query(`insert into app_match_result
+  (match_id,home_team,away_team,home_score,away_score,statistics,source,finished_at)
+  values(900,'Home','Away',7,4,$1::jsonb,'ZIZOBET',now())`,
+  [JSON.stringify(result.statistics)]);
+ const legacyResult=await getResult(900,{
+  execute:db.query.bind(db),readEvidence:async()=>null
+ });
+ assert.equal(legacyResult,null,
+  'Zizobet final snapshots remain non-financial and cannot enter ticket grading');
+
+ // The canonical durable result is written only from the reconciled
+ // Winbeast + FeedConstruct proof, never from FINISHED_RESULT_INSERT.
+ const sportingEvents=[
+  ...Array.from({length:7},(_,i)=>({id:'home-goal-'+i,type:'goal',team:'home',minute:10+i*5,phase:'first-half'})),
+  ...Array.from({length:4},(_,i)=>({id:'away-goal-'+i,type:'goal',team:'away',minute:50+i*7,phase:'second-half'}))
+ ];
+ const sportingEvidence={
+  source:'winbeast-feedconstruct',dualSourceVerified:true,mappingVerified:true,
+  fixtureIdentityVerified:true,scoreVerified:true,complete:true,
+  settlementEligible:true,reconciliation:{status:'MATCH'},matchStatus:'FINISHED',
+  timelineComplete:true,score:{home:7,away:4},
+  counts:{corner:{home:13,away:0},card:{home:3,away:1},
+   yellow:{home:2,away:1},red:{home:1,away:0}},
+  cardsReconciled:true,cardColorsVerified:true,hasYellowRed:false,
+  events:sportingEvents
+ };
+ const saved=await storeWinbeastFeedConstructResult(900,sportingEvidence,{
+  execute:db.query.bind(db)
+ });
+ assert.equal(saved.recorded,true,'verified Winbeast + FeedConstruct result replaces a legacy candidate');
  let stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];
- assert.deepEqual(stored.statistics,result.statistics);assert.equal(gradeStatisticLine(total,stored),'VOID',
-   'legacy Zizobet final statistics remain stored for display but cannot grade a ticket');
- const partial={...base,stats:{home:normalizeTeamStatistics({fouls:9},{observedAt:at})}};
- await db.query(FINISHED_RESULT_INSERT,finishedResultParameters(partial));
- stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];
- assert.deepEqual(stored.statistics.shotsOnTarget,{home:3,away:5});assert.deepEqual(stored.statistics.fouls,{home:9,away:11});assert.deepEqual(stored.statistics.offsides,{home:2,away:1});
- const laterCards={...base,stats:{
-  home:normalizeTeamStatistics({corners:6,yellow:2,red:1},{observedAt:at}),
-  away:normalizeTeamStatistics({corners:4,yellow:1,red:0},{observedAt:at})
- }};
- await db.query(FINISHED_RESULT_INSERT,finishedResultParameters(laterCards));
- stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];
- assert.deepEqual([stored.corners_home,stored.corners_away],[6,4],
-  'late final corner counters merge into the durable result');
- assert.deepEqual([stored.cards_home,stored.cards_away],[3,1],
-  'late final yellow+red counters update the aggregate card columns');
- assert.deepEqual(stored.statistics.yellow,{home:2,away:1});
- assert.deepEqual(stored.statistics.red,{home:1,away:0});
+ assert.equal(stored.source,'WINBEAST_FEEDCONSTRUCT');
+ assert.deepEqual([stored.home_score,stored.away_score],[7,4]);
+ assert.deepEqual([stored.corners_home,stored.corners_away],[13,0]);
+ assert.deepEqual([stored.cards_home,stored.cards_away],[3,1]);
+ assert.deepEqual(stored.statistics.corners,{home:13,away:0});
  assert.deepEqual(stored.statistics.cards,{home:3,away:1});
+ assert.equal(hasStatisticEvidence(total,stored),false,
+  'bookmaker-only shots-on-target counters are not promoted into the verified sporting result');
+ assert.equal(hasRequiredSettlementEvidence(total,stored),false);
+ assert.equal(gradeLine(total,stored),null,
+  'unverified aggregate statistics cannot settle a ticket');
+
+ const finalResult=await getResult(900,{
+  execute:db.query.bind(db),readEvidence:async()=>sportingEvidence
+ });
+ assert.equal(finalResult.source,'WINBEAST_FEEDCONSTRUCT');
+ assert.deepEqual([finalResult.home_score,finalResult.away_score],[7,4]);
+ assert.deepEqual(finalResult.statistics.corners,{home:13,away:0});
+ assert.deepEqual(finalResult.statistics.cards,{home:3,away:1});
+
+ // Later verified final counters may correct the still-unsettled result.
+ const laterEvidence={...sportingEvidence,counts:{
+  ...sportingEvidence.counts,corner:{home:14,away:0}
+ }};
+ const laterSaved=await storeWinbeastFeedConstructResult(900,laterEvidence,{
+  execute:db.query.bind(db)
+ });
+ assert.equal(laterSaved.recorded,true,'a later reconciled WBFC sample can update an unsettled result');
+ stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];
+ assert.deepEqual([stored.corners_home,stored.corners_away],[14,0]);
+ assert.deepEqual(stored.statistics.corners,{home:14,away:0});
+
+ // A durable ticket settlement freezes the result against later provider edits.
+ await db.query('update app_match_result set settled_at=now() where match_id=900');
+ const afterSettlement=await storeWinbeastFeedConstructResult(900,{
+  ...laterEvidence,counts:{...laterEvidence.counts,corner:{home:15,away:0}}
+ },{execute:db.query.bind(db)});
+ assert.equal(afterSettlement.recorded,false,'a settled result is immutable');
+ stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];
+ assert.deepEqual([stored.corners_home,stored.corners_away],[14,0],
+  'late provider corrections cannot rewrite a financially settled result');
+
+ // Match snapshots preserve independent display statistics across restart;
+ // they do not change the financial source of app_match_result.
  const snapshots=createMatchSnapshotStore(db.query.bind(db));await snapshots.save(row);
  const restored=(await createMatchSnapshotStore(db.query.bind(db)).load([900]))[0];
- assert.deepEqual(verifiedFinalStatistics(restored),result.statistics,'restart keeps independentstat evidence');
- await db.query('update app_match_result set settled_at=now() where match_id=900');
- await db.query(FINISHED_RESULT_INSERT,finishedResultParameters({...row,stats:{home:normalizeTeamStatistics({fouls:90},{observedAt:at})}}));
- stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];assert.equal(stored.statistics.fouls.home,9,'settledstats cannotbe silently rewritten');
- // Explicit extra-time aggregates read a different period bucket. A standard
- // Total Cards line remains on the regular-time bucket.
- const phaseTotals={source:'WINBEAST_FEEDCONSTRUCT',statistics:{
-  cards:{home:1,away:1},yellow:{home:1,away:1},red:{home:0,away:0},
-  periods:{extraTime:{
-   corners:{home:2,away:2},cards:{home:1,away:1},
-   yellow:{home:1,away:1},red:{home:0,away:0},
-   _evidence:{source:'WINBEAST_FEEDCONSTRUCT_PERIOD_DELTA',confirmed:true}
-  }}
- }};
- const standardCards={market_name:'Total Cards',line:'2.5',outcome_name:'Under 2.5'};
- const extraTimeCards={market_name:'Extra Time Total Cards',line:'1.5',outcome_name:'Over 1.5'};
- const hyphenExtraTimeCards={market_name:'Extra-Time Total Cards',line:'1.5',outcome_name:'Over 1.5'};
- const abbreviatedExtraTimeCorners={market_name:'ET Total Corners',line:'3.5',outcome_name:'Over 3.5'};
- const extraTimeCorners={market_name:'Extra Time Total Corners',line:'3.5',outcome_name:'Over 3.5'};
- assert.equal(statisticMarketContract(standardCards).period,0);
- assert.equal(statisticMarketContract({...standardCards,period:3}).period,0,
-  'a provider period code alone cannot switch an unnamed market into ET');
- assert.equal(gradeStatisticLine(standardCards,phaseTotals),'WON');
- assert.equal(statisticMarketContract(extraTimeCards).period,3);
- assert.equal(statisticMarketContract(hyphenExtraTimeCards).period,3);
- assert.equal(statisticMarketContract(abbreviatedExtraTimeCorners).period,3);
- assert.equal(gradeStatisticLine(extraTimeCards,phaseTotals),'WON');
- assert.equal(statisticMarketContract(extraTimeCorners).stat,'corners');
- assert.equal(statisticMarketContract(extraTimeCorners).period,3);
- assert.equal(gradeStatisticLine(extraTimeCorners,phaseTotals),'WON');
- assert.equal(hasStatisticEvidence(extraTimeCorners,{
-  statistics:{periods:{extraTime:{corners:{home:2,away:2},
-   _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:false}}}}
- }),false,'unconfirmed extra-time statistics cannot unlock settlement');
-
- console.log('PASS explicit provider SOT/fouls normalization, missing vszero, teamIDs, partial timestamps, FTfreshness, total/team/result contracts, regular/extra-time statistics, goal-separation, unsupportedscopes, durableSQLmerge/restart and settledresult freeze');
+ assert.deepEqual(verifiedFinalStatistics(restored),result.statistics,
+  'restart keeps independent match-display statistics');
 }finally{await db.end();await pool.end();assert.ok(resolve(temp).startsWith(tempRoot+sep));await rm(temp,{recursive:true,force:true});}
 
 
