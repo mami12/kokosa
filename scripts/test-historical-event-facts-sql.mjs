@@ -49,6 +49,9 @@ try{
  const run=(sql,params=[])=>db.query(sql,params);
  const verifiedHistory={...complete,source:'winbeast-feedconstruct',identityVerified:true,
   scoreVerified:true,dualSourceVerified:true,matchStatus:'FINISHED'};
+ const secondaryHistory=await persistHistoricalGoalFacts(id,complete,{database});
+ assert.deepEqual(secondaryHistory,{stored:false,reason:'SPORTING_SOURCE_REQUIRED'},
+  'API-Football historical goals cannot be written as settlement evidence');
  await run("insert into app_match_result(match_id,home_team,away_team,home_score,away_score,source) values($1,'Home','Away',1,1,'WINBEAST_FEEDCONSTRUCT')",[id]);
  const written=await persistHistoricalGoalFacts(id,verifiedHistory,{database});
  assert.equal(written.stored,true);
