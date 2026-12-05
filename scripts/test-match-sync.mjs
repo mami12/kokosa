@@ -26,6 +26,13 @@ assert.equal(mergeMatchFacts(goal,correction).homeScore,0,'provider-confirmed go
 assert.equal(liveMatch(correction,goal).homeScore,0,'an older shared patch cannot override a newer REST correction');
 const clock={...goal,clockAt:at(3),currentSecond:20,snapshotAt:at(23)};
 assert.equal(mergeMatchFacts(clock,goal).currentSecond,20,'same-anchor clock snapshots are ordered by capture time');
+const unknownWinbeastClock={...goal,currentMinute:null,currentSecond:null,clockAt:at(24),snapshotAt:at(24)};
+assert.equal(mergeMatchFacts(clock,unknownWinbeastClock).currentMinute,null,
+  'an explicit missing Winbeast minute clears an older clock instead of falling back');
+assert.equal(mergeMatchFacts(clock,unknownWinbeastClock).currentSecond,null,
+  'an explicit missing Winbeast second clears an older clock instead of falling back');
+assert.equal(liveMatch({...clock},{...unknownWinbeastClock}).currentMinute,null,
+  'match detail state retains an explicit unknown provider clock');
 assert.equal(mergeMatchFacts(goal,{...before,homeScore:undefined,awayScore:undefined}).homeScore,1);
 assert.equal(mergeMatchFacts({...before,scoreAt:undefined,snapshotAt:at(10)},goal).homeScore,1,'confirmed score beats a newer unconfirmed placeholder');
 assert.equal(mergeMatchFacts({...goal,scoreAt:undefined},{...before,scoreAt:undefined}).homeScore,1,'legacy snapshots without score anchors still use capture ordering');
