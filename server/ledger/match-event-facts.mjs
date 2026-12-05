@@ -975,6 +975,11 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
   // same provider's own counters during ingestion. Do not require those
   // counters to be copied a second time into app_match_result.
   : data.complete===true;
+ // A complete sporting chronology must agree with the stored WBFC final
+ // counters before ANY positive/negative event contract can move the wallet.
+ // In particular, an early Next Corner/Race-to-X hit cannot overrule a final
+ // counters correction or mismatch.
+ if(provider==='winbeast-feedconstruct'&&finalCounts&&!providerCountsMatch)return null;
  const full=!!(result&&data.complete===true&&providerCountsMatch);
  const matchFinished=!!(result&&data.complete===true);
  const normalFull=normalTimeOnly?matchFinished:full;
