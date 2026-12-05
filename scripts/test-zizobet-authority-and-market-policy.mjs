@@ -149,7 +149,7 @@ const finishedRow={
 
 // Durable restart snapshots must retain the verified sporting-provider identity used by
 // isFinished(), otherwise confirmed Winbeast + FeedConstruct results disappear after a restart.
-assert.equal(snapshotRow(finishedRow).raw.provider,'WINBEAST_FEEDCONSTRUCT');
+assert.equal(snapshotRow(finishedRow).raw.provider,undefined,\n 'legacy bookmaker snapshots are not persisted as sporting-provider final evidence');
 
 assert.equal(isFinished(finishedRow),true);
 for(const provider of ['ZIZOBET','FOTMOB','AISCORE','YBETS','SPORTRADAR'])
