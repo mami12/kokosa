@@ -225,16 +225,16 @@ try{
 // verified provider. FotMob FT minus Zizobet HT is not a valid 2H statistic.
 const htStats={corners:{home:6,away:4}};
 const mixed=deriveVerifiedSecondHalfStatistics(
- {source:'ZIZOBET'},
+ {source:'WINBEAST_FEEDCONSTRUCT'},
  {statistics:{corners:{home:17,away:9}},
   _settlementSources:{corners:[{provider:'fotmob'}]}},
  htStats
 );
 assert.deepEqual(mixed,{});
 const sameSource=deriveVerifiedSecondHalfStatistics(
- {source:'ZIZOBET'},
+ {source:'WINBEAST_FEEDCONSTRUCT'},
  {statistics:{corners:{home:17,away:9}},
-  _settlementSources:{corners:['ZIZOBET']}},
+  _settlementSources:{corners:['WINBEAST_FEEDCONSTRUCT']}},
  htStats
 );
 assert.deepEqual(sameSource,{corners:{home:11,away:5}});
@@ -267,12 +267,12 @@ const verifiedCorner=async(sql)=>{
  throw Error('Unexpected query '+sql);
 };
 assert.equal(await gradeStoredEventContract({id:'a',match_id:123,live_contract:cornerContract},
- null,{execute:verifiedCorner}),'WON',
+ {source:'WINBEAST_FEEDCONSTRUCT'},{execute:verifiedCorner}),'WON',
  '1H corner contract can settle from the confirmed HT primary chronology');
 const noHT=async sql=>sql.includes('from app_match_half_result')?{rows:[]}:
  sql.includes('app_match_event_source_state')?{rows:[{timeline_available:true}]}:verifiedCorner(sql);
 assert.equal(await gradeStoredEventContract({id:'a',match_id:123,live_contract:cornerContract},
- null,{execute:noHT}),null,'No HT confirmation => no 1H corner payout');
+ {source:'WINBEAST_FEEDCONSTRUCT'},{execute:noHT}),null,'No HT confirmation => no 1H corner payout');
 
 
 const dashboardObservations=[
