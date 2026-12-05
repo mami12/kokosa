@@ -37,7 +37,7 @@ assert.deepEqual(interval,{
 
 const totalCardsContract=liveContract({market_name:'Total Cards',outcome_name:'Over',line:'2.5'});
 assert.deepEqual(totalCardsContract,{version:1,kind:'over',event:'card',threshold:2.5},
- 'the native Total Cards offer must retain a Zizobet event-settlement contract');
+ 'the native Total Cards offer must retain its structured event-settlement contract');
 const yellowCardsContract=liveContract({market_name:'Total Yellow Cards',outcome_name:'Over',line:'0.5'});
 assert.equal(yellowCardsContract?.event,'card');
 assert.equal(yellowCardsContract?.cardColor,'yellow');
@@ -139,25 +139,25 @@ assert.equal(isExcludedOfferMarket({market_name:'Total Goals {pl}'}),true,
  'an unresolved native player placeholder must not leak into public markets');
 
 
-// All final-score paths require the primary feed identity, not merely an FT label.
+// All final-score paths require the independently verified Winbeast + FeedConstruct identity, not merely an FT label.
 const finishedRow={
  match_id:700,home:'A',away:'B',
- raw:{provider:'ZIZOBET'},feed_status:'Finished',
+ raw:{provider:'WINBEAST_FEEDCONSTRUCT'},feed_status:'Finished',
  home_score:2,away_score:1,
  score_at:'2026-11-16T18:00:00.000Z'
 };
 
-// Durable restart snapshots must retain the provider identity used by
-// isFinished(), otherwise verified Zizobet results disappear after a restart.
-assert.equal(snapshotRow(finishedRow).raw.provider,'ZIZOBET');
+// Durable restart snapshots must retain the verified sporting-provider identity used by
+// isFinished(), otherwise confirmed Winbeast + FeedConstruct results disappear after a restart.
+assert.equal(snapshotRow(finishedRow).raw.provider,'WINBEAST_FEEDCONSTRUCT');
 
 assert.equal(isFinished(finishedRow),true);
-for(const provider of ['FOTMOB','AISCORE','YBETS','SPORTRADAR'])
+for(const provider of ['ZIZOBET','FOTMOB','AISCORE','YBETS','SPORTRADAR'])
  assert.equal(isFinished({...finishedRow,raw:{provider}}),false,
   provider+' cannot supply a financial final result');
-assert.match(FINISHED_RESULT_INSERT,/source\s*\)\s*values[^;]*'ZIZOBET'/s);
+assert.match(FINISHED_RESULT_INSERT,/source\s*\)\s*values[^;]*'WINBEAST_FEEDCONSTRUCT'/s);
 
-// Half-time settlement also requires a positive Zizobet source identity.
+// Legacy Zizobet-only half-time extraction remains a parser compatibility test; it is not wired into the runtime settlement path.
 const halftimeRow={
  ...finishedRow,home_score:1,away_score:0,feed_status:'HT',
  feed_status_at:'2026-11-16T18:00:00.000Z',
@@ -169,13 +169,13 @@ for(const provider of ['FOTMOB','AISCORE','YBETS'])
  assert.equal(extractConfirmedHalfTimeCandidate({...halftimeRow,raw:{provider}}),null);
 
 // Secondary statistics can be shown to admins but cannot fill missing
-// Zizobet settlement statistics.
+// Winbeast + FeedConstruct settlement statistics.
 let resultQuery=0;
 const stored=await getResult(700,{
  execute:async sql=>{
   resultQuery++;
   if(sql.includes('app_match_result'))return {rows:[{
-   source:'ZIZOBET',home_score:1,away_score:0,
+   source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:0,
    statistics:{shots:{home:2,away:3}}
   }]};
   if(sql.includes('app_stat_review'))return {rows:[{payload:{
@@ -219,7 +219,7 @@ const starredCornerLine={
  }
 };
 assert.equal(gradeLine(starredCornerLine,{
- source:'ZIZOBET',home_score:3,away_score:3,corners_home:7,corners_away:4
+ source:'WINBEAST_FEEDCONSTRUCT',home_score:3,away_score:3,corners_home:7,corners_away:4
 }),'LOST','Awayteam Under 3.5 must lose when Zizobet final away corners equal 4');
 assert.equal(starredCornerLine.market_name,'* Total Corners awayteam',
  'Parsing must not rewrite the ticket title');
