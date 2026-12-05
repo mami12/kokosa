@@ -73,6 +73,8 @@ export function validateHistoricalGoals(payload){
 export async function persistHistoricalGoalFacts(matchId,payload,{database=pool}={}){
  const id=Number(matchId),verified=validateHistoricalGoals(payload);
  if(!Number.isSafeInteger(id)||id<=0||!verified)return {stored:false,reason:'INCOMPLETE_OR_AMBIGUOUS_HISTORY'};
+ if(verified.provider!=='winbeast-feedconstruct')
+  return {stored:false,reason:'SPORTING_SOURCE_REQUIRED'};
  const client=await database.connect();
  try{
   await client.query('begin');
