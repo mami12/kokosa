@@ -1589,7 +1589,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
       return service==='PREMATCH'&&Number.isFinite(kickoff)&&kickoff<=at&&kickoff>=at-lookbackMs;
      });
      const batch=rotatingBatch(candidates,sportingBoardCursor,
-      Math.max(1,Math.min(24,Math.trunc(Number(env.WINBEAST_FEEDCONSTRUCT_LIVE_BATCH)||8))));
+      Math.max(1,Math.min(24,Math.trunc(Number(env.WINBEAST_FEEDCONSTRUCT_LIVE_BATCH)||20))));
      sportingBoardCursor=batch.nextCursor;
      const concurrency=Math.max(1,Math.min(8,Math.trunc(Number(env.WINBEAST_FEEDCONSTRUCT_LIVE_CONCURRENCY)||4)));
      let next=0;
