@@ -6,6 +6,7 @@ import { normalizeProviderEvent, reconcileProviderTimelines, buildDualSourceEvid
   feedConstructMatchIsLive, winbeastMatchIsFinished, feedConstructMatchIsFinished
 } from '../server/stats-providers/winbeast-feedconstruct.mjs';
 import {isVerifiedWinbeastFeedConstructEvidence} from '../server/ledger/event-evidence.mjs';
+import {createStatsService} from '../server/stats-providers/service.mjs';
 import {rotatingBatch} from '../server/stats-providers/realtime-policy.mjs';
 
 const goal = { type: 'goal', minute: '90+3', team: 'Home FC', playerName: 'Player A' };
@@ -538,5 +539,18 @@ assert.equal(emptyFinishedEvidence.dashboard.stats,null,
  'An empty but valid timeline must not fabricate dashboard statistic fields when Winbeast supplied none');
 assert.equal(isVerifiedWinbeastFeedConstructEvidence(emptyFinishedEvidence),true,
  'A verified empty final timeline is not the same as an unavailable timeline');
+
+// The primary dashboard poller must still discover live fixtures when
+// supplementary providers are disabled and there are no pending tickets.
+let boardDiscoveryCalls=0;
+const dashboardOnlyService=createStatsService({
+  runQuery:async()=>({rows:[]}),
+  env:{STATS_PROVIDERS_ENABLED:'false'},
+  getLiveMatchRows:async()=>{boardDiscoveryCalls++;return [];}
+});
+await dashboardOnlyService.tick();
+assert.equal(boardDiscoveryCalls,1,
+ 'Winbeast + FeedConstruct live dashboard discovery is not ticket-scoped and is not disabled with supplemental stats');
+assert.equal(dashboardOnlyService.health().sportingEvidenceEnabled,true);
 
 console.log('Winbeast + FeedConstruct evidence adapter tests passed');
