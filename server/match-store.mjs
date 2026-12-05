@@ -77,8 +77,10 @@ export function upsert(rows) {
 
     const preserveSportingStatus=match.feed_status_source==='winbeast-feedconstruct'&&
       ['LIVE','FT'].includes(String(match.feed_status??'').toUpperCase());
-    const preservedSportingTimeline=preserveSportingStatus&&
-      match.raw?.eventTimelineSource==='winbeast-feedconstruct'&&
+    // Event chronology has its own verified source boundary. Preserve it
+    // across bookmaker fixture refreshes even before a separate WBFC status
+    // frame has promoted the match from PREMATCH to LIVE.
+    const preservedSportingTimeline=match.raw?.eventTimelineSource==='winbeast-feedconstruct'&&
       Array.isArray(match.raw?.eventTimeline)?match.raw.eventTimeline:null;
     for (const col of MATCH_COLUMNS) {
       if(preserveSportingStatus&&col==='service'&&row[col]==='PREMATCH')continue;
