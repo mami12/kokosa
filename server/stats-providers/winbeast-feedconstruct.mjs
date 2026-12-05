@@ -44,6 +44,104 @@ export function providerEventRows(payload) {
   }
   return [];
 }
+
+// FeedConstruct's live match payload links event/stat rows to a match member,
+// while each member's team.externalId maps to the numeric suffix of Winbeast's
+// bc:competitor URN. Side 1 is home and side 2 is away when
+// competition.matchMemberReversed is explicitly false.
+const competitorUrnId = value => {
+  const match = String(value ?? '').match(/^bc:competitor:(\\d+)$/);
+  return match?.[1] ?? null;
+};
+const matchUrn = value => String(value ?? '').trim();
+
+export function resolveFeedConstructMemberMap({ winbeastMatch, feedConstructMatch, commonMatchUrnId } = {}) {
+  const winbeastUrn = matchUrn(winbeastMatch?.urn_id ?? winbeastMatch?.urnId);
+  const feedConstructUrn = matchUrn(feedConstructMatch?.externalId ?? feedConstructMatch?.urn_id ?? feedConstructMatch?.urnId);
+  const expectedUrn = matchUrn(commonMatchUrnId);
+  const knownUrns = [winbeastUrn, feedConstructUrn].filter(Boolean);
+  if (!winbeastMatch || !feedConstructMatch || knownUrns.length !== 2 ||
+      knownUrns[0] !== knownUrns[1] || (expectedUrn && knownUrns.some(value => value !== expectedUrn))) {
+    return { verified: false, reason: 'COMMON_MATCH_URN_MISMATCH' };
+  }
+  if (feedConstructMatch?.competition?.matchMemberReversed !== false) {
+    return { verified: false, reason: 'FEEDCONSTRUCT_HOME_AWAY_ORIENTATION_UNVERIFIED' };
+  }
+  const homeCompetitorId = competitorUrnId(winbeastMatch?.competitors?.home?.urn_id);
+  const awayCompetitorId = competitorUrnId(winbeastMatch?.competitors?.away?.urn_id);
+  const members = Array.isArray(feedConstructMatch?.matchMembers) ? feedConstructMatch.matchMembers : [];
+  const homeMembers = members.filter(member => Number(member.side) === 1);
+  const awayMembers = members.filter(member => Number(member.side) === 2);
+  if (!homeCompetitorId || !awayCompetitorId || homeMembers.length !== 1 || awayMembers.length !== 1) {
+    return { verified: false, reason: 'FEEDCONSTRUCT_MEMBERS_INCOMPLETE' };
+  }
+  const home = homeMembers[0], away = awayMembers[0];
+  if (String(home.team?.externalId ?? '') !== homeCompetitorId ||
+      String(away.team?.externalId ?? '') !== awayCompetitorId) {
+    return { verified: false, reason: 'FEEDCONSTRUCT_TEAM_ORIENTATION_MISMATCH' };
+  }
+  const member = row => ({
+    matchMemberId: String(row.id),
+    teamId: String(row.teamId ?? row.team?.id ?? ''),
+    externalTeamId: String(row.team?.externalId ?? ''),
+    name: String(row.team?.name ?? row.team?.fullName ?? ''),
+    side: Number(row.side) === 1 ? 'home' : 'away'
+  });
+  const homeEntry = member(home), awayEntry = member(away);
+  if (!homeEntry.matchMemberId || !awayEntry.matchMemberId || !homeEntry.name || !awayEntry.name) {
+    return { verified: false, reason: 'FEEDCONSTRUCT_MEMBER_ID_OR_NAME_MISSING' };
+  }
+  return {
+    verified: true,
+    commonMatchUrnId: knownUrns[0],
+    home: homeEntry,
+    away: awayEntry,
+    byMatchMemberId: {
+      [homeEntry.matchMemberId]: homeEntry,
+      [awayEntry.matchMemberId]: awayEntry
+    }
+  };
+}
+
+const feedConstructClock = value => {
+  if (value == null || value === '') return { minute: null, seconds: null, clock: null };
+  const raw = String(value).trim();
+  if (/^00:00:00(?:\\.0+)?$/.test(raw)) return { minute: null, seconds: null, clock: raw };
+  // FeedConstruct serializes its elapsed event clock as HH:MM:SS. Preserve
+  // the original clock; only expose a minute when it can be read unambiguously
+  // from a zero-hour value. Do not invent a minute from periodId.
+  const match = raw.match(/^(\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d+)?$/);
+  if (!match) return { minute: normalizeMinute(raw), seconds: null, clock: raw };
+  const hours = Number(match[1]), minutes = Number(match[2]), seconds = Number(match[3]);
+  if (hours !== 0 || minutes > 120 || seconds > 59 || (minutes === 0 && seconds === 0)) {
+    return { minute: null, seconds: null, clock: raw };
+  }
+  return { minute: String(minutes), seconds, clock: raw };
+};
+
+export function feedConstructMatchStatistics(payload, memberMap) {
+  const rows = providerEventRows(payload);
+  const stats = { home: {}, away: {} };
+  const aliases = [
+    ['goals', /\\bgoal(s)?\\b/i],
+    ['corners', /\\bcorner(s)?\\b/i],
+    ['shotsOnTarget', /shots? on target/i],
+    ['fouls', /\\bfoul(s)?\\b/i],
+    ['yellowCards', /yellow card/i],
+    ['redCards', /red card/i]
+  ];
+  for (const row of rows) {
+    const member = memberMap?.byMatchMemberId?.[String(row?.matchMemberId ?? '')];
+    if (!member) continue;
+    const label = String(row?.matchEventType?.name ?? row?.matchEventType?.description ?? '');
+    const alias = aliases.find(([, pattern]) => pattern.test(label));
+    const value = Number(row?.value);
+    if (!alias || !Number.isFinite(value) || row?.value == null) continue;
+    stats[member.side][alias[0]] = value;
+  }
+  return stats;
+}
+
 export function resolveProviderMapping(mapping, zizobetMatchId) {
   if (!mapping || mapping.verified !== true || mapping.homeOrientationVerified !== true ||
       String(mapping.zizobetMatchId ?? '') !== String(zizobetMatchId) ||
@@ -66,28 +164,36 @@ export function resolveProviderMapping(mapping, zizobetMatchId) {
   };
 }
 
-export function normalizeProviderEvent(raw, source) {
+export function normalizeProviderEvent(raw, source, options = {}) {
   const row = asObject(raw);
   const type = String(row.type ?? row.eventType ?? row.event_type ?? row.incidentType ??
-    row.eventName ?? row.name ?? '').toLowerCase();
-  const minuteRaw = row.minute ?? row.time ?? row.eventMinute ?? row.matchTime ??
-    row.matchMinute ?? row.clock ?? row.periodTime ?? null;
+    row.eventName ?? row.name ?? row.matchEventType?.name ?? row.matchEventType?.description ?? '').toLowerCase();
+  const fcClock = source === 'FEEDCONSTRUCT' ? feedConstructClock(row.time) : null;
+  const minuteRaw = row.minute ?? row.eventMinute ?? row.matchTime ??
+    row.matchMinute ?? row.clock ?? row.periodTime ?? (fcClock?.minute ?? row.time ?? null);
   const minute = normalizeMinute(minuteRaw);
-  const team = row.team ?? row.teamName ?? row.participant ?? row.side ?? null;
-  const event = /goal|score/.test(type) ? 'goal'
-    : /corner/.test(type) ? 'corner'
-    : /yellow.?red|second.?yellow|red.?card/.test(type) ? 'yellow_red'
+  const member = options.memberMap?.byMatchMemberId?.[String(row.matchMemberId ?? '')] ?? null;
+  const team = row.team ?? row.teamName ?? row.participant ?? row.side ??
+    (member ? { name: member.name } : null);
+  const event = /yellow.?red|second.?yellow|red.?card/.test(type) ? 'yellow_red'
     : /yellow.?card/.test(type) ? 'yellow'
+    : /red.?card/.test(type) ? 'red'
+    : /corner/.test(type) ? 'corner'
+    : /goal|score/.test(type) ? 'goal'
     : null;
+  const secondsValue = row.seconds ?? row.second ?? fcClock?.seconds;
   return {
     source,
     providerEventId: row.id ?? row.eventId ?? row.event_id ?? null,
     event: isCancelled(row) ? null : event,
     team: typeof team === 'string' ? team : team?.name ?? team?.teamName ?? null,
     teamKey: teamKey(team),
+    matchMemberId: row.matchMemberId == null ? null : String(row.matchMemberId),
     minute,
-    seconds: Number.isFinite(Number(row.seconds ?? row.second)) ? Number(row.seconds ?? row.second) : null,
-    phase: row.period ?? row.phase ?? row.periodName ?? row.half ?? null,
+    seconds: Number.isFinite(Number(secondsValue)) ? Number(secondsValue) : null,
+    clock: fcClock?.clock ?? row.time ?? null,
+    phase: row.period ?? row.phase ?? row.periodName ?? row.half ??
+      (source === 'FEEDCONSTRUCT' ? (Number(row.periodId) === 1 ? 'first-half' : Number(row.periodId) === 2 ? 'second-half' : null) : null),
     cancelled: isCancelled(row),
     player: row.player?.name ?? row.playerName ?? row.player ?? null,
     raw: row
@@ -99,9 +205,17 @@ const eventKey = event => [
   normalizeMinute(event.minute) ?? '',
   normalizeText(event.player)
 ].join('|');
-export function reconcileProviderTimelines(winbeastEvents = [], feedConstructEvents = []) {
-  const a = winbeastEvents.map(row => normalizeProviderEvent(row, 'WINBEAST')).filter(row => row.event);
-  const b = feedConstructEvents.map(row => normalizeProviderEvent(row, 'FEEDCONSTRUCT')).filter(row => row.event);
+export function reconcileProviderTimelines(winbeastEvents = [], feedConstructEvents = [], options = {}) {
+  const allA = winbeastEvents.map(row => normalizeProviderEvent(row, 'WINBEAST')).filter(row => row.event);
+  const allB = feedConstructEvents.map(row => normalizeProviderEvent(row, 'FEEDCONSTRUCT', {
+    memberMap: options.feedConstructMemberMap
+  })).filter(row => row.event);
+  // FeedConstruct may return statistic/score rows with time=00:00:00. Those
+  // can contribute to aggregate statistics, but they are not timed incidents.
+  const unclockedWinbeast = allA.filter(row => row.minute == null);
+  const unclockedFeedConstruct = allB.filter(row => row.minute == null);
+  const a = allA.filter(row => row.minute != null);
+  const b = allB.filter(row => row.minute != null);
   const duplicateKeys = rows => {
     const keys = rows.map(eventKey);
     return keys.filter((key, index) => keys.indexOf(key) !== index);
@@ -112,15 +226,20 @@ export function reconcileProviderTimelines(winbeastEvents = [], feedConstructEve
   const common = [...byKeyA.keys()].filter(key => byKeyB.has(key));
   const onlyWinbeast = a.filter(row => !byKeyB.has(eventKey(row)));
   const onlyFeedConstruct = b.filter(row => !byKeyA.has(eventKey(row)));
+  const mismatch = onlyWinbeast.length || onlyFeedConstruct.length || duplicatesA.length || duplicatesB.length;
+  const incomplete = !a.length || !b.length || unclockedWinbeast.length || unclockedFeedConstruct.length;
+  const status = mismatch ? 'MISMATCH' : incomplete ? 'INCOMPLETE' : 'MATCH';
   return {
-    status: onlyWinbeast.length || onlyFeedConstruct.length || duplicatesA.length || duplicatesB.length ? 'MISMATCH' : 'MATCH',
+    status,
     duplicateWinbeast: duplicatesA,
     duplicateFeedConstruct: duplicatesB,
+    unclockedWinbeast,
+    unclockedFeedConstruct,
     matched: common.map(key => ({ winbeast: byKeyA.get(key), feedconstruct: byKeyB.get(key) })),
     onlyWinbeast,
     onlyFeedConstruct,
     // No provider-only event is silently injected into a synthetic timeline.
-    canonicalTimeline: onlyWinbeast.length || onlyFeedConstruct.length ? null : a
+    canonicalTimeline: status === 'MATCH' ? a : null
   };
 }
 
