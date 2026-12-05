@@ -61,7 +61,9 @@ export function createEventEvidenceStore({runQuery=query,now=Date.now,cacheMs=10
     and not (coalesce(excluded.payload->>'source','') in ('zizobet','betgenius') and coalesce(app_match_event_evidence.payload->>'source','') in ('bsd','worldcup26','sportapi','goalapi','apifootball') and coalesce(app_match_event_evidence.payload->>'complete','false')='true')
     and not (coalesce(excluded.payload->>'source','')='zizobet' and coalesce(app_match_event_evidence.payload->>'source','') in ('betgenius','sportradar'))
     and not (coalesce(app_match_event_evidence.payload->>'complete','false')='true' and coalesce(excluded.payload->>'complete','false')<>'true')
-    and not (coalesce(app_match_event_evidence.payload->'coverage'->>'cornersThrough','-1')::numeric > coalesce(excluded.payload->'coverage'->>'cornersThrough','-1')::numeric and coalesce(excluded.payload->>'complete','false')<>'true')`,[id,JSON.stringify(payload)]);
+    and not (coalesce(app_match_event_evidence.payload->'coverage'->>'cornersThrough','-1')::numeric > coalesce(excluded.payload->'coverage'->>'cornersThrough','-1')::numeric and coalesce(excluded.payload->>'complete','false')<>'true')
+    and not (coalesce(app_match_event_evidence.payload->>'source','')='winbeast-feedconstruct'
+      and coalesce(excluded.payload->>'source','')<>'winbeast-feedconstruct')`,[id,JSON.stringify(payload)]);
   return saved.rowCount>0;
  },async loadEventEvidence(id){await init();return (await runQuery('select payload from app_match_event_evidence where match_id=$1',[id])).rows[0]?.payload??null;}};
 }
