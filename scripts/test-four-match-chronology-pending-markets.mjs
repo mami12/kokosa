@@ -228,7 +228,7 @@ try{
    }
   };
  };
- const nottingham={home_score:3,away_score:2,half_home_score:null,half_away_score:null};
+ const nottingham={source:'WINBEAST_FEEDCONSTRUCT',home_score:3,away_score:2,half_home_score:null,half_away_score:null};
  const nottUnder=frozenCombo(91001,'Halftime/fulltime & total goals (1.5)','1/1 and Under','1.5');
  assert.equal(gradeHeldNativeCombo(nottUnder,nottingham),'LOST',
   '3-2 FT makes the quoted Under 1.5 leg impossible without reconstructing HT');
@@ -246,7 +246,7 @@ try{
 
  // BREST - PARIS: 1-0 FT. Under 1.5 is a possible winning total leg,
  // but only Zizobet's archived 1-0 halftime score proves the 1/1 part.
- const brest={home_score:1,away_score:0,half_home_score:1,half_away_score:0};
+ const brest={source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:0,half_home_score:1,half_away_score:0};
  assert.equal(gradeHeldNativeCombo(frozenCombo(91005,
   'Halftime/fulltime & total goals (1.5)','1/1 and Under','1.5'),brest),'WON');
  assert.equal(gradeHeldNativeCombo(frozenCombo(91006,
@@ -259,8 +259,8 @@ try{
   'The confirmed 1-0 HT result disproves X/1');
 
  // All three score scopes for totals and compound result/total contracts.
- // Nottingham's verified Zizobet score chain is 1-0 at HT and 3-2 at FT.
- const nott={home_score:3,away_score:2,half_home_score:1,half_away_score:0,
+ // Nottingham's verified Winbeast + FeedConstruct score chain is 1-0 at HT and 3-2 at FT.
+ const nott={source:'WINBEAST_FEEDCONSTRUCT',home_score:3,away_score:2,half_home_score:1,half_away_score:0,
   home_team:'Nottingham Forest',away_team:'Chelsea'};
  const heldHalf=(marketId,marketName,selection,line,hold='NATIVE_HALF_COMBO_UNMAPPED')=>
   frozenCombo(marketId,marketName,selection,line,hold);
@@ -313,7 +313,7 @@ try{
 
  // Brest - Paris is 1-0 at HT and FT. A total leg that is already false
  // can close a combo; a possible HT/FT win still needs the verified HT pair.
- const brestResult={home_score:1,away_score:0,half_home_score:1,half_away_score:0};
+ const brestResult={source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:0,half_home_score:1,half_away_score:0};
  assert.equal(gradeHeldNativeCombo(frozenCombo(92301,
   'Halftime/fulltime & 1st half total goals (1.5)','1/1 and Under','1.5'),brestResult),'WON');
  assert.equal(gradeHeldNativeCombo(frozenCombo(92302,
@@ -324,12 +324,12 @@ try{
  // Werder - Gladbach (3-3) and Southampton - Middlesbrough (2-0):
  // never invent HT. The FT can disprove a combined total leg, but cannot
  // manufacture a positive HT/FT selection.
- const werderNoHt={home_score:3,away_score:3,half_home_score:null,half_away_score:null};
+ const werderNoHt={source:'WINBEAST_FEEDCONSTRUCT',home_score:3,away_score:3,half_home_score:null,half_away_score:null};
  assert.equal(gradeHeldNativeCombo(frozenCombo(92401,
   'Halftime/fulltime & total goals (5.5)','1/1 and Under','5.5'),werderNoHt),'LOST');
  assert.equal(gradeHeldNativeCombo(frozenCombo(92402,
   'Halftime/fulltime & total goals (5.5)','1/X and Over','5.5'),werderNoHt),null);
- const southamptonNoHt={home_score:2,away_score:0,half_home_score:null,half_away_score:null};
+ const southamptonNoHt={source:'WINBEAST_FEEDCONSTRUCT',home_score:2,away_score:0,half_home_score:null,half_away_score:null};
  assert.equal(gradeHeldNativeCombo(frozenCombo(92403,
   'Halftime/fulltime & total goals (2.5)','1/1 and Over','2.5'),southamptonNoHt),'LOST');
  assert.equal(gradeHeldNativeCombo(frozenCombo(92404,
