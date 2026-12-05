@@ -380,8 +380,8 @@ export function applyInfo(info) {
     match.match_time_has_seconds = null;
     match.clock_at = null;
   }
-  const preservePreciseClock=hasClock&&existingWinbeastClock&&incomingWinbeastClock&&
-    shouldPreservePreciseClock(match,info);
+  const sameClockOwner = existingWinbeastClock ? incomingWinbeastClock : !incomingWinbeastClock;
+  const preservePreciseClock=hasClock&&sameClockOwner&&shouldPreservePreciseClock(match,info);
   if (hasClock&&!preservePreciseClock) {
     match.match_time_ms = info.matchTimeMs;
     match.clock_at = info.providerClockAt && Number.isFinite(Date.parse(info.providerClockAt)) ? new Date(info.providerClockAt) : at;
