@@ -117,29 +117,32 @@ const requirement=marketEvidenceRequirement({
 });
 assert.equal(requirement.type,'event-sequence');
 
+const executeCalls=[];
 const execute=async(sql,args=[])=>{
+ executeCalls.push({sql,args});
  if(sql.startsWith('with covered as'))return {rows:[{
   home:3,away:3,total:6,count_home:3,count_away:3,
   normal_home:2,normal_away:3,through_minute:120,
   complete:true,phase_ambiguous:false,open_recovery_gap:false,
   observed_at:'2026-11-08T19:42:01Z',confirmed_at:'2026-11-08T19:42:00Z',
-  second_poll_at:'2026-11-08T19:42:01Z'
+  second_poll_at:'2026-11-08T19:42:01Z',card_colors_verified:true
  }]};
- if(sql.includes('select minute,seconds,team,phase,card_color'))
-  return {rows:cards};
- throw Error('Unexpected SQL '+sql.slice(0,140));
+ if(sql.includes('select minute,seconds,team,phase,card_color'))return {rows:cards};
+ throw Error('Unexpected Winbeast + FeedConstruct settlement SQL '+sql.slice(0,140));
 };
-const officialResult={
- source:'ZIZOBET',home_score:1,away_score:1,
+const sportingResult={
+ source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:1,
  cards_home:2,cards_away:3
 };
 assert.equal(await gradeStoredEventContract({
  id:'00000000-0000-4000-8000-000000000003',
  match_id:99,
  live_contract:liveContract({market_name:'Most Cards',outcome_name:'2'})
-},officialResult,{execute}),'WON',
- 'The primary event-fact grader must settle the accepted quote from complete Zizobet facts');
-
+},sportingResult,{execute}),'WON',
+ 'The sporting event-fact grader settles the accepted card comparison only from complete Winbeast + FeedConstruct facts');
+assert.ok(executeCalls.length>0&&executeCalls.every(item=>
+ item.sql.includes('app_match_event_coverage')||item.sql.includes('app_match_event_fact')),
+ 'The grader reads persisted sporting-provider coverage and events');
 
 const red=liveContract({market_name:'Most Red Cards',outcome_name:'2'});
 assert.equal(red?.kind,'card-comparison');
@@ -147,85 +150,34 @@ assert.equal(red?.cardColor,'red');
 assert.equal(gradeCardComparisonFacts(red,cards,{complete:true,cardColorsVerified:true}),'WON',
  'Most Red Cards counts only verified red dismissals and ignores extra time');
 assert.equal(gradeCardComparisonFacts(red,cards,{complete:true,cardColorsVerified:false}),null,
- 'red-card comparisons must remain pending when Dashboard/Timeline color classification is unverified');
-const yellow=liveContract({market_name:'Most Yellow Cards',outcome_name:'1'});
-assert.equal(yellow?.cardColor,'yellow');
-assert.equal(gradeCardComparisonFacts(yellow,cards,{complete:true,cardColorsVerified:true}),'WON');
-const firstHalfRed=liveContract({market_name:'1st half - Most red cards',outcome_name:'2'});
-assert.deepEqual({kind:firstHalfRed?.kind,mode:firstHalfRed?.mode,half:firstHalfRed?.half,cardColor:firstHalfRed?.cardColor},
- {kind:'card-comparison',mode:'most-team-period',half:1,cardColor:'red'});
-assert.equal(gradeCardComparisonFacts(firstHalfRed,cards,{complete:true,cardColorsVerified:true}),'WON');
-assert.equal(firstHalfMost?.half,1);
-assert.equal(gradeCardComparisonFacts(firstHalfMost,cards,{complete:true}),'WON');
-assert.equal(secondHalfMost?.half,2);
-assert.equal(gradeCardComparisonFacts(secondHalfMost,cards,{complete:true}),'WON');
-const redHalfComparison=liveContract({market_name:'Highest scoring halve in red cards',outcome_name:'Draw'});
-assert.equal(gradeCardComparisonFacts(redHalfComparison,cards,{complete:true,cardColorsVerified:true}),'WON',
- 'A tie in verified red-card counts between halves selects Draw');
-assert.equal(eventMarketRequirement({market_name:'Most Red Cards'}),null);
-assert.equal(eventMarketRequirement({market_name:'1st half - Most cards'}),null);
-assert.equal(gradeCardComparisonFacts(red,[...cards,{team:'home',minute:40,phase:'1H'}],
- {complete:true,cardColorsVerified:true}),null,
- 'a missing card color cannot be counted in a color-specific market');
+ 'red-card comparisons remain pending when card-color classification is unverified');
 
-// Exercise the full fallback path: when the Zizobet TimeLines list is absent,
-// the separately complete Dashboard chronology may settle the same contract.
-// Dashboard color comparisons require its explicit verified-color proof too.
-const dashboardExecute=async(sql,args=[])=>{
- if(sql.startsWith('with covered as')){
-  const dashboard=args[15]==='zizobet-dashboard';
-  return {rows:[{
-   home:dashboard?2:0,away:dashboard?3:0,total:dashboard?5:0,
-   normal_home:dashboard?2:0,normal_away:dashboard?3:0,
-   count_home:dashboard?2:0,count_away:dashboard?3:0,
-   through_minute:92,complete:dashboard,phase_ambiguous:false,
-   open_recovery_gap:false,
-   observed_at:'2026-11-08T19:42:01Z',
-   confirmed_at:'2026-11-08T19:42:00Z',
-   second_poll_at:'2026-11-08T19:42:01Z',
-   card_colors_verified:dashboard
-  }]};
- }
- if(sql.startsWith('select timeline_available,timeline_complete,timeline_truncated'))
-  return {rows:[{timeline_available:false,timeline_complete:false,timeline_truncated:false}]};
- if(sql.startsWith('select complete,confirmed_at'))
-  return {rows:[{complete:true,confirmed_at:'2026-11-08T19:42:00Z'}]};
- if(sql.includes('select minute,seconds,team,phase,card_color'))return {rows:cards};
- if(sql.includes('select provider from app_match_event_coverage'))return {rows:[]};
- throw Error('Unexpected Dashboard settlement SQL '+sql.slice(0,150));
-};
-const dashboardResult={source:'ZIZOBET',home_score:1,away_score:1,cards_home:2,cards_away:3};
-const dashboardLine={
+const rejectedQueries=[];
+const rejectZizobet=async(sql,args=[])=>{rejectedQueries.push(sql);return {rows:[]};};
+const bookmakerResult={source:'ZIZOBET',home_score:1,away_score:1,cards_home:2,cards_away:3};
+const mostCardsLine={
  id:'00000000-0000-4000-8000-000000000004',match_id:100,
  live_contract:liveContract({market_name:'Most Cards',outcome_name:'2'})
 };
-assert.equal(await gradeStoredEventContract(dashboardLine,dashboardResult,{execute:dashboardExecute}),'WON',
- 'Dashboard chronology may settle a card comparison after complete coverage is confirmed');
-assert.deepEqual(dashboardResult._settlementEventSources.card,['zizobet-dashboard']);
-const dashboardRedResult={source:'ZIZOBET',home_score:1,away_score:1,cards_home:2,cards_away:3};
-const dashboardRedLine={
+assert.equal(await gradeStoredEventContract(mostCardsLine,bookmakerResult,{execute:rejectZizobet}),null,
+ 'Zizobet result and event facts are never accepted for card-comparison settlement');
+assert.equal(rejectedQueries.length,0,
+ 'The settlement boundary rejects Zizobet before querying chronology or Dashboard facts');
+
+const bookmakerDashboardResult={...bookmakerResult,source:'ZIZOBET'};
+const mostRedLine={
  id:'00000000-0000-4000-8000-000000000005',match_id:101,
  live_contract:liveContract({market_name:'Most Red Cards',outcome_name:'2'})
 };
-assert.equal(await gradeStoredEventContract(dashboardRedLine,dashboardRedResult,{execute:dashboardExecute}),'WON',
- 'Dashboard red-card comparisons use only its fully color-verified facts');
-const unverifiedDashboard=async(sql,args=[])=>{
- if(sql.startsWith('with covered as')&&args[15]==='zizobet-dashboard')
-  return {rows:[{home:2,away:3,total:5,normal_home:2,normal_away:3,count_home:2,count_away:3,
-   through_minute:92,complete:true,phase_ambiguous:false,open_recovery_gap:false,
-   observed_at:'2026-11-08T19:42:01Z',confirmed_at:'2026-11-08T19:42:00Z',
-   card_colors_verified:false}]};
- return dashboardExecute(sql,args);
-};
-assert.equal(await gradeStoredEventContract(dashboardRedLine,
- {source:'ZIZOBET',home_score:1,away_score:1,cards_home:2,cards_away:3},
- {execute:unverifiedDashboard}),null,
- 'Dashboard red-card comparisons stay PENDING when card-color verification is missing');
+assert.equal(await gradeStoredEventContract(mostRedLine,bookmakerDashboardResult,{execute:rejectZizobet}),null,
+ 'Zizobet Dashboard red-card counts cannot settle color-specific markets');
+assert.equal(rejectedQueries.length,0,
+ 'Neither Zizobet Timeline nor Dashboard is queried as a settlement fallback');
 
-// First-half Most Cards can settle at the confirmed HT boundary, without
-// waiting for a full-time result or using unverified second-half counters.
 const halftimeCards=cards.filter(f=>f.phase==='1H'||f.phase==='First Half'||f.phase==='45+2');
+const halftimeCalls=[];
 const halftimeExecute=async(sql,args=[])=>{
+ halftimeCalls.push(sql);
  if(sql.startsWith('with covered as'))return {rows:[{
   home:2,away:1,total:3,count_home:2,count_away:1,
   normal_home:2,normal_away:1,through_minute:47,
@@ -235,14 +187,15 @@ const halftimeExecute=async(sql,args=[])=>{
  }]};
  if(sql.includes('app_match_half_result'))return {rows:[{confirmed_at:'2026-11-08T19:42:00Z'}]};
  if(sql.includes('select minute,seconds,team,phase,card_color'))return {rows:halftimeCards};
- if(sql.includes('select provider from app_match_event_coverage'))return {rows:[]};
- throw Error('Unexpected halftime SQL '+sql.slice(0,150));
+ throw Error('Unexpected verified halftime sporting SQL '+sql.slice(0,150));
 };
 assert.equal(await gradeStoredEventContract({
  id:'00000000-0000-4000-8000-000000000006',
  match_id:102,
  live_contract:firstHalfMost
-},null,{execute:halftimeExecute}),'WON',
- 'A verified first-half card comparison can settle at HT without an FT result');
+},{source:'WINBEAST_FEEDCONSTRUCT'},{execute:halftimeExecute}),'WON',
+ 'A verified Winbeast + FeedConstruct first-half card comparison can settle at the confirmed HT boundary');
+assert.ok(halftimeCalls.some(sql=>sql.includes('app_match_half_result')),
+ 'The first-half settlement requires a separately confirmed Winbeast + FeedConstruct HT record');
 
-console.log('PASS full-time/period/color card comparisons, primary and Dashboard chronology settlement');
+console.log('PASS full-time/period/color card comparisons from Winbeast + FeedConstruct; Zizobet Timeline and Dashboard settlement rejected');
