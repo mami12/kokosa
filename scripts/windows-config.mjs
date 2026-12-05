@@ -94,6 +94,11 @@ export function parseWindowsConfig(source, baseEnv = {}) {
       errors.push(`${key} must be true or false.`);
     }
   }
+  // Windows updates must preserve the existing local accounts and balances.
+  // Never seed replacement admin/demo accounts on an existing installation.
+  if (env.SEED_DEFAULT_ACCOUNTS === 'true') {
+    errors.push('SEED_DEFAULT_ACCOUNTS must be false for the Windows server.');
+  }
   for (const key of numberKeys) {
     if (env[key] !== undefined && (!/^\d+$/.test(env[key]) || !Number.isSafeInteger(Number(env[key])))) {
       errors.push(`${key} must be a non-negative integer.`);
