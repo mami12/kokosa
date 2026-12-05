@@ -429,6 +429,31 @@ assert.equal(elcheLiveEvidence.status, 'LIVE_MATCH');
 assert.equal(elcheLiveEvidence.settlementEligible, false);
 assert.equal(elcheLiveEvidence.events.length, 7); // FeedConstruct remains the live timeline even without a Winbeast event array.
 assert.equal(elcheLiveEvidence.timelineSource, 'FEEDCONSTRUCT');
+// A bad/unavailable FeedConstruct team mapping must block event evidence,
+ // never the independently verified Winbeast dashboard.
+const unverifiedFeedConstructEvidence=buildDualSourceEvidence({
+  mappingVerified:true,
+  winbeast:{
+    ...elcheWinbeast,
+    statistics:{
+      clock:{match_time:'29:49'},
+      total_score:{home:1,away:1},
+      home:{corners:4},
+      away:{corners:2}
+    }
+  },
+  feedConstruct:{match:elcheFeedConstruct,events:elcheEvents},
+  feedConstructMemberMap:{verified:false,byMatchMemberId:{}}
+});
+assert.equal(unverifiedFeedConstructEvidence.matchStatus,'LIVE');
+assert.equal(unverifiedFeedConstructEvidence.winbeastScoreVerified,true);
+assert.equal(unverifiedFeedConstructEvidence.scoreVerified,false);
+assert.equal(unverifiedFeedConstructEvidence.dashboard.score.home,1);
+assert.deepEqual(unverifiedFeedConstructEvidence.dashboard.stats,{
+  home:{corners:4},away:{corners:2}
+});
+assert.deepEqual(unverifiedFeedConstructEvidence.events,[]);
+assert.equal(unverifiedFeedConstructEvidence.settlementEligible,false);
 assert.equal(elcheLiveEvidence.scoreVerificationSource, 'WINBEAST+FEEDCONSTRUCT');
 assert.deepEqual(elcheLiveEvidence.counts, {
   goals: { home: 1, away: 1 },
