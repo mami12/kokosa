@@ -15,13 +15,55 @@ const parseJson = async response => {
   return asObject(body);
 };
 const fetchJson = async (url, { request = fetch, signal, headers = {} } = {}) =>
-  parseJson(await request(url, { method: 'GET', signal, headers, headers: { accept: 'application/json', ...headers } }));
+  parseJson(await request(url, { method: 'GET', signal, headers: { accept: 'application/json', ...headers } }));
+
+const normalizeText = value => String(value ?? '').normalize('NFD')
+  .replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const normalizeMinute = value => {
+  if (value == null || value === '') return null;
+  const label = String(value).trim().replace(/[’']/g, '+').replace(/\\s+/g, '');
+  const match = label.match(/^(\\d{1,3})(?:[+:](\\d{1,2}))?$/);
+  if (!match) return null;
+  return match[2] ? `${Number(match[1])}+${Number(match[2])}` : String(Number(match[1]));
+};
+const teamKey = value => normalizeText(typeof value === 'object'
+  ? value?.name ?? value?.teamName ?? value?.participantName ?? value?.id : value);
+const isCancelled = row => row.cancelled === true || row.canceled === true ||
+  row.isCancelled === true || row.isCanceled === true || row.isOverturned === true ||
+  row.isDisallowed === true || row.disallowed === true ||
+  /cancel|overturn|disallow|void|ruled.?out/i.test(String(row.status ?? row.resultStatus ?? ''));
+export function providerEventRows(payload) {
+  if (Array.isArray(payload)) return payload;
+  for (const key of ['events','incidents','timeline','matchEvents','data','results','items']) {
+    const value = payload?.[key];
+    if (Array.isArray(value)) return value;
+    if (value && typeof value === 'object') {
+      for (const nested of ['events','incidents','timeline','items','results'])
+        if (Array.isArray(value[nested])) return value[nested];
+    }
+  }
+  return [];
+}
+export function resolveProviderMapping(mapping, zizobetMatchId) {
+  if (!mapping || mapping.verified !== true ||
+      String(mapping.zizobetMatchId ?? '') !== String(zizobetMatchId) ||
+      !/^\\d+$/.test(String(mapping.winbeastMatchId ?? '')) ||
+      !/^\\d+$/.test(String(mapping.feedConstructMatchId ?? ''))) return null;
+  const names = [mapping.zizobetHome, mapping.winbeastHome, mapping.feedConstructHome,
+    mapping.zizobetAway, mapping.winbeastAway, mapping.feedConstructAway].map(teamKey);
+  if (names.some(name => !name) ||
+      new Set(names.slice(0,3)).size !== 1 || new Set(names.slice(3,6)).size !== 1) return null;
+  return { winbeastMatchId: String(mapping.winbeastMatchId),
+    feedConstructMatchId: String(mapping.feedConstructMatchId), verified: true };
+}
 
 export function normalizeProviderEvent(raw, source) {
   const row = asObject(raw);
-  const type = String(row.type ?? row.eventType ?? row.event_type ?? row.incidentType ?? '').toLowerCase();
-  const minuteRaw = row.minute ?? row.time ?? row.eventMinute ?? row.matchTime ?? null;
-  const minute = minuteRaw == null ? null : String(minuteRaw).trim();
+  const type = String(row.type ?? row.eventType ?? row.event_type ?? row.incidentType ??
+    row.eventName ?? row.name ?? '').toLowerCase();
+  const minuteRaw = row.minute ?? row.time ?? row.eventMinute ?? row.matchTime ??
+    row.matchMinute ?? row.clock ?? row.periodTime ?? null;
+  const minute = normalizeMinute(minuteRaw);
   const team = row.team ?? row.teamName ?? row.participant ?? row.side ?? null;
   const event = /goal|score/.test(type) ? 'goal'
     : /corner/.test(type) ? 'corner'
@@ -31,9 +73,13 @@ export function normalizeProviderEvent(raw, source) {
   return {
     source,
     providerEventId: row.id ?? row.eventId ?? row.event_id ?? null,
-    event,
-    team: typeof team === 'string' ? team : team?.name ?? null,
+    event: isCancelled(row) ? null : event,
+    team: typeof team === 'string' ? team : team?.name ?? team?.teamName ?? null,
+    teamKey: teamKey(team),
     minute,
+    seconds: Number.isFinite(Number(row.seconds ?? row.second)) ? Number(row.seconds ?? row.second) : null,
+    phase: row.period ?? row.phase ?? row.periodName ?? row.half ?? null,
+    cancelled: isCancelled(row),
     player: row.player?.name ?? row.playerName ?? row.player ?? null,
     raw: row
   };
@@ -47,13 +93,20 @@ const eventKey = event => [
 export function reconcileProviderTimelines(winbeastEvents = [], feedConstructEvents = []) {
   const a = winbeastEvents.map(row => normalizeProviderEvent(row, 'WINBEAST')).filter(row => row.event);
   const b = feedConstructEvents.map(row => normalizeProviderEvent(row, 'FEEDCONSTRUCT')).filter(row => row.event);
+  const duplicateKeys = rows => {
+    const keys = rows.map(eventKey);
+    return keys.filter((key, index) => keys.indexOf(key) !== index);
+  };
+  const duplicatesA = duplicateKeys(a), duplicatesB = duplicateKeys(b);
   const byKeyA = new Map(a.map(row => [eventKey(row), row]));
   const byKeyB = new Map(b.map(row => [eventKey(row), row]));
   const common = [...byKeyA.keys()].filter(key => byKeyB.has(key));
   const onlyWinbeast = a.filter(row => !byKeyB.has(eventKey(row)));
   const onlyFeedConstruct = b.filter(row => !byKeyA.has(eventKey(row)));
   return {
-    status: onlyWinbeast.length || onlyFeedConstruct.length ? 'MISMATCH' : 'MATCH',
+    status: onlyWinbeast.length || onlyFeedConstruct.length || duplicatesA.length || duplicatesB.length ? 'MISMATCH' : 'MATCH',
+    duplicateWinbeast: duplicatesA,
+    duplicateFeedConstruct: duplicatesB,
     matched: common.map(key => ({ winbeast: byKeyA.get(key), feedconstruct: byKeyB.get(key) })),
     onlyWinbeast,
     onlyFeedConstruct,
@@ -96,7 +149,9 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
   const scoreMatches = String(scoreA.home ?? scoreA.homeScore) === String(scoreB.home ?? scoreB.homeScore)
     && String(scoreA.away ?? scoreA.awayScore) === String(scoreB.away ?? scoreB.awayScore);
   if (!scoreMatches) return { status: 'FINAL_SCORE_MISMATCH', settlementEligible: false, scoreA, scoreB };
-  const timeline = reconcileProviderTimelines(winbeast.events ?? [], feedConstruct.events ?? []);
+  const winbeastEvents = providerEventRows(winbeast.events ?? winbeast.timeline ?? []);
+  const feedConstructEvents = providerEventRows(feedConstruct.events ?? feedConstruct.timeline ?? []);
+  const timeline = reconcileProviderTimelines(winbeastEvents, feedConstructEvents);
   return {
     status: timeline.status,
     settlementEligible: timeline.status === 'MATCH',
