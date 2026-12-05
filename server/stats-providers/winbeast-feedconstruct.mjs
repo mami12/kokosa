@@ -697,9 +697,12 @@ const scorePairFrom=value=>{
 const winbeastScorePair = match => {
  const stats=asObject(match?.statistics),result=asObject(match?.result),score=asObject(match?.score);
  const candidates=[
-  match?.score,match?.result,match?.total_score,match?.totalScore,
+  // The live Winbeast statistics snapshot is the first authority for the
+  // current score. Some list rows retain a default/pre-match 0-0 in `score`
+// even after total_score has registered a live goal.
   stats.total_score,stats.totalScore,stats.score,stats.result,
-  match?.scores,stats.scores,
+  match?.total_score,match?.totalScore,match?.scores,stats.scores,
+  match?.score,match?.result,
   {home:match?.homeScore??match?.home_score,away:match?.awayScore??match?.away_score},
   {home:stats.home_score??stats.homeScore,away:stats.away_score??stats.awayScore},
   {home:result.home??result.homeScore??result.home_score,away:result.away??result.awayScore??result.away_score},
