@@ -389,4 +389,32 @@ assert.equal(finishedFeedOnlyEvidence.scoreVerificationSource, 'WINBEAST+FEEDCON
 assert.equal(finishedFeedOnlyEvidence.reconciliation.status, 'MATCH');
 assert.equal(finishedFeedOnlyEvidence.reconciliation.mode, 'FEEDCONSTRUCT_TIMELINE_WINBEAST_SCORE');
 
+// An explicitly returned empty FeedConstruct list is a valid complete
+// chronology for a 0-0 match with no corners/cards. Missing event data is not.
+const emptyFinishedEvidence=buildDualSourceEvidence({
+  mappingVerified:true,
+  winbeast:{
+    ...elcheWinbeast,stage:'Finished',status:'FINISHED',
+    end_date:'2026-12-05T11:35:00Z',
+    statistics:{total_score:{home:0,away:0}}
+  },
+  feedConstruct:{
+    match:{
+      ...elcheFeedConstruct,statusName:'Finished',
+      actualEndDate:'2026-12-05T11:35:00Z',betInfo:{isLive:false},
+      matchResults:[
+        {value:'0',matchMemberId:7094324,description:'Football_Full_Time_Result'},
+        {value:'0',matchMemberId:7094333,description:'Football_Full_Time_Result'}
+      ]
+    },
+    events:[]
+  }
+});
+assert.equal(emptyFinishedEvidence.status,'MATCH');
+assert.equal(emptyFinishedEvidence.settlementEligible,true);
+assert.equal(emptyFinishedEvidence.timelineComplete,true);
+assert.deepEqual(emptyFinishedEvidence.events,[]);
+assert.equal(isVerifiedWinbeastFeedConstructEvidence(emptyFinishedEvidence),true,
+ 'A verified empty final timeline is not the same as an unavailable timeline');
+
 console.log('Winbeast + FeedConstruct evidence adapter tests passed');
