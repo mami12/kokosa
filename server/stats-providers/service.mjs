@@ -116,7 +116,7 @@ export const ticketIncidentEndpoints=Object.freeze({
   plays:'/get/soccer/{league}/events/{eventId}/plays?pageIndex={page}&pageSize=100'
  }
 });
-export function createStatsService({runQuery=query,env=process.env,request=fetch,now=Date.now,setTimeoutFn=setTimeout,clearTimeoutFn=clearTimeout,saveEvidence,persistGoalFacts,persistTimedFacts,storeVerifiedResult,loadMatch,loadSnapshots,getWatchIds,getEventWatchIds,getLiveMatchRows}={}){
+export function createStatsService({runQuery=query,env=process.env,request=fetch,now=Date.now,setTimeoutFn=setTimeout,clearTimeoutFn=clearTimeout,saveEvidence,persistGoalFacts,persistTimedFacts,storeVerifiedResult,loadMatch,loadSnapshots,getWatchIds,getEventWatchIds,getLiveMatchRows,loadSportingProviderMapping=loadWinbeastFeedConstructMapping,findWinbeastDashboardMatch=findWinbeastMatchForFixture,fetchFeedConstructTimeline=fetchFeedConstructEvidence}={}){
  let initFlight,busy=false,active=0;let sportingEvidencePublisher=async()=>{};const offers=new Map(),inflight=new Map();
  const viewed=new Map(),observed=new Map(),urgent=new Set();
  const realtime=()=>env.STATS_REALTIME_ENABLED!=='false';
@@ -505,11 +505,11 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    // attach widget, websocket or stale API credentials to ordinary HTTP GETs.
    // Start independent Winbeast discovery immediately. FeedConstruct mapping
    // may require another provider request and must never hold up the dashboard.
-   const mappingPromise=loadWinbeastFeedConstructMapping(id,{
+   const mappingPromise=loadSportingProviderMapping(id,{
     execute:runQuery,loadMatch:async()=>row,request,autoDiscover:request===fetch
    }).then(value=>({value,error:null})).catch(error=>({value:null,error}));
    const boardResults=await Promise.allSettled([
-    findWinbeastMatchForFixture(row,{request})
+    findWinbeastDashboardMatch(row,{request})
    ]);
    let winbeast=boardResults[0].status==='fulfilled'?boardResults[0].value:null;
    let boardSnapshot=buildWinbeastDashboardSnapshot(winbeast);
@@ -610,7 +610,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    let timelineResult={status:'fulfilled',value:null};
    if(mapping){
     [timelineResult]=await Promise.allSettled([
-     fetchFeedConstructEvidence(mapping.feedConstructMatchId,{request})
+     fetchFeedConstructTimeline(mapping.feedConstructMatchId,{request})
     ]);
    }
    const feedConstruct=timelineResult.status==='fulfilled'?timelineResult.value:null;
