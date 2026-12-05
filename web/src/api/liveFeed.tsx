@@ -36,7 +36,7 @@ export interface LivePatch {
   status?: Match['status'];
   currentMinute?: number | null;
   /** seconds within the current minute (0-59), from the feed clock */
-  currentSecond?: number;
+  currentSecond?: number | null;
   period?: string | null;
   homeScore?: number;
   awayScore?: number;
