@@ -85,7 +85,9 @@ export default function MatchList({ tournamentId, categoryId, sportId, isLiveOnl
     const controller=new AbortController();
     let active=true,busy=false,refreshQueued=false,nextOffset=0,more=false;
     const PAGE=20;
-    setMatches([]);setVisibleIds([]);setLoading(true);setHasMore(false);setLoadingMore(false);
+    // Keep already fetched fixtures visible while changing tabs or filters.
+    // The next page-zero response refreshes the current view and merges into this cache.
+    setLoading(matches.length===0);setHasMore(false);setLoadingMore(false);
     const paramsFor=(offset:number)=>{
       const params:Record<string,string|number>={view:'board',page:1,_snapshot:Date.now(),limit:PAGE,offset};
       if(tournamentId)params.tournamentId=tournamentId;
@@ -135,7 +137,7 @@ export default function MatchList({ tournamentId, categoryId, sportId, isLiveOnl
     const refresh=()=>{if(busy){refreshQueued=true;return;}void fetchPage(0);};
     refreshRef.current=refresh;
     nextPageRef.current=()=>{if(active&&!busy&&more)void fetchPage(nextOffset);};
-    void fetchPage(0,true);
+    void fetchPage(0,matches.length===0);
     const resume=()=>{if(document.visibilityState!=='hidden')refresh();};
     document.addEventListener('visibilitychange',resume);
     window.addEventListener('pageshow',resume);
