@@ -110,7 +110,7 @@ async function persistMapping(matchId,winbeastMatchId,feedConstructMatchId,winbe
   throw Object.assign(new Error('SPORTING_MAPPING_PROVIDER_IDENTITY_'+memberMap.reason),{status:409});
  const winbeastKickoff=kickoffOf(extractStart(winbeast));
  const feedConstructKickoff=kickoffOf(extractStart(feedConstruct));
- if(!Number.isFinite(winbeastKickoff)||!Number.isFinite(feedConstructKickoff)||
+ if(Number.isFinite(winbeastKickoff)&&Number.isFinite(feedConstructKickoff)&&
     Math.abs(winbeastKickoff-feedConstructKickoff)>6*60*60*1000)
   throw Object.assign(new Error('SPORTING_MAPPING_PROVIDER_KICKOFF_MISMATCH'),{status:409});
  const mapping=buildMapping(matchId,winbeastMatchId,feedConstructMatchId,winbeast,feedConstruct,memberMap);
