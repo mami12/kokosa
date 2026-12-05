@@ -193,13 +193,15 @@ export function normalizeProviderEvent(raw, source, options = {}) {
   const member = options.memberMap?.byMatchMemberId?.[String(row.matchMemberId ?? '')] ?? null;
   const team = row.team ?? row.teamName ?? row.participant ??
     (source === 'FEEDCONSTRUCT' && member ? { name: member.name } : row.side ?? null);
-  const event = /yellow.?red|second.?yellow|red.?card/.test(type) ? 'yellow_red'
-    : /yellow.?card/.test(type) ? 'yellow'
+  const event = /yellow.?red|second.?yellow/.test(type) ? 'yellow_red'
     : /red.?card/.test(type) ? 'red'
+    : /yellow.?card/.test(type) ? 'yellow'
     : /corner/.test(type) ? 'corner'
     : /goal|score/.test(type) ? 'goal'
     : null;
   const secondsValue = row.seconds ?? row.second ?? fcClock?.seconds;
+  const seconds = secondsValue == null || secondsValue === '' ? null :
+    (Number.isFinite(Number(secondsValue)) ? Number(secondsValue) : null);
   return {
     source,
     providerEventId: row.id ?? row.eventId ?? row.event_id ?? null,
@@ -208,7 +210,7 @@ export function normalizeProviderEvent(raw, source, options = {}) {
     teamKey: teamKey(team),
     matchMemberId: row.matchMemberId == null ? null : String(row.matchMemberId),
     minute,
-    seconds: Number.isFinite(Number(secondsValue)) ? Number(secondsValue) : null,
+    seconds,
     clock: fcClock?.clock ?? row.time ?? null,
     phase: row.period ?? row.phase ?? row.periodName ?? row.half ??
       (source === 'FEEDCONSTRUCT' ? (Number(row.periodId) === 1 ? 'first-half' : Number(row.periodId) === 2 ? 'second-half' : null) : null),
