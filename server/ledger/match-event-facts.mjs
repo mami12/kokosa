@@ -961,9 +961,9 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
    kind==='offside'?[stats?.offsides?.home,stats?.offsides?.away]:[null,null];
  const expectedTotals=totalFor(c.event);
  const finalCounts=expectedTotals.every(x=>x!=null&&Number.isSafeInteger(Number(x))&&Number(x)>=0);
- // Zizobet timelines must match their own FT counters. A historical source
- // must match any available Zizobet counters exactly; if those are missing,
- // its own complete and fixture-validated timeline supplies the counts.
+ // Each provider's timeline must reconcile to its own final counters. The
+ // primary Winbeast + FeedConstruct path is checked against its verified
+ // result and complete event chronology; legacy sources cannot authorize grading.
  const providerCountsMatch=finalCounts
   ? Number(data.home)===Number(expectedTotals[0])&&Number(data.away)===Number(expectedTotals[1])
   // A verified complete FT frame already reconciled its event rows to the
@@ -973,7 +973,7 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
  const full=!!(result&&data.complete===true&&providerCountsMatch);
  const matchFinished=!!(result&&data.complete===true);
  const normalFull=normalTimeOnly?matchFinished:full;
- // Only the confirmed Zizobet timeline and its own second-poll/archive
+ // Only confirmed primary-provider chronology and its own recheck/archive
  // cursor can authorize a settlement decision.
  if(data.confirmed_at==null||data.observed_at==null)return null;
  const confirmed=new Date(data.confirmed_at).getTime();
@@ -989,9 +989,9 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
     data.card_colors_verified!==true))return null;
  const through=Number(data.through_minute);
  const decision=truth=>truth?'WON':'LOST';
- // Half-time is a valid end of the FIRST-HALF event scope, but only once
- // a separately confirmed Zizobet HT score exists AND the chronological
- // coverage has been reconfirmed by another primary poll at/after that HT.
+ // Half-time is a valid end of the FIRST-HALF event scope only after a
+ // separately confirmed Winbeast + FeedConstruct HT score and a later
+ // primary-provider chronology poll.
  // The entire match is still unfinished: 2H/FT contracts remain untouched.
  let firstHalfComplete=false;
  if(!full&&provider==='winbeast-feedconstruct'&&c.half===1&&Number.isFinite(through)&&through>=45){
@@ -1490,9 +1490,8 @@ function freezeRelativeNextGoal(line){
 export async function gradeStoredEventContract(line,result,{execute,canonicalState=null}={}){
  line=freezeRelativeNextGoal(line);
  const contractSource=String(result?.source??'').toUpperCase();
+ if(contractSource&&!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(contractSource))return null;
  const frozenContract=line?.live_contract;
- if(frozenContract&&['goal','corner','card'].includes(frozenContract.event)&&
-    ['ZIZOBET','FEED','RECOVERY'].includes(contractSource))return null;
  const market=String(line?.market_name??'').trim();
  if(/^full[\s.-]*time[\s:.-]*(?:1up|2up|3up)$/i.test(market)){
   const home=Number(result?.home_score),away=Number(result?.away_score);
