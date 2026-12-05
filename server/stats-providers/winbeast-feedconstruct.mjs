@@ -518,7 +518,7 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     counts,
     coverage: verified ? { cornersThrough: 91, cardsThrough: 91, goalsThrough: 91 } : {},
     hasYellowRed,
-    timeline: comparison ?? { status: timelineRowsVerified ? 'FEEDCONSTRUCT_PRIMARY' : 'INCOMPLETE',
+    timeline: { ...(comparison ?? { status: timelineRowsVerified ? 'FEEDCONSTRUCT_PRIMARY' : 'INCOMPLETE' }),
       canonicalTimeline },
     reconciliation: comparison ?? { status: timelineRowsVerified ? 'FEEDCONSTRUCT_PRIMARY' : 'INCOMPLETE' },
     events: canonicalTimeline,
