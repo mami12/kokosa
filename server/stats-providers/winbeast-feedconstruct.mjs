@@ -289,19 +289,28 @@ export async function fetchFeedConstructEvidence(providerMatchId, options = {}) 
 export function buildDualSourceEvidence({ mappingVerified = false, winbeast, feedConstruct, feedConstructMemberMap } = {}) {
   if (!mappingVerified) return { status: 'UNMAPPED_FIXTURE', settlementEligible: false };
   if (!winbeast || !feedConstruct) return { status: 'SOURCE_MISSING', settlementEligible: false };
-  const scoreA = winbeast.score ?? winbeast.result ?? null;
-  const scoreB = feedConstruct.score ?? feedConstruct.matchResult ?? null;
+  const winbeastMatch = winbeast.match ?? winbeast;
+  const feedConstructMatch = feedConstruct.match ?? feedConstruct;
+  const memberMap = feedConstructMemberMap ?? resolveFeedConstructMemberMap({
+    winbeastMatch,
+    feedConstructMatch,
+    commonMatchUrnId: winbeastMatch?.urn_id
+  });
+  const scoreA = winbeast.score ?? winbeast.result ?? winbeastMatch?.statistics?.total_score ?? null;
+  const scoreB = feedConstruct.score ?? feedConstruct.matchResult ??
+    feedConstructScore(feedConstructMatch, memberMap);
   if (!scoreA || !scoreB) return { status: 'FINAL_SCORE_UNAVAILABLE', settlementEligible: false };
   const scoreMatches = String(scoreA.home ?? scoreA.homeScore) === String(scoreB.home ?? scoreB.homeScore)
     && String(scoreA.away ?? scoreA.awayScore) === String(scoreB.away ?? scoreB.awayScore);
   if (!scoreMatches) return { status: 'FINAL_SCORE_MISMATCH', settlementEligible: false, scoreA, scoreB };
   const winbeastEvents = providerEventRows(winbeast.events ?? winbeast.timeline ?? []);
   const feedConstructEvents = providerEventRows(feedConstruct.events ?? feedConstruct.timeline ?? []);
-  const timeline = reconcileProviderTimelines(winbeastEvents, feedConstructEvents, { feedConstructMemberMap });
+  const timeline = reconcileProviderTimelines(winbeastEvents, feedConstructEvents, { feedConstructMemberMap: memberMap });
   return {
     status: timeline.status,
     settlementEligible: timeline.status === 'MATCH',
-    score: scoreA,
-    timeline
+    score: { home: Number(scoreA.home ?? scoreA.homeScore), away: Number(scoreA.away ?? scoreA.awayScore) },
+    timeline,
+    feedConstructMemberMap: memberMap
   };
 }
