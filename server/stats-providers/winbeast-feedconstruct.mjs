@@ -454,6 +454,11 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
   const feedRows = feedConstructEvents.map(row =>
     normalizeProviderEvent(row, 'FEEDCONSTRUCT', { memberMap })
   ).filter(event => event.event);
+  // Keep FeedConstruct's team statistics alongside the event list so the same
+  // primary source can power live match statistics without a second provider fan-out.
+  const statistics = feedConstructMatchStatistics(
+    feedConstruct.stats ?? feedConstruct.statistics ?? [], memberMap
+  );
   const winbeastHasTimeline = winbeastEvents.length > 0;
   const comparison = winbeastHasTimeline
     ? reconcileProviderTimelines(winbeastEvents, feedConstructEvents, {
@@ -556,6 +561,7 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     timelineConfirmed: timelineRowsVerified && !winbeastLive && !feedConstructLive,
     score: { home: Number(scoreA.home ?? scoreA.homeScore), away: Number(scoreA.away ?? scoreA.awayScore) },
     counts,
+    statistics,
     coverage: verified ? { cornersThrough: 91, cardsThrough: 91, goalsThrough: 91 } : {},
     hasYellowRed,
     cardColorsVerified,
