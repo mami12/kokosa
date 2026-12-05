@@ -1336,23 +1336,7 @@ async function boot() {
           footballInformation.observeMatch(row);
         }
       },
-      onHistoryConfirmed:info=>{
-        if(!ledgerReady||shuttingDown)return;
-        const confirmedKinds=Array.isArray(info?.kinds)?info.kinds:[];
-        if((Array.isArray(info?.events)&&info.events.length)||confirmedKinds.length){
-          trackBackground(confirmZizobetDashboardObservationsFromTimeline(info.matchId,
-            Array.isArray(info?.events)?info.events:[],{confirmedKinds})
-            .catch(error=>console.warn('[zizobet] confirmed Dashboard reconciliation:',info?.matchId,error?.message)));
-        }
-        const newlyConfirmed=Array.isArray(info?.newlyConfirmed)?info.newlyConfirmed:[];
-        const timelineChanged=info?.timelineChanged===true;
-        // Timeline-to-ledger reconciliation is an all-match archive operation.
-        // Only the financial follow-up remains ticket-scoped.
-        if(info?.needsTicketEvidence&&(newlyConfirmed.length||timelineChanged)){
-          const kinds=Array.isArray(info?.kinds)?info.kinds.join(','):'event';
-          trackBackground(runSettlement(`confirmed Zizobet ${kinds} history for ${info?.matchId??'match'}`));
-        }
-      },
+      onHistoryConfirmed:()=>{},
       onMarketDefinitions:definitions=>{
         if(!ledgerReady||config.sportsProvider!=='zizobet')return;
         // Never block the provider refresh on a slow/offline database.
@@ -1360,32 +1344,7 @@ async function boot() {
           .then(()=>seedNativeMarketCatalog())
           .catch(error=>console.warn('[market archive] dictionary:',error.message)));
       },
-      onDashboardObservation:payload=>{
-        if(!ledgerReady||shuttingDown)return;
-        // Start OS push delivery from the provider's immediate counter delta.
-        // Do not make users wait for the observational DB archive to finish.
-        // The archive-triggered retry below remains as recovery for deltas
-        // discovered only from the durable snapshot; delivery keys deduplicate.
-        trackBackground(sendDashboardPushNotifications(payload)
-          .catch(error=>console.warn('[web-push] immediate Dashboard notification:',payload?.matchId,error?.message)));
-        // The durable snapshot is the canonical delta detector. It survives
-        // process restarts and gives admin, ticket-scoped enrichment and push
-        // notifications the exact same Dashboard changes.
-        scheduleZizobetDashboardArchive.schedule(payload?.matchId,async()=>{
-          let effectivePayload=payload;
-          try{
-            const archived=await archiveZizobetDashboardObservation(payload);
-            if(Array.isArray(archived?.changes))effectivePayload={...payload,changes:archived.changes};
-          }catch(error){
-            console.warn('[zizobet] Dashboard observation:',payload?.matchId,error?.message);
-          }
-          try{await statsProviders.observeDashboardIncident(effectivePayload);}
-          catch(error){console.warn('[stats] ticket-scoped incident trigger:',payload?.matchId,error?.message);}
-          // OS notifications are sent by the always-on server, independently of browser tabs.
-          trackBackground(sendDashboardPushNotifications(effectivePayload)
-            .catch(error=>console.warn('[web-push] Dashboard notification:',payload?.matchId,error?.message)));
-        });
-      },
+      onDashboardObservation:()=>{},
       onInfo:info=>{
         // Zizobet may update bookmaker availability and broadcast metadata,
         // but never score, clock, statistics or event chronology.
