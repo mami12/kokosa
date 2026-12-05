@@ -56,23 +56,6 @@ const normalizeWinbeastCandidate=match=>{
   home:teams.home,away:teams.away,start:extractStart(match),raw:match
  };
 };
-const normalizeFeedConstructCandidate=match=>{
- const members=Array.isArray(match?.matchMembers)?match.matchMembers:[];
- const reversed=match?.competition?.matchMemberReversed;
- if(reversed!==true&&reversed!==false)return null;
- const side1=members.find(member=>Number(member?.side)===1);
- const side2=members.find(member=>Number(member?.side)===2);
- const home=reversed?side2:side1,away=reversed?side1:side2;
- const teams=teamNames(match);
- return {
-  id:match?.id??match?.matchId??match?.match_id,
-  externalId:commonMatchId(match?.externalId??match?.external_id??match?.externalMatchId),
-  home:home?.team?.name??home?.name??teams.home,
-  away:away?.team?.name??away?.name??teams.away,
-  start:extractStart(match),
-  raw:match
- };
-};
 const buildMapping=(matchId,winbeastMatchId,feedConstructMatchId,winbeast,feedConstruct,memberMap)=>({
  version:3,
  kokosaMatchId:String(matchId),
