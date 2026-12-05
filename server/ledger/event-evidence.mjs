@@ -165,7 +165,8 @@ export function gradeEventLine(line,result){
  if(!needsEvents(line))return undefined;
  if(isCardSettlementMarket(line)&&hasYellowRedCardManualReview(result?.event_evidence))return null;
  const evidence=result?.event_evidence;
- const candidates=[evidence,...(evidence?.alternatives??[])].filter(isVerifiedWinbeastFeedConstructEvidence);
+ const candidates=[evidence,...(evidence?.alternatives??[])].filter(item=>
+  isVerifiedWinbeastFeedConstructEvidence(item)&&item.zizobetReconciled===true);
  const statuses=new Set(candidates.map(event_evidence=>{
   const score=event_evidence.score??{},counts=event_evidence.counts??{};
   const verifiedResult={
@@ -181,7 +182,8 @@ export function gradeEventLine(line,result){
 }
 function gradeSingleEventLine(line,result){
  if(!needsEvents(line))return undefined;
- const ev=result?.event_evidence;if(!isVerifiedWinbeastFeedConstructEvidence(ev))return null;
+ const ev=result?.event_evidence;
+ if(!isVerifiedWinbeastFeedConstructEvidence(ev)||ev.zizobetReconciled!==true)return null;
  const contract=eventContract(line),name=contract.name??'',label=String(line.outcome_name??''),key=String(line.outcome_key??'').toLowerCase();
  if(!supportedContract(line))return null;
  if(/extra time|overtime|shootout|early payout|scoring type|scoring method|shots?|fouls?/i.test(name))return null;
@@ -279,7 +281,8 @@ export function gradeClosedCornerWindow(line,evidence){
  const contract=eventContract(line);
  if(!contract.valid||!contract.window||contract.half||!/^(?:total corners)$/.test(contract.name))return null;
  const through=Number(evidence?.coverage?.cornersThrough);
- if(!isVerifiedWinbeastFeedConstructEvidence(evidence)||evidence.coverage?.cornersThrough==null||
+ if(!isVerifiedWinbeastFeedConstructEvidence(evidence)||evidence.zizobetReconciled!==true||
+    evidence.coverage?.cornersThrough==null||
     !Number.isFinite(through)||through<=contract.window.to||!Array.isArray(evidence.events))return null;
  const label=String(line.outcome_name??line.outcomeName??'').trim().toLowerCase();
  const key=String(line.outcome_key??line.outcomeKey??'').trim().toLowerCase();
