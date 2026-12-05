@@ -567,7 +567,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     events:(evidence.events??[]).filter(event=>event.type==='goal').map(event=>({
      id:event.id,type:'goal',team:event.team,minute:event.minute,
      injury:event.injury??0,seconds:event.seconds==null?null:
-      Number(event.minute)*60+Number(event.seconds),phase:event.phase,
+      (Number(event.minute)+Number(event.injury??0))*60+Number(event.seconds),phase:event.phase,
      player:event.player??null,own:event.ownGoal??null
     })),
     goalsAvailable:true
@@ -590,7 +590,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      const events=(evidence.events??[]).filter(event=>event.type===kind).map(event=>({
       id:event.id,type:kind,team:event.team,minute:event.minute,
       injury:event.injury??0,seconds:event.seconds==null?null:
-       Number(event.minute)*60+Number(event.seconds),
+       (Number(event.minute)+Number(event.injury??0))*60+Number(event.seconds),
       phase:event.phase,cardColor:event.cardColor??null,
       playerName:event.player??null,
       detail:event.manualReviewReason??null
