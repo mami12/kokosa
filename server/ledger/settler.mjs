@@ -2593,35 +2593,17 @@ export async function settleAll({onProgress=()=>{}}={}) {
   try{backfilledCorners=await backfillPendingTeamCornerContracts();}
   catch(error){console.error('[settle] team-corner backfill failed:',error.message);}
   progress('team-corner contracts backfilled');
-  let halfTime={examined:0,recorded:0,confirmed:0};
-  try{halfTime=await captureHalfTimeResults();}
-  catch(error){console.warn('[settle] half-time capture failed:',error?.message);}
-  let atHalfTime={examined:0,graded:0,held:0,closed:[]};
-  let captured = 0;
-  // A malformed/unavailable catalogue must not block already stored results or
-  // recovery of payments whose line grading succeeded in an earlier pass.
-  try { captured = await captureFinishedMatches(); }
-  catch (error) { console.error('[settle] result capture failed:', error.message); }
-  progress('finished match results captured');
-  // Archive the regular result and the separate shootout result first. This
-  // lets the following Dashboard reconciliation distinguish penalty kicks
-  // from regulation goals instead of marking them as conflicting ordinary goals.
-  let dashboardPenalty={examined:0,stored:0,refused:0,legacyRecovered:0};
-  try{dashboardPenalty=await reconcileZizobetDashboardPenaltyResults();}
-  catch(error){console.warn('[settle] Dashboard penalty reconciliation failed:',error?.message);}
-  // Final Zizobet score/counters may now corroborate the right result scope.
-  // Shootout kicks stay out of regulation event facts and normal goal markets.
-  let dashboardFinal={examined:0,confirmed:0,conflicts:0};
-  try{dashboardFinal=await reconcileZizobetDashboardFinalObservations();}
-  catch(error){console.warn('[settle] Dashboard final reconciliation failed:',error?.message);}
-  progress('Dashboard final counters reconciled');
-  let dashboardHalfTime={examined:0,recorded:0,confirmed:0};
-  try{dashboardHalfTime=await captureDashboardHalfTimeResults();}
-  catch(error){console.warn('[settle] Dashboard halftime reconstruction failed:',error?.message);}
-  progress('Dashboard halftime result checked');
-  try{atHalfTime=await settleVerifiedHalftimes();}
-  catch(error){console.error('[settle] verified half-time settlement failed:',error?.message);}
-  progress('half-time settlement checked');
+  // Zizobet may still archive candidate final snapshots for operational
+  // visibility, but they are never read as financial verification evidence.
+  const halfTime={examined:0,recorded:0,confirmed:0};
+  const atHalfTime={examined:0,graded:0,held:0,closed:[]};
+  let captured=0;
+  try{captured=await captureFinishedMatches();}
+  catch(error){console.error('[settle] fixture result candidate capture failed:',error.message);}
+  progress('finished fixture candidates captured');
+  const dashboardPenalty={examined:0,stored:0,refused:0,legacyRecovered:0};
+  const dashboardFinal={examined:0,confirmed:0,conflicts:0};
+  const dashboardHalfTime={examined:0,recorded:0,confirmed:0};
   const ids = await unsettledMatchIds();
 
   // Matches are independent work units. Bound concurrency to protect the local DB,
