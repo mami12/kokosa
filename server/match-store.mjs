@@ -83,6 +83,7 @@ export function upsert(rows) {
     const preservedSportingTimeline=match.raw?.eventTimelineSource==='winbeast-feedconstruct'&&
       Array.isArray(match.raw?.eventTimeline)?match.raw.eventTimeline:null;
     for (const col of MATCH_COLUMNS) {
+      if(preserveSportingStatus&&col==='phase')continue;
       if(preserveSportingStatus&&col==='service'&&row[col]==='PREMATCH')continue;
       if(preserveSportingStatus&&col==='status'){
         match.status=String(match.feed_status).toUpperCase()==='FT'?'ended':'live';
@@ -347,6 +348,7 @@ export function applyInfo(info) {
     match.score_at = at;
   }
   if (Array.isArray(info.periodsScore) && info.periodsScore.length) match.periods_score = info.periodsScore;
+  if (typeof info.period === 'string' && info.period.trim()) match.phase = info.period.trim();
   // The board's event list is the verified WBFC chronology. Never store a
   // bookmaker Dashboard/Timeline as a sporting event feed.
   if(info.source==='WINBEAST_FEEDCONSTRUCT'&&Array.isArray(info.events)){

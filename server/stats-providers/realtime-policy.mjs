@@ -8,6 +8,20 @@ const int=(value,fallback,min,max)=>{
  return value!=null&&String(value).trim()!==''&&Number.isFinite(n)?
   Math.max(min,Math.min(max,Math.round(n))):fallback;
 };
+/** Select a bounded, de-duplicated rotating slice without starving later fixtures. */
+export function rotatingBatch(rows=[],cursor=0,limit=8){
+ const unique=[],seen=new Set();
+ for(const row of Array.isArray(rows)?rows:[]){
+  const id=String(row?.match_id??row?.id??'');
+  if(!id||seen.has(id))continue;
+  seen.add(id);unique.push(row);
+ }
+ if(!unique.length)return {items:[],nextCursor:0};
+ const size=Math.max(1,Math.min(unique.length,Math.trunc(Number(limit)||8)));
+ const start=((Math.trunc(Number(cursor)||0)%unique.length)+unique.length)%unique.length;
+ const items=Array.from({length:size},(_,index)=>unique[(start+index)%unique.length]);
+ return {items,nextCursor:(start+size)%unique.length};
+}
 export const fixtureFinished=row=>row?.final===true||
  [row?.status,row?.feed_status].some(value=>
  /^(?:ft|full.?time|finished|ended|cancelled|canceled)(?:\b|$)/i.test(String(value??'')));

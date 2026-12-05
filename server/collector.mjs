@@ -467,18 +467,22 @@ export function serializeMatch(row, oddsRows = [], now = Date.now()) {
       (clockAt === null ? 0 : Math.max(0, Math.floor((now - clockAt) / 60000)))
     : null;
   const feedPhase = phaseFromStatus(row.feed_status);
-  // A kickoff-based clock is an estimate, never evidence that a listed LIVE
-  // fixture finished (delays, extra time and long stoppages are common).
-  const phase = feedPhase ?? (row.service === 'LIVE' && derived.phase === 'FT' ? '2H' : derived.phase);
+  const winbeastClock = String(row.feed_status_source ?? '').toLowerCase() === 'winbeast-feedconstruct';
+  const sportingPhase = winbeastClock ? (phaseFromStatus(row.phase) ?? row.phase ?? null) : null;
+  // Winbeast's elapsed clock and period are authoritative; kickoff estimates
+  // must not jump a provider minute from (for example) 50' to 60'.
+  const phase = feedPhase ?? sportingPhase ?? (row.service === 'LIVE' && derived.phase === 'FT' ? '2H' : derived.phase);
   const clockStale = clockAt === null || now - clockAt > STALE_CLOCK_MS;
 
   let minute = anchoredMinute ?? derived.minute;
   let minuteSource = anchoredMinute === null ? 'derived' : clockStale ? 'feed+drift' : 'feed';
-  if (clockStale && derived.minute !== null && (minute === null || derived.minute > minute)) {
+  if (!winbeastClock && clockStale && derived.minute !== null && (minute === null || derived.minute > minute)) {
     minute = derived.minute;
     minuteSource = 'derived';
   }
-  minute = clampMinute(minute, phase);
+  minute = winbeastClock && phase !== 'HT' && phase !== 'FT'
+    ? (minute === null ? null : Math.max(0, minute))
+    : clampMinute(minute, phase);
 
   const clock = {
     minute,

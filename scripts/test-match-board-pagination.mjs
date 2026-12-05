@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {paginateMatchRows} from '../server/match-board-pagination.mjs';
+const rows=Array.from({length:45},(_,index)=>({id:index+1}));
+const first=paginateMatchRows(rows,{offset:0,limit:20});
+const second=paginateMatchRows(rows,{offset:first.nextOffset,limit:20});
+const third=paginateMatchRows(rows,{offset:second.nextOffset,limit:20});
+assert.equal(first.items.length,20);assert.equal(first.hasMore,true);assert.equal(first.nextOffset,20);
+assert.equal(second.items.length,20);assert.equal(second.hasMore,true);assert.equal(second.nextOffset,40);
+assert.equal(third.items.length,5);assert.equal(third.hasMore,false);assert.equal(third.total,45);
+assert.equal(new Set([...first.items,...second.items,...third.items].map(row=>row.id)).size,45);
+console.log('Match board paging tests passed');

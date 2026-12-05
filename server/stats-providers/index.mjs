@@ -1,6 +1,6 @@
 import {createStatsService} from './service.mjs';
 import {eventWatchIds,saveEventEvidence,loadEventEvidence} from '../ledger/event-evidence.mjs';
-import {getMatchById} from '../matches.mjs';
+import {getMatchById,getMatches} from '../matches.mjs';
 import {matchSnapshots} from '../ledger/match-snapshots.mjs';
 import {persistHistoricalGoalFacts} from '../ledger/historical-event-facts.mjs';
 import {persistHistoricalTimedEvents} from '../ledger/historical-timed-events.mjs';
@@ -17,4 +17,16 @@ export const statsProviders=createStatsService({getEventWatchIds:eventWatchIds,s
  persistGoalFacts:(matchId,evidence)=>persistHistoricalGoalFacts(matchId,evidence),
  persistTimedFacts:(matchId,evidence)=>persistHistoricalTimedEvents(matchId,evidence),
  storeVerifiedResult:(matchId,evidence)=>storeWinbeastFeedConstructResult(matchId,evidence),
- loadMatch:getMatchById,loadSnapshots:ids=>matchSnapshots.load(ids)});
+ loadMatch:getMatchById,loadSnapshots:ids=>matchSnapshots.load(ids),
+ getLiveMatchRows:async()=>{
+  const rows=await getMatches({catalog:true,includeEnded:true});
+  const now=Date.now(),lookback=4*60*60*1000;
+  return rows.filter(row=>{
+   if(String(row.feed_status_source??'').toLowerCase()==='winbeast-feedconstruct'&&
+      String(row.feed_status??'').toUpperCase()==='FT')return false;
+   if(String(row.service??'').toUpperCase()==='LIVE')return true;
+   const kickoff=new Date(row.start_at??0).getTime();
+   return String(row.service??'').toUpperCase()==='PREMATCH'&&
+    Number.isFinite(kickoff)&&kickoff<=now&&kickoff>=now-lookback;
+  });
+ }});

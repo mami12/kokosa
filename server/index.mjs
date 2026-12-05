@@ -1,4 +1,5 @@
 import {statsProviders} from './stats-providers/index.mjs';
+import {paginateMatchRows} from './match-board-pagination.mjs';
 import {footballInformation,FOOTBALL_INFORMATION_SQL} from './stats-providers/football-information.mjs';
 import {inheritEventPlayers} from './live-event-timeline.mjs';
 import {toClientMatches} from './ledger/view.mjs';
@@ -594,27 +595,48 @@ app.get('/api/leagues', async (_req, res, next) => {
 
 app.get('/api/matches', async (req, res, next) => {
   try {
-    const service = req.query.service && req.query.service !== 'all' ? String(req.query.service) : null;
+    const requestedService=req.query.service??req.query.status;
+    const service=requestedService&&String(requestedService).toLowerCase()!=='all'
+      ?String(requestedService).toUpperCase():null;
     const limit = asInt(req.query.limit, 500, 2000);
     const offset = Math.max(0, Math.trunc(Number(req.query.offset) || 0));
     const catalog = await getMatches({
       service,
       league: req.query.league ? String(req.query.league) : null,
+      tournamentId:req.query.tournamentId?String(req.query.tournamentId):null,
+      sportId:req.query.sportId?String(req.query.sportId):null,
       q: req.query.q ? String(req.query.q) : null,
       catalog: true,
     });
     // Apply the canonical date/competition order to the full result set BEFORE
     // slicing a page. Sorting only the first 24 fixtures can omit UEFA Champions
     // League games when earlier-arriving GT/domestic fixtures fill the page.
-    const rows = selectPublishedMatches(
-      catalog.filter(row=>isPublishableFootballMatch(row)&&!overrides.isMatchHidden(row)),
+    let allRows = selectPublishedMatches(
+      catalog.filter(row=>isPublishableFootballMatch(row)&&!overrides.isMatchHidden(row)&&
+        (req.query.categoryId==null||String(row.category_id)===String(req.query.categoryId))),
       {prematchLimit:0},
-    ).rows.slice(offset, offset + limit);
+    ).rows;
+    if(req.query.day){
+      const shifts={today:0,tomorrow:1,dayAfterTomorrow:2};
+      const shift=shifts[String(req.query.day)];
+      if(shift!==undefined){
+        const dayKey=value=>{
+          const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Tirane',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(value));
+          const fields=Object.fromEntries(parts.map(part=>[part.type,part.value]));
+          return fields.year+'-'+fields.month+'-'+fields.day;
+        };
+        const current=dayKey(new Date()).split('-').map(Number);
+        const target=new Date(Date.UTC(current[0],current[1]-1,current[2]+shift)).toISOString().slice(0,10);
+        allRows=allRows.filter(row=>row.service==='LIVE'||dayKey(row.start_at)===target);
+      }
+    }
+    const page=paginateMatchRows(allRows,{offset,limit});
+    const rows=page.items;
     // List endpoints are always lightweight. Only /api/matches/:id requests
     // a full selected fixture; do not serialize old cached extra markets here.
     const items = req.query.odds === '0' ? rows.map((r) => r) : await withOdds(rows,Date.now(),{board:true});
     const counts = await getCounts();
-    res.json({ counts, items });
+    res.json({ counts, items, hasMore:page.hasMore, nextOffset:page.nextOffset, total:page.total });
   } catch (e) {
     next(e);
   }
@@ -831,8 +853,9 @@ statsProviders.setSportingEvidencePublisher?.(async(row,evidence,meta={})=>{
  const info={
   matchId,source:'WINBEAST_FEEDCONSTRUCT',
   homeScore:Number(evidence.score.home),awayScore:Number(evidence.score.away),
+  period:evidence.phaseLabel??undefined,
   ...(Number.isFinite(evidence.clock)?{matchTimeMs:Math.round(Number(evidence.clock)*60000),
-    matchTimeHasSeconds:true,providerClockAt:evidence.observedAt}:{}),
+    matchTimeHasSeconds:evidence.clockHasSeconds===true,providerClockAt:evidence.observedAt}:{}),
   feedStatus:evidence.matchStatus==='FINISHED'?'FT':'LIVE',
   events
  };

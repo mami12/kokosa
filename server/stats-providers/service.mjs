@@ -10,7 +10,7 @@ import {isPlayerOfferMarket} from '../market-policy.mjs';
 import {supportedContract} from '../ledger/event-evidence.mjs';
 import {canonical,uniqueFixture,teamsMatch,goalCapabilities,normalizeBsd,normalizeApiFootball,normalizeSportApi,normalizeWorld,normalizeGoalApi} from './adapters.mjs';
 import {apiFootballTimedIncidents,bsdTimedIncidents,sportApiTimedIncidents,goalApiTimedIncidents} from './historical-incidents.mjs';
-import {supplementalRefreshMs,fixtureLive,prematchSoon,sportingFingerprint} from './realtime-policy.mjs';
+import {supplementalRefreshMs,fixtureLive,prematchSoon,sportingFingerprint,rotatingBatch} from './realtime-policy.mjs';
 import {liveScoreFixtures,cloudbetFixtures,worldCupScoreboardFixtures,worldCupMetaIsFresh,worldCupLeagueIsAvailable,
  normalizeTriggeredIncidentPayload,incidentFixtureMatches} from './triggered-live-incidents.mjs';
 import {
@@ -113,7 +113,7 @@ export const ticketIncidentEndpoints=Object.freeze({
   plays:'/get/soccer/{league}/events/{eventId}/plays?pageIndex={page}&pageSize=100'
  }
 });
-export function createStatsService({runQuery=query,env=process.env,request=fetch,now=Date.now,setTimeoutFn=setTimeout,clearTimeoutFn=clearTimeout,saveEvidence,persistGoalFacts,persistTimedFacts,storeVerifiedResult,loadMatch,loadSnapshots,getWatchIds,getEventWatchIds}={}){
+export function createStatsService({runQuery=query,env=process.env,request=fetch,now=Date.now,setTimeoutFn=setTimeout,clearTimeoutFn=clearTimeout,saveEvidence,persistGoalFacts,persistTimedFacts,storeVerifiedResult,loadMatch,loadSnapshots,getWatchIds,getEventWatchIds,getLiveMatchRows}={}){
  let initFlight,busy=false,active=0;let sportingEvidencePublisher=async()=>{};const offers=new Map(),inflight=new Map();
  const viewed=new Map(),observed=new Map(),urgent=new Set();
  const realtime=()=>env.STATS_REALTIME_ENABLED!=='false';
@@ -468,7 +468,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  async function pollWinbeastFeedConstructEvidence(row,{force=false}={}){
   if(!enabled()||!row)return {skipped:'DISABLED'};
   const id=String(row.match_id??row.id??'');
-  if(!/^\d+$/.test(id)||!(await activeTicketForMatch(id)))return {skipped:'NO_ACTIVE_TICKET'};
+  if(!/^\d+$/.test(id))return {skipped:'INVALID_MATCH_ID'};
   if(sportingFlights.has(id))return sportingFlights.get(id);
   const flight=(async()=>{
    await init();
@@ -673,6 +673,9 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    };
    if(!isFinal||currentTime-firstFinalAt<sportingFinalWaitMs()||
       previous.committedSignature===signature)return {status:evidence.status,events:evidence.events?.length??0,finalReady:false};
+   // Publish sporting facts for every monitored LIVE fixture; persist final
+   // financial evidence only when this match has a pending ticket.
+   if(!(await activeTicketForMatch(id)))return {status:evidence.status,finalReady:false,reason:'NO_ACTIVE_TICKET'};
    if(typeof saveEvidence!=='function'||typeof storeVerifiedResult!=='function')
     return {status:evidence.status,finalReady:false,reason:'FINAL_WRITERS_UNAVAILABLE'};
    // Winbeast verifies the final score/status and the common fixture identity;
@@ -1535,7 +1538,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   });
   return {examined:ids.length,warmed,batchLimit:batchSize};
  }
- let cursor=0,priorityCursor=0;
+ let cursor=0,priorityCursor=0,sportingBoardCursor=0;
  async function tick(){
   if(!enabled()||busy)return;busy=true;health.lastRunAt=new Date(now()).toISOString();
   try{
@@ -1569,6 +1572,41 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      }
      urgent.delete(id);
     }catch{health.lastError='STATS_UNAVAILABLE';}
+   }
+   // Poll the public LIVE board separately from ticket-backed statistics.
+   // A rotating, bounded batch covers unbet fixtures without flooding providers.
+   if(typeof getLiveMatchRows==='function'){
+    try{
+     const sourceRows=await getLiveMatchRows();
+     const at=now(),lookbackMs=Math.max(60*60*1000,Math.min(8*60*60*1000,
+      Number(env.WINBEAST_FEEDCONSTRUCT_RECENT_KICKOFF_MS)||4*60*60*1000));
+     const candidates=(Array.isArray(sourceRows)?sourceRows:[]).filter(row=>{
+      if(String(row?.feed_status_source??'').toLowerCase()==='winbeast-feedconstruct'&&
+         String(row?.feed_status??'').toUpperCase()==='FT')return false;
+      const service=String(row?.service??'').toUpperCase();
+      if(service==='LIVE')return true;
+      const kickoff=Date.parse(row?.start_at??row?.startAt??'');
+      return service==='PREMATCH'&&Number.isFinite(kickoff)&&kickoff<=at&&kickoff>=at-lookbackMs;
+     });
+     const batch=rotatingBatch(candidates,sportingBoardCursor,
+      Math.max(1,Math.min(24,Math.trunc(Number(env.WINBEAST_FEEDCONSTRUCT_LIVE_BATCH)||8))));
+     sportingBoardCursor=batch.nextCursor;
+     const concurrency=Math.max(1,Math.min(8,Math.trunc(Number(env.WINBEAST_FEEDCONSTRUCT_LIVE_CONCURRENCY)||4)));
+     let next=0;
+     await Promise.all(Array.from({length:Math.min(concurrency,batch.items.length)},async()=>{
+      while(next<batch.items.length){
+       const row=batch.items[next++];
+       try{await pollWinbeastFeedConstructEvidence(row);}
+       catch{health.lastError='WINBEAST_FEEDCONSTRUCT_LIVE_POLL_FAILED';}
+      }
+     }));
+     health.providers.winbeastFeedConstruct={...(health.providers.winbeastFeedConstruct??{}),
+      boardCandidates:candidates.length,boardBatch:batch.items.length,
+      boardMatchIds:batch.items.map(row=>String(row.match_id??row.id)),boardPolledAt:new Date(at).toISOString()};
+    }catch{
+     health.providers.winbeastFeedConstruct={...(health.providers.winbeastFeedConstruct??{}),
+      boardPollError:'LIVE_BOARD_DISCOVERY_FAILED'};
+    }
    }
   }catch{health.lastError='STATS_UNAVAILABLE';}finally{busy=false;}
  }

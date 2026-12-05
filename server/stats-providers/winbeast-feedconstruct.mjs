@@ -92,15 +92,47 @@ const validProviderDate = value => {
 };
 const finishedStatus = value => /^(?:ft|full.?time|finished|ended|completed|after match)$/i
   .test(String(value ?? '').trim());
+/**
+ * Parse Winbeast elapsed time. The API can expose MM:SS or HH:MM:SS.
+ * A rejected HH:MM:SS string previously fell back to kickoff-derived minutes.
+ */
+export function parseWinbeastClock(value) {
+  if (value == null || value === '') return null;
+  if (typeof value === 'object') {
+    value = value.match_time ?? value.matchTime ?? value.time ?? value.elapsed ?? value.value;
+    if (value == null || value === '') return null;
+  }
+  const raw = String(value).trim().replace(/[’']/g, '').replace(/\s+/g, '');
+  let match = raw.match(/^(\d{1,3}):([0-5]\d):([0-5]\d)(?:\.\d+)?$/);
+  if (match) {
+    const hours = Number(match[1]), minutes = Number(match[2]), seconds = Number(match[3]);
+    const elapsed = hours * 60 + minutes + seconds / 60;
+    return elapsed <= 180 ? { minutes: elapsed, hasSeconds: true, raw } : null;
+  }
+  match = raw.match(/^(\d{1,3}):([0-5]\d)(?:\.(\d+))?$/);
+  if (match) {
+    const fraction = match[3] ? Number('0.' + match[3]) : 0;
+    return { minutes: Number(match[1]) + (Number(match[2]) + fraction) / 60, hasSeconds: true, raw };
+  }
+  match = raw.match(/^(\d{1,3})(?:\.(\d+))?$/);
+  if (match) {
+    const numeric = Number(raw);
+    return Number.isFinite(numeric) && numeric >= 0 && numeric <= 180
+      ? { minutes: numeric, hasSeconds: Boolean(match[2]), raw }
+      : null;
+  }
+  return null;
+}
+
 export function winbeastMatchIsLive(match) {
   const stage = String(match?.stage ?? match?.statusName ?? match?.matchStatus ?? '').trim();
-  return /^(?:half\s*[12]|1st half|2nd half|live|in.?play|in progress)$/i.test(stage) ||
+  return /^(?:half\s*[12]|1st half|2nd half|half[\s-]*time|halftime|interval|break(?:\s*time)?|live|in.?play|in progress)$/i.test(stage) ||
     match?.status === 'LIVE' || match?.status === 'IN_PLAY';
 }
 export function feedConstructMatchIsLive(match) {
   const stage = String(match?.stage ?? match?.period?.name ?? match?.statusName ?? '').trim();
   return match?.betInfo?.isLive === true ||
-    /^(?:half\s*[12]|1st half|2nd half|live|in.?play|in progress)$/i.test(stage) ||
+    /^(?:half\s*[12]|1st half|2nd half|half[\s-]*time|halftime|interval|break(?:\s*time)?|live|in.?play|in progress)$/i.test(stage) ||
     match?.status === 'LIVE' || match?.status === 'IN_PLAY';
 }
 export function winbeastMatchIsFinished(match) {
@@ -546,18 +578,33 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
       cardEvents.filter(event=>event.team===side&&event.cardColor==='red').length===counts.red[side]&&
       counts.yellow[side]+counts.red[side]===counts.card[side]);
   const comparisonMatches = !winbeastHasTimeline || comparison?.status === 'MATCH';
-  const rawClock = winbeastMatch?.statistics?.clock?.match_time ??
-    winbeastMatch?.statistics?.clock?.matchTime ??
-    winbeastMatch?.clock?.match_time ?? winbeastMatch?.clock?.matchTime ??
-    feedConstructMatch?.time ?? feedConstructMatch?.currentTime ?? null;
-  const clockMatch = String(rawClock ?? '').trim().match(/^(\d{1,3}):([0-5]\d)$/);
-  const liveClock = clockMatch
-    ? Number(clockMatch[1]) + Number(clockMatch[2]) / 60
-    : Number.isFinite(Number(rawClock)) ? Number(rawClock) : null;
-  const rawPhase = String(winbeastMatch?.stage ?? winbeastMatch?.statusName ??
-    feedConstructMatch?.period?.name ?? feedConstructMatch?.stage ?? '').toLowerCase();
-  const phase = /half\s*1|1st half|first half/.test(rawPhase) ? 'first'
-    : /half\s*2|2nd half|second half/.test(rawPhase) ? 'second' : null;
+  // Winbeast supplies the public elapsed clock. FeedConstruct remains the event timeline.
+  const clockCandidates = [
+    winbeastMatch?.statistics?.clock?.match_time,
+    winbeastMatch?.statistics?.clock?.matchTime,
+    winbeastMatch?.statistics?.clock?.time,
+    winbeastMatch?.clock?.match_time,
+    winbeastMatch?.clock?.matchTime,
+    winbeastMatch?.currentTime,
+    winbeastMatch?.current_time,
+    winbeastMatch?.match_time,
+    winbeastMatch?.matchTime
+  ];
+  const parsedClock = clockCandidates.map(parseWinbeastClock).find(Boolean) ?? null;
+  const liveClock = parsedClock?.minutes ?? null;
+  const clockHasSeconds = parsedClock?.hasSeconds === true;
+  const phaseCandidates = [
+    winbeastMatch?.stage,winbeastMatch?.statusName,winbeastMatch?.status?.name,
+    winbeastMatch?.status?.description,feedConstructMatch?.period?.name,
+    feedConstructMatch?.stage,feedConstructMatch?.statusName,
+    feedConstructMatch?.status?.name,feedConstructMatch?.status?.description
+  ].filter(Boolean).map(value=>String(value).trim().toLowerCase());
+  const rawPhase = phaseCandidates.join(' ');
+  const isHalfTime = phaseCandidates.some(value=>/half[\s-]*time|halftime|interval|break[\s-]*time/.test(value));
+  const phase = phaseCandidates.some(value=>/half\s*1|1st half|first half/.test(value)) ? 'first'
+    : phaseCandidates.some(value=>/half\s*2|2nd half|second half/.test(value)) ? 'second' : null;
+  const phaseLabel = isHalfTime ? 'Half Time'
+    : phase === 'first' ? '1st Half' : phase === 'second' ? '2nd Half' : null;
   const timelineComplete = timelineRowsVerified && goalCountsMatch && comparisonMatches;
   const scoreVerified = scoreMatches && memberMap.verified === true;
   const status = winbeastLive || feedConstructLive ? 'LIVE_MATCH'
@@ -581,7 +628,9 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     scoreVerified,
     timelineComplete,
     clock: liveClock,
+    clockHasSeconds,
     phase,
+    phaseLabel,
     timelineSource: 'FEEDCONSTRUCT',
     scoreVerificationSource: 'WINBEAST+FEEDCONSTRUCT',
     timelineConfirmed: timelineRowsVerified && !winbeastLive && !feedConstructLive,
