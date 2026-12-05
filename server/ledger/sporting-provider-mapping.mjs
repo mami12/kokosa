@@ -133,7 +133,7 @@ async function winbeastMatchList({request=fetch,winbeastHeaders={},now=Date.now}
   return winbeastListCache.payload;
  if(winbeastListCache.flight)return winbeastListCache.flight;
  const flight=fetchWinbeastMatchList({request,headers:winbeastHeaders}).then(payload=>{
-  winbeastListCache={expiresAt:now()+30000,payload,flight:null};
+  winbeastListCache={expiresAt:now()+10000,payload,flight:null};
   return payload;
  }).catch(error=>{
   winbeastListCache={expiresAt:0,payload:null,flight:null};
@@ -141,6 +141,13 @@ async function winbeastMatchList({request=fetch,winbeastHeaders={},now=Date.now}
  });
  winbeastListCache.flight=flight;
  return flight;
+}
+export async function findWinbeastLiveBoardMatch(providerMatchId,options={}){
+ const id=String(providerMatchId??'').trim();
+ if(!validId(id))return null;
+ const payload=await winbeastMatchList(options);
+ return providerMatchRows(payload).find(match=>
+  String(match?.id??match?.matchId??match?.match_id??'')===id)??null;
 }
 async function discoverAndPersist(matchId,row,{
  execute=query,request=fetch,winbeastHeaders={},feedConstructHeaders={},now=Date.now
