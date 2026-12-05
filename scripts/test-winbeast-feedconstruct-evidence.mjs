@@ -181,7 +181,7 @@ const reconciledSampleEvent = buildDualSourceEvidence({
 assert.equal(reconciledSampleEvent.status, 'FINAL_STATUS_UNCONFIRMED');
 assert.equal(reconciledSampleEvent.matchStatus, 'UNKNOWN');
 assert.equal(reconciledSampleEvent.settlementEligible, false);
-assert.equal(reconciledSampleEvent.timeline.canonicalTimeline[0].minute, '17');
+assert.equal(reconciledSampleEvent.timeline.canonicalTimeline[0].minute, 17);
 assert.equal(reconciledSampleEvent.timeline.canonicalTimeline[0].seconds, 45);
 assert.equal(reconciledSampleEvent.timeline.canonicalTimeline[0].secondsSource, 'FEEDCONSTRUCT');
 
