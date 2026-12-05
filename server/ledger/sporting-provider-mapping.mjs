@@ -169,13 +169,21 @@ async function discoverAndPersist(matchId,row,{
  const selectedWinbeast=uniqueFixture(row,winbeastCandidates);
  if(!selectedWinbeast)return null;
  const winbeastId=String(selectedWinbeast.id);
- const winbeast=await fetchWinbeastMatch(winbeastId,{request,headers:winbeastHeaders});
- const commonId=commonMatchId(winbeast?.urn_id);
+ // The filtered live list already carries the shared match URN and
+ // competitor IDs. Prefer that payload because the individual Winbeast
+ // detail endpoint can intermittently time out for otherwise live fixtures.
+ let winbeast=selectedWinbeast.raw;
+ const hasWinbeastIdentity=winbeast?.urn_id&&
+  winbeast?.competitors?.home?.urn_id&&winbeast?.competitors?.away?.urn_id&&
+  winbeast?.competitors?.home?.name&&winbeast?.competitors?.away?.name;
+ if(!hasWinbeastIdentity)
+  winbeast=await fetchWinbeastMatch(winbeastId,{request,headers:winbeastHeaders});
+ const commonId=commonMatchId(winbeast?.urn_id??winbeast?.urnId);
  if(!commonId)return null;
  const kickoff=kickoffOf(extractStart(winbeast));
- // FeedConstruct rejects an unfiltered /matches request. Query only the
- // record linked to Winbeast's shared match URN instead of downloading every
- // competition/season and hoping to find the corresponding fixture.
+ // FeedConstruct filters this lookup by the shared external match ID. Its
+ // response includes match members/results, so a second detail request is
+ // unnecessary when the list response is complete.
  const feedConstructMatches=await fetchFeedConstructMatchList(commonId,{
   request,headers:feedConstructHeaders
  });
@@ -186,7 +194,10 @@ async function discoverAndPersist(matchId,row,{
     Math.abs(kickoffOf(candidate.start)-kickoff)<=6*60*60*1000));
  if(feedCandidates.length!==1)return null;
  const feedConstructId=String(feedCandidates[0].id);
- const feedConstruct=await fetchFeedConstructMatch(feedConstructId,{request,headers:feedConstructHeaders});
+ let feedConstruct=feedCandidates[0].raw;
+ if(!Array.isArray(feedConstruct?.matchMembers)||
+    typeof feedConstruct?.competition?.matchMemberReversed!=='boolean')
+  feedConstruct=await fetchFeedConstructMatch(feedConstructId,{request,headers:feedConstructHeaders});
  return persistMapping(matchId,winbeastId,feedConstructId,winbeast,feedConstruct,{execute});
 }
 
