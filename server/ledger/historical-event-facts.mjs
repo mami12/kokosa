@@ -2,9 +2,9 @@ import {createHash} from 'node:crypto';
 import {pool} from '../db.mjs';
 
 /**
- * Completed historical goal timelines are distinct from Zizobet's primary
- * incidents. They may grade frozen goal contracts ONLY after matching the
- * durable final score, a complete provider event list, and unique event IDs.
+ * Completed goal timelines from the Winbeast + FeedConstruct pair may grade frozen
+ * goal contracts only after the durable dual-provider final score, complete
+ * FeedConstruct chronology and unique provider event IDs agree.
  *
  * Corner, card, foul and player-identity contracts are NOT reconstructed from
  * aggregate counts or from an API's unrelated player IDs.
@@ -20,7 +20,7 @@ export function validateHistoricalGoals(payload){
     payload?.goalsAvailable!==true||!Array.isArray(payload.events))return null;
  if(provider==='winbeast-feedconstruct'&&
     (payload.identityVerified!==true||payload.scoreVerified!==true||
-     payload.zizobetReconciled!==true||payload.matchStatus!=='FINISHED'))return null;
+     payload.dualSourceVerified!==true||payload.matchStatus!=='FINISHED'))return null;
  const score=value=>value!=null&&value!==''&&Number.isSafeInteger(Number(value))&&
     Number(value)>=0&&Number(value)<=99?Number(value):null;
  const home=score(payload.homeScore),away=score(payload.awayScore);
