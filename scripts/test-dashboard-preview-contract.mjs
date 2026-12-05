@@ -125,8 +125,8 @@ for(const [lineId,contract] of [
  if(!isTotal){
   assert.equal(payload.frame.cardColorsVerified,true,
    'Preview must preserve the separately verified yellow/red counter flag');
-  assert.equal(payload.frame.phase,'first',
-   'Preview must preserve the half phase supplied by the sporting provider');
+  assert.equal(payload.frame.phase,'second',
+   'Preview must preserve the second-half phase supplied by the sporting provider');
   assert.deepEqual(payload.frame.observedClock,{minute:76,second:14});
  }
  const currentFrame=isTotal?{...scoreFrame,clock:72.5,observedAt:secondAt}:
