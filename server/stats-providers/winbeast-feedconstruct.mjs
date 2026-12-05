@@ -10,14 +10,52 @@ const WINBEAST = 'https://sports.winbeast.com/api/v2';
 const FEEDCONSTRUCT = 'https://stats-web-api.feedconstruct.com/api/v1';
 
 const asObject = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-const parseJson = async response => {
-  if (!response.ok) throw new Error(`SPORTING_SOURCE_HTTP_${response.status}`);
-  const body = await response.json();
-  if (!body || typeof body !== 'object') throw new Error('SPORTING_SOURCE_INVALID_JSON');
+const parseJson = async (response, context = {}) => {
+  if (!response.ok) {
+    let providerMessage = null;
+    try { providerMessage = String(await response.text()).replace(/\\s+/g, ' ').slice(0, 240) || null; } catch {}
+    const error = new Error(`SPORTING_SOURCE_HTTP_${response.status}`);
+    Object.assign(error, {
+      ...context,
+      httpStatus: Number(response.status) || null,
+      providerMessage
+    });
+    throw error;
+  }
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    const error = new Error('SPORTING_SOURCE_INVALID_JSON');
+    Object.assign(error, context);
+    throw error;
+  }
+  if (!body || typeof body !== 'object') {
+    const error = new Error('SPORTING_SOURCE_INVALID_JSON');
+    Object.assign(error, context);
+    throw error;
+  }
   return body;
 };
-const fetchJson = async (url, { request = fetch, signal, headers = {} } = {}) =>
-  parseJson(await request(url, { method: 'GET', signal: signal ?? AbortSignal.timeout(12000), headers: { accept: 'application/json', ...headers } }));
+const fetchJson = async (url, {
+  request = fetch, signal, headers = {}, providerSource = 'SPORTING_SOURCE'
+} = {}) => {
+  const providerEndpoint = new URL(url).pathname;
+  try {
+    const response = await request(url, {
+      method: 'GET',
+      signal: signal ?? AbortSignal.timeout(12000),
+      headers: { accept: 'application/json', ...headers }
+    });
+    return await parseJson(response, { providerSource, providerEndpoint });
+  } catch (error) {
+    if (error && typeof error === 'object') {
+      error.providerSource ??= providerSource;
+      error.providerEndpoint ??= providerEndpoint;
+    }
+    throw error;
+  }
+};
 
 const normalizeText = value => String(value ?? '').normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
