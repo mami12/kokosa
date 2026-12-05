@@ -1887,7 +1887,7 @@ export async function settleVerifiedHalftimes({
  runQuery=query,update=updatePendingLine,recalc=recalcTicket
 }={}){
  const rows=await nextHalfTimeLines(runQuery,[
-  'select l.*,t.placed_at,h.home_team,h.away_team,h.half_home_score,h.half_away_score,h.statistics,h.confirmed_at,h.signature_first_seen_at,h.source as halftime_source,h.evidence as halftime_evidence',
+  'select l.*,t.placed_at,h.home_team,h.away_team,h.half_home_score,h.half_away_score,h.statistics,h.confirmed_at,h.signature_first_seen_at as first_seen_at,h.signature_first_seen_at,h.source as halftime_source,h.evidence as halftime_evidence',
   'from app_ticket_line l',
   'join app_ticket t on t.id=l.ticket_id',
   'join app_match_half_result h on h.match_id=l.match_id',
