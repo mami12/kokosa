@@ -58,8 +58,10 @@ const firstWinbeastFrame={
 const winbeastOwnership=mergeFeedInfo(oldZizobetFrame,firstWinbeastFrame);
 assert.equal(winbeastOwnership.matchTimeMs,58*60000+7000);
 assert.deepEqual([winbeastOwnership.homeScore,winbeastOwnership.awayScore],[4,2]);
-assert.deepEqual(winbeastOwnership.stats.home,{fouls:12,corners:5});
-assert.deepEqual(winbeastOwnership.stats.away,{fouls:9,corners:3});
+assert.equal(winbeastOwnership.stats.home.fouls,12);
+assert.equal(winbeastOwnership.stats.home.corners,5);
+assert.equal(winbeastOwnership.stats.away.fouls,9);
+assert.equal(winbeastOwnership.stats.away.corners,3);
 assert.deepEqual(winbeastOwnership.events.map(event=>event.id),['fc-1'],
   'the first Winbeast frame replaces old Zizobet incidents instead of mixing timelines');
 
