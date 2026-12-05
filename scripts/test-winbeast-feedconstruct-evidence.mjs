@@ -317,7 +317,16 @@ const elcheLiveEvidence = buildDualSourceEvidence({
 });
 assert.equal(elcheLiveEvidence.status, 'LIVE_MATCH');
 assert.equal(elcheLiveEvidence.settlementEligible, false);
-assert.equal(elcheLiveEvidence.events.length, 0); // No Winbeast event list was supplied in the match JSON.
+assert.equal(elcheLiveEvidence.events.length, 7); // FeedConstruct remains the live timeline even without a Winbeast event array.
+assert.equal(elcheLiveEvidence.timelineSource, 'FEEDCONSTRUCT');
+assert.equal(elcheLiveEvidence.scoreVerificationSource, 'WINBEAST+FEEDCONSTRUCT');
+assert.deepEqual(elcheLiveEvidence.counts, {
+  goals: { home: 1, away: 1 },
+  corner: { home: 1, away: 1 },
+  card: { home: 2, away: 1 },
+  yellow: { home: 2, away: 1 },
+  red: { home: 0, away: 0 }
+});
 
 // A final decision requires explicit FT from BOTH providers and matching, clocked timelines.
 const finishedWinbeast = {
@@ -354,4 +363,28 @@ assert.equal(finishedEvidence.settlementEligible, true);
 assert.equal(finishedEvidence.events[0].team, 'away');
 assert.equal(finishedEvidence.events[0].seconds, 45);
 assert.equal(finishedEvidence.events[0].id, '265444062');
+
+const finishedFeedOnlyEvidence = buildDualSourceEvidence({
+  mappingVerified: true,
+  winbeast: {
+    ...elcheWinbeast,
+    stage: 'Finished',
+    end_date: '2026-12-05T11:35:00Z',
+    statistics: { total_score: { home: 1, away: 1 } }
+  },
+  feedConstruct: {
+    match: {
+      ...elcheFeedConstruct,
+      betInfo: { isLive: false },
+      statusName: 'Finished',
+      actualEndDate: '2026-12-05T11:35:00Z'
+    },
+    events: elcheEvents.filter(event => [1,2,3].includes(event.matchEventTypeId))
+  }
+});
+assert.equal(finishedFeedOnlyEvidence.status, 'MATCH');
+assert.equal(finishedFeedOnlyEvidence.settlementEligible, true);
+assert.equal(finishedFeedOnlyEvidence.timelineSource, 'FEEDCONSTRUCT');
+assert.equal(finishedFeedOnlyEvidence.scoreVerificationSource, 'WINBEAST+FEEDCONSTRUCT');
+
 console.log('Winbeast + FeedConstruct evidence adapter tests passed');
