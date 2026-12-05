@@ -1,7 +1,7 @@
 import {statsProviders} from './stats-providers/index.mjs';
 import {paginateMatchRows} from './match-board-pagination.mjs';
 import {footballInformation,FOOTBALL_INFORMATION_SQL} from './stats-providers/football-information.mjs';
-import {inheritEventPlayers} from './live-event-timeline.mjs';
+import {mergeFeedInfo} from './feed-info-merge.mjs';
 import {toClientMatches} from './ledger/view.mjs';
 import {persistProviderMarketDefinitions} from './ledger/provider-offer-archive.mjs';
 import express from 'express';
@@ -32,7 +32,6 @@ import {archiveObservedZizobetTimeline} from './ledger/zizobet-match-history.mjs
 import {archiveZizobetDashboardObservation,confirmZizobetDashboardObservationsFromTimeline} from './ledger/zizobet-dashboard-observations.mjs';
 import {createMatchFifoQueue} from './ledger/match-fifo-queue.mjs';
 import {sendDashboardPushNotifications} from './ledger/web-push.mjs';
-import {mergeTeamStats} from './match-statistics.mjs';
 import {pool as financialDatabase} from './db.mjs';
 import {withDatabaseRequest} from './database-request-context.mjs';
 import {createFinancialResetRouter} from './ledger/financial-reset.mjs';
@@ -910,23 +909,7 @@ statsProviders.setSportingEvidencePublisher?.(async(row,evidence,meta={})=>{
  * scores and minutes for ~60% of live matches. Merge field by field instead, so a
  * stats-only delta can never erase a clock or a score.
  */
-function mergeInfo(prev, next) {
-  if (!prev) return next;
-  if (!next) return prev;
-  return {
-    ...next,
-    matchTimeMs: Number.isFinite(next.matchTimeMs) ? next.matchTimeMs : prev.matchTimeMs,
-    homeScore: Number.isFinite(next.homeScore) ? next.homeScore : prev.homeScore,
-    awayScore: Number.isFinite(next.awayScore) ? next.awayScore : prev.awayScore,
-    periodsScore: next.periodsScore?.length ? next.periodsScore : prev.periodsScore,
-    events: Array.isArray(next.events)?inheritEventPlayers(next.events,prev.events):prev.events,
-    stats: next.stats ? mergeTeamStats(prev.stats,next.stats) : prev.stats,
-    feedStatus: next.feedStatus ?? prev.feedStatus,
-    hasOpenOdds: next.hasOpenOdds ?? prev.hasOpenOdds,
-    broadcastUrl: next.broadcastUrl ?? prev.broadcastUrl,
-    enabledOddsCount: next.enabledOddsCount ?? prev.enabledOddsCount,
-  };
-}
+const mergeInfo = mergeFeedInfo;
 
 /* ---- coalescer for the server-side subscription (frames arrive in bursts) ---- */
 const oddsBuffer = [];
