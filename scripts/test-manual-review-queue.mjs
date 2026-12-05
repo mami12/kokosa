@@ -1,3 +1,4 @@
+import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {reviewReason} from '../server/ledger/manual-review-queue.mjs';
