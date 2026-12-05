@@ -81,7 +81,7 @@ const saved=await registerWinbeastFeedConstructMapping(900,{
 assert.equal(saved.verified,true);
 assert.equal(saved.mapping.verified,true);
 assert.equal(saved.mapping.commonMatchUrnId,'bc:match:998877');
-assert.equal(saved.mapping.version,2);
+assert.equal(saved.mapping.version,3);
 assert.equal(saved.mapping.kokosaMatchId,'900');
 assert.equal(saved.mapping.home.winbeast,'Home FC');
 assert.equal(saved.mapping.home.feedConstruct,'Home FC');
