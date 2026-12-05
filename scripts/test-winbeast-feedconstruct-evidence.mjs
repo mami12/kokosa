@@ -347,6 +347,8 @@ assert.equal(rawPairEvidence.feedConstructMemberMap.verified, true);
 assert.equal(rawPairEvidence.settlementEligible, false);
 assert.equal(rawPairEvidence.events[0].minute, null,
   'An unclocked FeedConstruct event stays unclocked; never convert null to minute zero');
+assert.equal(rawPairEvidence.dashboard.stats,null,
+  'An unclocked/incomplete FeedConstruct row cannot fabricate dashboard counter values');
 
 
 assert.equal(buildDualSourceEvidence({ mappingVerified: false, winbeast: {}, feedConstruct: {} }).settlementEligible, false);
