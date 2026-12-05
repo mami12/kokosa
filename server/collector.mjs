@@ -4,6 +4,7 @@ import {isBoardOddsRow} from './ledger/board-projection.mjs';
 import {isExcludedOfferMarket} from './market-policy.mjs';
 import { config, dbErrorHint } from './config.mjs';
 import { liveClock } from './minute.mjs';
+import { resolveDisplayClock } from './live-clock-source.mjs';
 import { fetchRealFootball } from './upstream.mjs';
 import { upsertMatches, expireStaleMatches, getCounts, getMatches, getMatchById } from './matches.mjs';
 import { getOddsForMatches as getOddsFromDb, query as dbQuery } from './db.mjs';
@@ -460,22 +461,22 @@ export function serializeMatch(row, oddsRows = [], now = Date.now()) {
   // That frame is a snapshot - it only arrives on subscribe - so anchor it to the moment it was
   // stored and run it forward: a missing or stale clock must never freeze the minute, and
   // `Number(null)` must never turn "no clock" into a permanent 0'.
-  const hasFeedClock = row.match_time_ms !== null && row.match_time_ms !== undefined;
+  const clockSnapshot = resolveDisplayClock(row, now, derived.minute);
+  const hasFeedClock = clockSnapshot.hasClock;
   const clockAt = row.clock_at ? new Date(row.clock_at).getTime() : null;
-  const anchoredMinute = hasFeedClock
-    ? Math.floor(Number(row.match_time_ms) / 60000) +
-      (clockAt === null ? 0 : Math.max(0, Math.floor((now - clockAt) / 60000)))
-    : null;
+  const anchoredMinute = clockSnapshot.minute;
   const feedPhase = phaseFromStatus(row.feed_status);
-  const winbeastClock = String(row.feed_status_source ?? '').toLowerCase() === 'winbeast-feedconstruct';
+  const winbeastClock = clockSnapshot.isWinbeast;
   const sportingPhase = winbeastClock ? (phaseFromStatus(row.phase) ?? row.phase ?? null) : null;
-  // Winbeast's elapsed clock and period are authoritative; kickoff estimates
-  // must not jump a provider minute from (for example) 50' to 60'.
+  // Winbeast's elapsed clock is a provider snapshot, not an invitation to add
+  // the local machine's elapsed minutes. A missing WB clock stays unknown.
   const phase = feedPhase ?? sportingPhase ?? (row.service === 'LIVE' && derived.phase === 'FT' ? '2H' : derived.phase);
   const clockStale = clockAt === null || now - clockAt > STALE_CLOCK_MS;
 
-  let minute = anchoredMinute ?? derived.minute;
-  let minuteSource = anchoredMinute === null ? 'derived' : clockStale ? 'feed+drift' : 'feed';
+  let minute = anchoredMinute;
+  let minuteSource = clockSnapshot.minuteSource === 'derived'
+    ? 'derived' : clockSnapshot.minuteSource === 'feed' ? (clockStale ? 'feed+drift' : 'feed')
+    : clockSnapshot.minuteSource;
   if (!winbeastClock && clockStale && derived.minute !== null && (minute === null || derived.minute > minute)) {
     minute = derived.minute;
     minuteSource = 'derived';
@@ -535,10 +536,8 @@ export function serializeMatch(row, oddsRows = [], now = Date.now()) {
     phase: clock.phase,
     minute: clock.minute,
     currentMinute: clock.minute,
-    currentSecond:
-      hasFeedClock && row.match_time_has_seconds === true && clockAt !== null
-        ? Math.floor(((Number(row.match_time_ms) + Math.max(0, now - clockAt)) % 60000) / 1000)
-        : null,
+    currentSecond: hasFeedClock && row.match_time_has_seconds === true
+      ? clockSnapshot.second : null,
     minuteSource,
     clockAt: row.clock_at ? new Date(row.clock_at).toISOString() : null,
     scoreAt: row.score_at ? new Date(row.score_at).toISOString() : null,
