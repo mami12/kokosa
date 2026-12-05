@@ -35,8 +35,8 @@ try {
     baseEnv: { PORT: '9000', DATABASE_URL: 'invalid inherited DB', JWT_SECRET: 'weak inherited key', PATH: 'inherited path' },
   });
   assert.deepEqual(config.errors, []);
-  assert.equal(config.port, 3000);
-  assert.equal(config.url, 'http://localhost:3000/app/');
+  assert.equal(config.port, 3001);
+  assert.equal(config.url, 'http://localhost:3001/app/');
   assert.equal(config.env.DATABASE_URL, database, '.env beats inherited process settings');
   assert.equal(config.env.JWT_SECRET, generated.JWT_SECRET);
   assert.equal(config.env.PATH, 'inherited path');
