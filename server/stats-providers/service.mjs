@@ -1058,11 +1058,10 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  }
  async function warmStatistics(row){
   if(!enabled()||!row)return;
-  // Poll mapped, ticket-backed fixtures independently of Zizobet's LIVE/FT
-  // labels. The bookmaker board can lag behind both sporting providers; it
-  // must not decide when the primary chronology starts or stops being polled.
-  // The worker checks for an active pending ticket before any provider request.
-  await pollWinbeastFeedConstructEvidence(row);
+  // Detail-triggered enrichment is ticket-scoped. The public live-board loop
+  // independently polls every LIVE fixture, including matches with no tickets.
+  const ticketActive=await watched(row.match_id??row.id);
+  if(ticketActive&&sportingEnabled())await pollWinbeastFeedConstructEvidence(row);
   const displayEligible=live(row)||finished(row)||
    viewed.has(String(row.match_id??row.id))||
    realtime()&&prematchSoon(row,now(),env);
