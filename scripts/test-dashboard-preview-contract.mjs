@@ -20,8 +20,13 @@ const intervalContract={
 };
 const frame={
  source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,correctionRevision:0,
- cardColorsVerified:true,clock:76,phase:'first',
+ cardColorsVerified:true,clock:76,phase:'second',
  observedClock:{minute:76,second:14},observedAt:firstAt,
+ events:[
+  {id:'yellow-before-window',type:'card',team:'home',minute:65,seconds:3905,phase:'second',cardColor:'yellow'},
+  {id:'red-in-window',type:'card',team:'home',minute:75,seconds:4510,phase:'second',cardColor:'red'},
+  {id:'yellow-in-window',type:'card',team:'home',minute:76,seconds:4574,phase:'second',cardColor:'yellow'}
+ ],hasYellowRed:false,yellowRedCardManualReview:false,
  teams:{
   card:{home:3,away:0},yellowCard:{home:2,away:0},redCard:{home:1,away:0}
  },
@@ -34,8 +39,12 @@ assert.equal(gradeFromAcceptedCounters(intervalContract,frame),'WON');
 // crosses the line; an Under is irreversibly LOST. Neither waits for FT.
 const matchOver={version:1,kind:'over',event:'goal',threshold:2.5};
 const matchUnder={version:1,kind:'under',event:'goal',threshold:2.5};
-const scoreFrame={source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,correctionRevision:0,clock:72,
- teams:{goal:{home:2,away:1}},counts:{goal:3},ended:false};
+const scoreFrame={source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,correctionRevision:0,clock:72,phase:'second',
+ teams:{goal:{home:2,away:1}},counts:{goal:3},events:[
+  {id:'goal-home-1',type:'goal',team:'home',minute:20,seconds:1205,phase:'first'},
+  {id:'goal-home-2',type:'goal',team:'home',minute:50,seconds:3005,phase:'second'},
+  {id:'goal-away-1',type:'goal',team:'away',minute:72,seconds:4325,phase:'second'}
+ ],ended:false};
 assert.equal(gradeFromAcceptedCounters(matchOver,scoreFrame),'WON');
 assert.equal(gradeFromAcceptedCounters(matchUnder,scoreFrame),'LOST');
 
@@ -46,7 +55,7 @@ const intervalUnder={version:1,kind:'window-total',event:'corner',from:60,to:70,
  entryClockMinute:65,entryBaseline:{home:1,away:0},threshold:0.5,choice:'under'};
 const intervalOver={...intervalUnder,choice:'over'};
 const unchangedWindow={source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,correctionRevision:0,
- clock:66,teams:{corner:{home:1,away:0}},ended:false};
+ clock:66,teams:{corner:{home:1,away:0}},events:[{id:'corner-baseline',type:'corner',team:'home',minute:65,seconds:3905,phase:'second'}],ended:false};
 assert.equal(gradeFromAcceptedCounters(intervalUnder,unchangedWindow),null,
  'An Under is not called a winner before its interval closes');
 assert.equal(gradeFromAcceptedCounters(intervalUnder,{...unchangedWindow,clock:71}),'WON',
