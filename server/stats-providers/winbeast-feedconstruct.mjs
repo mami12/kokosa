@@ -163,7 +163,7 @@ export function feedConstructMatchStatistics(payload, memberMap) {
     const alias = aliases.find(([, pattern]) => pattern.test(label));
     const value = Number(row?.value);
     if (!alias || !Number.isFinite(value) || row?.value == null) continue;
-    stats[member.side][alias[0]] = value;
+    stats[member.side][alias[0]] = (stats[member.side][alias[0]] ?? 0) + value;
   }
   return stats;
 }
