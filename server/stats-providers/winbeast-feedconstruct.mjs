@@ -498,14 +498,14 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     winbeastMatch?.statistics?.clock?.matchTime ??
     winbeastMatch?.clock?.match_time ?? winbeastMatch?.clock?.matchTime ??
     feedConstructMatch?.time ?? feedConstructMatch?.currentTime ?? null;
-  const clockMatch = String(rawClock ?? '').trim().match(/^(\\d{1,3}):([0-5]\\d)$/);
+  const clockMatch = String(rawClock ?? '').trim().match(/^(\d{1,3}):([0-5]\d)$/);
   const liveClock = clockMatch
     ? Number(clockMatch[1]) + Number(clockMatch[2]) / 60
     : Number.isFinite(Number(rawClock)) ? Number(rawClock) : null;
   const rawPhase = String(winbeastMatch?.stage ?? winbeastMatch?.statusName ??
     feedConstructMatch?.period?.name ?? feedConstructMatch?.stage ?? '').toLowerCase();
-  const phase = /half\\s*1|1st half|first half/.test(rawPhase) ? 'first'
-    : /half\\s*2|2nd half|second half/.test(rawPhase) ? 'second' : null;
+  const phase = /half\s*1|1st half|first half/.test(rawPhase) ? 'first'
+    : /half\s*2|2nd half|second half/.test(rawPhase) ? 'second' : null;
   const timelineComplete = timelineRowsVerified && goalCountsMatch && comparisonMatches;
   const scoreVerified = scoreMatches && memberMap.verified === true;
   const status = winbeastLive || feedConstructLive ? 'LIVE_MATCH'
