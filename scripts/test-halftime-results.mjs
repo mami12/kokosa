@@ -216,8 +216,8 @@ try{
 }finally{await halftimeDb.close();}
 
 // A 2H counter may be derived only when the final and HT pairs have the same
-// verified provider. FotMob FT minus Zizobet HT is not a valid 2H statistic.
-const htStats={corners:{home:6,away:4}};
+// verified provider. Cross-provider FT minus HT counters are not valid 2H statistics.
+const htStats={corners:{home:6,away:4},_evidence:{source:'WINBEAST_FEEDCONSTRUCT',confirmed:true}};
 const mixed=deriveVerifiedSecondHalfStatistics(
  {source:'WINBEAST_FEEDCONSTRUCT'},
  {statistics:{corners:{home:17,away:9}},
@@ -236,7 +236,7 @@ assert.deepEqual(deriveVerifiedSecondHalfStatistics(
  {source:'ADMIN'},
  {statistics:{corners:{home:17,away:9}},_settlementSources:{corners:['ADMIN']}},
  htStats
-),{},'Manual FT totals cannot be mixed with Zizobet HT evidence');
+),{},'Manual FT totals cannot be mixed with sporting-provider HT evidence');
 // First-half corners/cards use the actual verified PRIMARY chronology; the
 // half-time score alone is insufficient to decide their event totals.
 const facts=[
