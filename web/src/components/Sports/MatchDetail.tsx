@@ -88,6 +88,9 @@ function MatchIncidentTimeline({match, observations, lang}: {
 }) {
   const primaryRaw = (match.events ?? []).flatMap((event:any, index) => {
     const kind = incidentKind(event);
+    // FeedConstruct may include untimed aggregate rows (00:00:00).
+    // null must remain unknown, not become minute zero through Number(null).
+    if (event.minute == null || event.minute === '') return [];
     const minute = Number(event.minute);
     if (!kind || !['home','away'].includes(event.team) ||
         !Number.isSafeInteger(minute) || minute < 0 || minute > 130) return [];
