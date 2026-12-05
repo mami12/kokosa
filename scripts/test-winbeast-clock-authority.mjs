@@ -50,11 +50,20 @@ store.upsert([{
 
 store.applyInfo({
   matchId: 881001,
+  homeScore: 3, awayScore: 1,
+  matchTimeMs: 66 * 60_000,
+  stats: { home: { fouls: 88, corners: 19 }, away: { fouls: 77, corners: 14 } },
+  feedStatus: 'LIVE',
+  period: '2nd Half'
+});
+store.applyInfo({
+  matchId: 881001,
   source: 'WINBEAST_FEEDCONSTRUCT',
-  homeScore: 0, awayScore: 0,
+  homeScore: 4, awayScore: 2,
   matchTimeMs: providerClockMs,
   matchTimeHasSeconds: true,
   providerClockAt: oldAnchor,
+  stats: { home: { fouls: 12, corners: 5 }, away: { fouls: 9, corners: 3 } },
   feedStatus: 'LIVE',
   period: '2nd Half'
 });
@@ -66,8 +75,10 @@ assert.equal(acceptedWinbeast.feed_status_source, 'winbeast-feedconstruct');
 // overwrite the already verified Winbeast 50:17 clock or its phase/status.
 store.applyInfo({
   matchId: 881001,
+  homeScore: 4, awayScore: 1,
   matchTimeMs: 67 * 60_000 + 5_000,
   matchTimeHasSeconds: true,
+  stats: { home: { fouls: 99, corners: 99 }, away: { fouls: 99, corners: 99 } },
   feedStatus: '2nd Half',
   period: '2nd Half'
 });
@@ -76,6 +87,13 @@ assert.equal(afterBookmakerFrame.match_time_ms, providerClockMs);
 assert.equal(afterBookmakerFrame.clock_at.toISOString(), oldAnchor);
 assert.equal(afterBookmakerFrame.feed_status, 'LIVE');
 assert.equal(afterBookmakerFrame.feed_status_source, 'winbeast-feedconstruct');
+assert.equal(afterBookmakerFrame.home_score, 4);
+assert.equal(afterBookmakerFrame.away_score, 2,
+  'Zizobet/bookmaker score updates cannot overwrite the Winbeast dashboard');
+assert.deepEqual(afterBookmakerFrame.stats, {
+  home: { fouls: 12, corners: 5 },
+  away: { fouls: 9, corners: 3 }
+}, 'Zizobet/bookmaker statistics cannot overwrite or mix into Winbeast dashboard facts');
 
 // When Winbeast first takes ownership but has not supplied a clock, discard
 // the previous local estimate instead of accidentally labelling it as theirs.
