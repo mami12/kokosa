@@ -70,6 +70,20 @@ assert.equal(normalizedFcGoal.event, 'goal');
 assert.equal(normalizedFcGoal.team, 'Persijap Jepara');
 assert.equal(normalizedFcGoal.minute, null);
 
+const firstHalfStoppage = normalizeProviderEvent({
+  type: 'goal', time: '00:47:12', periodId: 1, matchMemberId: 7293738,
+  matchEventType: { name: 'Goal' }
+}, 'FEEDCONSTRUCT', { memberMap });
+assert.equal(firstHalfStoppage.minute, '45+2');
+assert.equal(firstHalfStoppage.seconds, 12);
+const secondHalfStoppage = normalizeProviderEvent({
+  type: 'corner', time: '00:93:08', periodId: 2, matchMemberId: 7293737,
+  matchEventType: { name: 'Corner' }
+}, 'FEEDCONSTRUCT', { memberMap });
+assert.equal(secondHalfStoppage.minute, '90+3');
+assert.equal(secondHalfStoppage.seconds, 8);
+
+
 assert.equal(normalizedFcGoal.seconds, null);
 assert.equal(normalizeProviderEvent({ type: 'red_card', minute: 62, team: 'Away FC' }, 'FEEDCONSTRUCT').event, 'red');
 assert.equal(normalizeProviderEvent({ type: 'yellow_red_card', minute: 62, team: 'Away FC' }, 'FEEDCONSTRUCT').event, 'yellow_red');
