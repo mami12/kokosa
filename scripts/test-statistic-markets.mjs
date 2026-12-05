@@ -11,7 +11,7 @@ import {isStatisticMarket,statisticMarketContract,hasStatisticEvidence,gradeStat
 import {buildMatchPeriodScopes,projectRegularTimeResult} from '../server/ledger/match-period-scopes.mjs';
 import {hasRequiredSettlementEvidence,gradeLine,isAggregateStatisticSettlement} from '../server/ledger/settler.mjs';
 import {compareFinalStatistics,resolveSettlementStatistics,statisticsNeedReview,settlementStatisticFields} from '../server/ledger/settlement-review.mjs';
-const {FINISHED_RESULT_INSERT,finishedResultParameters,getResult}=await import('../server/ledger/results.mjs');
+const {storeWinbeastFeedConstructResult,getResult}=await import('../server/ledger/results.mjs');
 const {createMatchSnapshotStore}=await import('../server/ledger/match-snapshots.mjs');
 const {pool}=await import('../server/db.mjs');
 const now=Date.now(),at=new Date(now).toISOString(),old=new Date(now-300000).toISOString(),staleAt=new Date(now-4*60*60*1000).toISOString();
@@ -49,7 +49,7 @@ assert.equal(isAggregateStatisticSettlement(intervalCards,result),false,
  'Interval card markets must reach their chronological event-fact grader');
 const fullCards={market_name:'Total Cards',line:'3.5',outcome_key:'Over',outcome_name:'Over'};
 const halfCards={market_name:'1st half - Total Cards',line:'1.5',outcome_key:'Over',outcome_name:'Over',period:1};
-const cardResult={...result,source:'ZIZOBET',statistics:{
+const cardResult={...result,source:'WINBEAST_FEEDCONSTRUCT',statistics:{
  ...result.statistics,cards:{home:2,away:1},
  periods:{firstHalf:{cards:{home:1,away:0}}}
 }};
@@ -64,7 +64,7 @@ assert.equal(isAggregateStatisticSettlement(halfCards,result),false,
 
 const fullCorners={market_name:'Total Corners',line:'8.5',outcome_key:'Over',outcome_name:'Over'};
 const halfCorners={market_name:'1st half - Total Corners',line:'2.5',outcome_key:'Over',outcome_name:'Over',period:1};
-const cornerResult={...result,source:'ZIZOBET',corners_home:5,corners_away:4,
+const cornerResult={...result,source:'WINBEAST_FEEDCONSTRUCT',corners_home:5,corners_away:4,
  statistics:{corners:{home:5,away:4},periods:{firstHalf:{corners:{home:2,away:1}}}}};
 assert.equal(isAggregateStatisticSettlement(fullCorners,cornerResult),true,
  'Full-match corners use verified final counters');
@@ -127,12 +127,12 @@ const zizoStatResult={source:'ZIZOBET',home_team:'Home',away_team:'Away',
  home_score:1,away_score:0,corners_home:null,corners_away:null,cards_home:null,cards_away:null,
  statistics:{},statistics_review_pending:false};
 const primaryColorResult=resolveSettlementStatistics({
- source:'ZIZOBET',statistics:{
+ source:'WINBEAST_FEEDCONSTRUCT',statistics:{
   yellow:{home:2,away:1},red:{home:1,away:0}
  },statistics_review:null
 });
 assert.deepEqual(primaryColorResult.statistics.cards,{home:3,away:1},
- 'a complete Zizobet yellow+red pair supplies full-time total cards even without secondary review');
+ 'a complete reconciled Winbeast + FeedConstruct yellow+red pair supplies full-time total cards');
 assert.equal(statisticsNeedReview({market_name:'Total Cards',line:'3.5'},primaryColorResult),false);
 const missingZizoReview=compareFinalStatistics([{
  provider:'fotmob',final:true,fixtureId:'fm-900',observedAt:at,
@@ -155,14 +155,16 @@ assert.equal(isStatisticMarket(totalCards),true);
 assert.equal(statisticMarketContract(totalCards).stat,'cards');
 assert.equal(statisticMarketContract(totalYellow).stat,'yellow');
 assert.equal(statisticMarketContract(totalRed).stat,'red');
-assert.equal(hasRequiredSettlementEvidence(totalCorners,fallbackResult),true);
-assert.equal(gradeLine(totalCorners,fallbackResult),'WON', 'the existing total-corner parser uses the resolved final Zizobet/FotMob counters');
+assert.equal(hasRequiredSettlementEvidence(totalCorners,fallbackResult),false,
+ 'Zizobet/FotMob statistics cannot authorize settlement without the WB+FC final result');
+assert.equal(gradeLine(totalCorners,fallbackResult),null,
+ 'a supplemental-only corner total cannot enter the financial settlement path');
 const authoritativeCornerResult={
- source:'ZIZOBET',home_score:1,away_score:0,corners_home:13,corners_away:0,
+ source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:0,corners_home:13,corners_away:0,
  statistics:{corners:{home:13,away:0}},
  // A secondary-feed disagreement must not veto the primary final counters.
  statistics_review:{conflicts:{corners:{
-  ZIZOBET:{home:13,away:0},fotmob:{home:12,away:0}
+  WINBEAST_FEEDCONSTRUCT:{home:13,away:0},fotmob:{home:12,away:0}
  }}}
 };
 const settledCornerOver={
@@ -172,7 +174,7 @@ const settledCornerOver={
  live_contract:{kind:'window-total',event:'corner',choice:'over',threshold:12.5}
 };
 assert.equal(hasRequiredSettlementEvidence(settledCornerOver,authoritativeCornerResult),true,
- 'a completed Zizobet match plus its final aggregate corner count is sufficient');
+ 'a reconciled WB+FC final result plus its final aggregate corner count is sufficient');
 assert.equal(gradeLine(settledCornerOver,authoritativeCornerResult),'WON',
  '13 total corners wins Over 12.5 even when event timeline confirmation is absent or secondary stats conflict');
 assert.equal(gradeLine({...settledCornerOver,outcome_key:'under',outcome_name:'Under'},authoritativeCornerResult),'LOST');
@@ -180,26 +182,28 @@ assert.equal(gradeLine({...settledCornerOver,period:1},authoritativeCornerResult
  'first-half corner markets cannot use full-time totals');
 assert.equal(gradeLine({...settledCornerOver,market_name:'Next Corner',line:'',live_contract:null},authoritativeCornerResult),null,
  'next-corner markets still require event evidence');
-assert.equal(gradeStatisticLine(totalCards,fallbackResult),'WON');
-assert.equal(gradeStatisticLine(totalYellow,fallbackResult),'WON');
-assert.equal(gradeStatisticLine(totalRed,fallbackResult),'WON');
-assert.equal(hasRequiredSettlementEvidence(totalCards,fallbackResult),true);
-assert.equal(hasRequiredSettlementEvidence(totalYellow,fallbackResult),true);
-assert.equal(hasRequiredSettlementEvidence(totalRed,fallbackResult),true);
-assert.equal(gradeLine(totalCards,fallbackResult),'WON');
-assert.equal(gradeLine(totalYellow,fallbackResult),'WON');
-assert.equal(gradeLine(totalRed,fallbackResult),'WON',
- 'yellow and red totals must bypass the legacy generic CARDS-family gate');
-const zizoFinalStats={
- source:'ZIZOBET',home_score:2,away_score:1,
+assert.equal(gradeStatisticLine(totalCards,fallbackResult),'VOID');
+assert.equal(gradeStatisticLine(totalYellow,fallbackResult),'VOID');
+assert.equal(gradeStatisticLine(totalRed,fallbackResult),'VOID');
+assert.equal(hasRequiredSettlementEvidence(totalCards,fallbackResult),false);
+assert.equal(hasRequiredSettlementEvidence(totalYellow,fallbackResult),false);
+assert.equal(hasRequiredSettlementEvidence(totalRed,fallbackResult),false,
+ 'supplemental-only card statistics cannot authorize a payout');
+assert.equal(gradeLine(totalCards,fallbackResult),null);
+assert.equal(gradeLine(totalYellow,fallbackResult),null);
+assert.equal(gradeLine(totalRed,fallbackResult),null,
+ 'supplemental-only card statistics cannot authorize settlement');
+const primaryFinalStats={
+ source:'WINBEAST_FEEDCONSTRUCT',home_score:2,away_score:1,
  corners_home:13,corners_away:0,
  statistics:{corners:{home:13,away:0},shots:{home:8,away:5},shotsOnTarget:{home:4,away:2},
   fouls:{home:9,away:11},offsides:{home:3,away:1},
   yellow:{home:2,away:1},red:{home:0,away:0},cards:{home:2,away:1}},
  statistics_review:{conflicts:{
-  shotsOnTarget:{ZIZOBET:{home:4,away:2},fotmob:{home:3,away:2}},
-  fouls:{ZIZOBET:{home:9,away:11},fotmob:{home:8,away:11}}
- }}
+  shotsOnTarget:{WINBEAST_FEEDCONSTRUCT:{home:4,away:2},fotmob:{home:3,away:2}},
+  fouls:{WINBEAST_FEEDCONSTRUCT:{home:9,away:11},fotmob:{home:8,away:11}}
+ }},
+ event_evidence:{cardsReconciled:true,hasYellowRed:false}
 };
 const fullTimeMarkets=[
  {market_name:'Total Corners',line:'12.5',outcome_key:'over',outcome_name:'Over'},
@@ -213,33 +217,69 @@ const fullTimeMarkets=[
 for(const baseLine of fullTimeMarkets){
  for(const placement of ['PREMATCH','LIVE']){
   const line={...baseLine,accepted_contract:{placement}};
-  assert.equal(hasRequiredSettlementEvidence(line,zizoFinalStats),true,
+  assert.equal(hasRequiredSettlementEvidence(line,primaryFinalStats),true,
    placement+' '+line.market_name+' uses the recorded primary final statistic');
-  assert.ok(['WON','LOST','VOID'].includes(gradeLine(line,zizoFinalStats)),
+  assert.ok(['WON','LOST','VOID'].includes(gradeLine(line,primaryFinalStats)),
    placement+' '+line.market_name+' must not stay pending because secondary feeds disagree');
  }
 }
 assert.equal(statisticMarketContract({market_name:'Total Offsides',line:'3.5'}).stat,'offsides');
-assert.equal(gradeLine(fullTimeMarkets[3],zizoFinalStats),'WON');
+assert.equal(gradeLine(fullTimeMarkets[3],primaryFinalStats),'WON');
 const halfStats={
  shots:{home:3,away:2},shotsOnTarget:{home:2,away:1},fouls:{home:4,away:5},
  offsides:{home:1,away:0},corners:{home:6,away:0},
  yellow:{home:1,away:1},red:{home:0,away:0},cards:{home:1,away:1}
 };
+const periodGoals=[
+ {id:'verified-goal-1',type:'goal',team:'home',minute:17,seconds:30,phase:'first-half'},
+ {id:'verified-goal-2',type:'goal',team:'home',minute:31,seconds:12,phase:'first-half'},
+ {id:'verified-goal-3',type:'goal',team:'away',minute:83,seconds:15,phase:'second-half'}
+];
+const periodCorners=Array.from({length:13},(_,index)=>({
+ id:'verified-corner-'+(index+1),type:'corner',team:'home',
+ minute:index+4,seconds:10,phase:index<6?'first-half':'second-half'
+}));
+const periodEvidence={
+ source:'winbeast-feedconstruct',dualSourceVerified:true,mappingVerified:true,
+ fixtureIdentityVerified:true,scoreVerified:true,timelineComplete:true,
+ settlementEligible:true,complete:true,reconciliation:{status:'MATCH'},matchStatus:'FINISHED',
+ cardColorsVerified:true,cardsReconciled:true,
+ score:{home:2,away:1},
+ counts:{corner:{home:13,away:0},card:{home:1,away:1},yellow:{home:1,away:1},red:{home:0,away:0}},
+ events:[...periodGoals,...periodCorners],hasYellowRed:false
+};
 const periodResult=await getResult(900,{
  execute:async sql=>{
-  if(sql.startsWith('select * from app_match_result'))return {rows:[{...zizoFinalStats,corners_home:13,corners_away:0}]};
+  if(sql.startsWith('select * from app_match_result'))
+   return {rows:[{...primaryFinalStats,source:'WINBEAST_FEEDCONSTRUCT',corners_home:13,corners_away:0}]};
   if(sql.includes('from app_stat_review'))return {rows:[]};
   if(sql.includes('from app_match_half_result'))return {rows:[{
-    source:'ZIZOBET',half_home_score:1,half_away_score:0,
+    source:'WINBEAST_FEEDCONSTRUCT',half_home_score:1,half_away_score:0,
     first_seen_at:at,confirmed_at:at,statistics:halfStats
    }]};
   throw new Error('Unexpected getResult query '+sql);
  },
- readEvidence:async()=>null
+ readEvidence:async()=>periodEvidence
 });
 assert.deepEqual(periodResult.statistics.periods.secondHalf.shots,{home:5,away:3});
 assert.deepEqual(periodResult.statistics.periods.secondHalf.corners,{home:7,away:0});
+const unverifiedZizobetResult=await getResult(901,{
+ execute:async sql=>sql.startsWith('select * from app_match_result')
+  ?{rows:[{...primaryFinalStats,source:'ZIZOBET'}]}
+  :{rows:[]},
+ readEvidence:async()=>null
+});
+assert.equal(unverifiedZizobetResult,null,
+ 'Zizobet final snapshots are not a financial result or event-verification source');
+const independentWinbeastResult=await getResult(902,{
+ execute:async sql=>sql.startsWith('select * from app_match_result')
+  ?{rows:[{...primaryFinalStats,source:'WINBEAST_FEEDCONSTRUCT'}]}
+  :{rows:[]},
+ readEvidence:async()=>({...periodEvidence,zizobetReconciled:false})
+});
+assert.equal(independentWinbeastResult.source,'WINBEAST_FEEDCONSTRUCT');
+assert.equal(independentWinbeastResult.home_score,2,
+ 'verified Winbeast + FeedConstruct evidence settles without a Zizobet Timeline');
 const secondHalfShots={market_name:'2nd half - Total Shots',line:'7.5',outcome_key:'over',outcome_name:'Over',period:2};
 const secondHalfCorners={market_name:'2nd half - Total Corners',line:'6.5',outcome_key:'over',outcome_name:'Over',period:2};
 assert.equal(hasRequiredSettlementEvidence(secondHalfShots,periodResult),true);
@@ -281,64 +321,87 @@ assert.equal(statisticsNeedReview(totalCorners,primaryConflictResult),true,
 const tempRoot=resolve('tmp');await mkdir(tempRoot,{recursive:true});const temp=await mkdtemp(join(tempRoot,'stat-market-')),db=createLocalPool({dataDir:join(temp,'database')});
 try{
  await db.query(LEDGER_SQL);
- await db.query(FINISHED_RESULT_INSERT,finishedResultParameters(row));
+ // A legacy bookmaker result may remain visible for history, but getResult
+ // must reject it before consulting statistics or event facts.
+ await db.query(`insert into app_match_result
+  (match_id,home_team,away_team,home_score,away_score,statistics,source,finished_at)
+  values(900,'Home','Away',7,4,$1::jsonb,'ZIZOBET',now())`,
+  [JSON.stringify(result.statistics)]);
+ const legacyResult=await getResult(900,{
+  execute:db.query.bind(db),readEvidence:async()=>null
+ });
+ assert.equal(legacyResult,null,
+  'Zizobet final snapshots remain non-financial and cannot enter ticket grading');
+
+ // The canonical durable result is written only from the reconciled
+ // Winbeast + FeedConstruct proof, never from FINISHED_RESULT_INSERT.
+ const sportingEvents=[
+  ...Array.from({length:7},(_,i)=>({id:'home-goal-'+i,type:'goal',team:'home',minute:10+i*5,phase:'first-half'})),
+  ...Array.from({length:4},(_,i)=>({id:'away-goal-'+i,type:'goal',team:'away',minute:50+i*7,phase:'second-half'}))
+ ];
+ const sportingEvidence={
+  source:'winbeast-feedconstruct',dualSourceVerified:true,mappingVerified:true,
+  fixtureIdentityVerified:true,scoreVerified:true,complete:true,
+  settlementEligible:true,reconciliation:{status:'MATCH'},matchStatus:'FINISHED',
+  timelineComplete:true,score:{home:7,away:4},
+  counts:{corner:{home:13,away:0},card:{home:3,away:1},
+   yellow:{home:2,away:1},red:{home:1,away:0}},
+  cardsReconciled:true,cardColorsVerified:true,hasYellowRed:false,
+  events:sportingEvents
+ };
+ const saved=await storeWinbeastFeedConstructResult(900,sportingEvidence,{
+  execute:db.query.bind(db)
+ });
+ assert.equal(saved.recorded,true,'verified Winbeast + FeedConstruct result replaces a legacy candidate');
  let stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];
- assert.deepEqual(stored.statistics,result.statistics);assert.equal(gradeStatisticLine(total,stored),'LOST');
- const partial={...base,stats:{home:normalizeTeamStatistics({fouls:9},{observedAt:at})}};
- await db.query(FINISHED_RESULT_INSERT,finishedResultParameters(partial));
- stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];
- assert.deepEqual(stored.statistics.shotsOnTarget,{home:3,away:5});assert.deepEqual(stored.statistics.fouls,{home:9,away:11});assert.deepEqual(stored.statistics.offsides,{home:2,away:1});
- const laterCards={...base,stats:{
-  home:normalizeTeamStatistics({corners:6,yellow:2,red:1},{observedAt:at}),
-  away:normalizeTeamStatistics({corners:4,yellow:1,red:0},{observedAt:at})
- }};
- await db.query(FINISHED_RESULT_INSERT,finishedResultParameters(laterCards));
- stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];
- assert.deepEqual([stored.corners_home,stored.corners_away],[6,4],
-  'late final corner counters merge into the durable result');
- assert.deepEqual([stored.cards_home,stored.cards_away],[3,1],
-  'late final yellow+red counters update the aggregate card columns');
- assert.deepEqual(stored.statistics.yellow,{home:2,away:1});
- assert.deepEqual(stored.statistics.red,{home:1,away:0});
+ assert.equal(stored.source,'WINBEAST_FEEDCONSTRUCT');
+ assert.deepEqual([stored.home_score,stored.away_score],[7,4]);
+ assert.deepEqual([stored.corners_home,stored.corners_away],[13,0]);
+ assert.deepEqual([stored.cards_home,stored.cards_away],[3,1]);
+ assert.deepEqual(stored.statistics.corners,{home:13,away:0});
  assert.deepEqual(stored.statistics.cards,{home:3,away:1});
+ assert.equal(hasStatisticEvidence(total,stored),false,
+  'bookmaker-only shots-on-target counters are not promoted into the verified sporting result');
+ assert.equal(hasRequiredSettlementEvidence(total,stored),false);
+ assert.equal(gradeLine(total,stored),null,
+  'unverified aggregate statistics cannot settle a ticket');
+
+ const finalResult=await getResult(900,{
+  execute:db.query.bind(db),readEvidence:async()=>sportingEvidence
+ });
+ assert.equal(finalResult.source,'WINBEAST_FEEDCONSTRUCT');
+ assert.deepEqual([finalResult.home_score,finalResult.away_score],[7,4]);
+ assert.deepEqual(finalResult.statistics.corners,{home:13,away:0});
+ assert.deepEqual(finalResult.statistics.cards,{home:3,away:1});
+
+ // Later verified final counters may correct the still-unsettled result.
+ const laterEvidence={...sportingEvidence,counts:{
+  ...sportingEvidence.counts,corner:{home:14,away:0}
+ }};
+ const laterSaved=await storeWinbeastFeedConstructResult(900,laterEvidence,{
+  execute:db.query.bind(db)
+ });
+ assert.equal(laterSaved.recorded,true,'a later reconciled WBFC sample can update an unsettled result');
+ stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];
+ assert.deepEqual([stored.corners_home,stored.corners_away],[14,0]);
+ assert.deepEqual(stored.statistics.corners,{home:14,away:0});
+
+ // A durable ticket settlement freezes the result against later provider edits.
+ await db.query('update app_match_result set settled_at=now() where match_id=900');
+ const afterSettlement=await storeWinbeastFeedConstructResult(900,{
+  ...laterEvidence,counts:{...laterEvidence.counts,corner:{home:15,away:0}}
+ },{execute:db.query.bind(db)});
+ assert.equal(afterSettlement.recorded,false,'a settled result is immutable');
+ stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];
+ assert.deepEqual([stored.corners_home,stored.corners_away],[14,0],
+  'late provider corrections cannot rewrite a financially settled result');
+
+ // Match snapshots preserve independent display statistics across restart;
+ // they do not change the financial source of app_match_result.
  const snapshots=createMatchSnapshotStore(db.query.bind(db));await snapshots.save(row);
  const restored=(await createMatchSnapshotStore(db.query.bind(db)).load([900]))[0];
- assert.deepEqual(verifiedFinalStatistics(restored),result.statistics,'restart keeps independentstat evidence');
- await db.query('update app_match_result set settled_at=now() where match_id=900');
- await db.query(FINISHED_RESULT_INSERT,finishedResultParameters({...row,stats:{home:normalizeTeamStatistics({fouls:90},{observedAt:at})}}));
- stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];assert.equal(stored.statistics.fouls.home,9,'settledstats cannotbe silently rewritten');
- // Explicit extra-time aggregates read a different period bucket. A standard
- // Total Cards line remains on the regular-time bucket.
- const phaseTotals={statistics:{
-  cards:{home:1,away:1},yellow:{home:1,away:1},red:{home:0,away:0},
-  periods:{extraTime:{
-   corners:{home:2,away:2},cards:{home:1,away:1},
-   yellow:{home:1,away:1},red:{home:0,away:0},
-   _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:true}
-  }}
- }};
- const standardCards={market_name:'Total Cards',line:'2.5',outcome_name:'Under 2.5'};
- const extraTimeCards={market_name:'Extra Time Total Cards',line:'1.5',outcome_name:'Over 1.5'};
- const hyphenExtraTimeCards={market_name:'Extra-Time Total Cards',line:'1.5',outcome_name:'Over 1.5'};
- const abbreviatedExtraTimeCorners={market_name:'ET Total Corners',line:'3.5',outcome_name:'Over 3.5'};
- const extraTimeCorners={market_name:'Extra Time Total Corners',line:'3.5',outcome_name:'Over 3.5'};
- assert.equal(statisticMarketContract(standardCards).period,0);
- assert.equal(statisticMarketContract({...standardCards,period:3}).period,0,
-  'a provider period code alone cannot switch an unnamed market into ET');
- assert.equal(gradeStatisticLine(standardCards,phaseTotals),'WON');
- assert.equal(statisticMarketContract(extraTimeCards).period,3);
- assert.equal(statisticMarketContract(hyphenExtraTimeCards).period,3);
- assert.equal(statisticMarketContract(abbreviatedExtraTimeCorners).period,3);
- assert.equal(gradeStatisticLine(extraTimeCards,phaseTotals),'WON');
- assert.equal(statisticMarketContract(extraTimeCorners).stat,'corners');
- assert.equal(statisticMarketContract(extraTimeCorners).period,3);
- assert.equal(gradeStatisticLine(extraTimeCorners,phaseTotals),'WON');
- assert.equal(hasStatisticEvidence(extraTimeCorners,{
-  statistics:{periods:{extraTime:{corners:{home:2,away:2},
-   _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:false}}}}
- }),false,'unconfirmed extra-time statistics cannot unlock settlement');
-
- console.log('PASS explicit provider SOT/fouls normalization, missing vszero, teamIDs, partial timestamps, FTfreshness, total/team/result contracts, regular/extra-time statistics, goal-separation, unsupportedscopes, durableSQLmerge/restart and settledresult freeze');
+ assert.deepEqual(verifiedFinalStatistics(restored),result.statistics,
+  'restart keeps independent match-display statistics');
 }finally{await db.end();await pool.end();assert.ok(resolve(temp).startsWith(tempRoot+sep));await rm(temp,{recursive:true,force:true});}
 
 
@@ -359,25 +422,27 @@ const phaseResult=projectRegularTimeResult({
  cards_home:4,cards_away:4,fouls_home:12,fouls_away:10
 },phaseScope);
 const afterExtraGoals={market_name:'After Extra Time Total Goals',outcome_name:'Over 4.5',line:'4.5'};
-assert.equal(hasRequiredSettlementEvidence(afterExtraGoals,phaseResult),true);
-assert.equal(gradeLine(afterExtraGoals,phaseResult),'WON',
- 'After Extra Time goal totals grade the cumulative 120-minute score');
+assert.equal(hasRequiredSettlementEvidence(afterExtraGoals,phaseResult),false);
+assert.equal(gradeLine(afterExtraGoals,phaseResult),null,
+ 'legacy Zizobet Dashboard period frames cannot settle extra-time goal totals');
 const afterExtraCards={market_name:'After Extra Time Total Cards',outcome_name:'Over 3.5',line:'3.5'};
 assert.equal(statisticMarketContract(afterExtraCards).period,5);
-assert.equal(hasStatisticEvidence(afterExtraCards,phaseResult),true);
-assert.equal(gradeLine(afterExtraCards,phaseResult),'WON',
- 'After Extra Time card totals use the cumulative ET-final Dashboard frame');
+assert.equal(hasStatisticEvidence(afterExtraCards,phaseResult),false);
+assert.equal(hasRequiredSettlementEvidence(afterExtraCards,phaseResult),false);
+assert.equal(gradeLine(afterExtraCards,phaseResult),null,
+ 'extra-time card totals remain pending without Winbeast + FeedConstruct period facts');
 const penaltyCards={market_name:'Penalty Shootout Total Cards',outcome_name:'Under 0.5',line:'0.5'};
 assert.equal(statisticMarketContract(penaltyCards).period,4);
-assert.equal(hasStatisticEvidence(penaltyCards,phaseResult),true);
-assert.equal(gradeLine(penaltyCards,phaseResult),'WON',
- 'shootout card totals use only the post-ET penalty-phase delta');
+assert.equal(hasStatisticEvidence(penaltyCards,phaseResult),false);
+assert.equal(hasRequiredSettlementEvidence(penaltyCards,phaseResult),false);
+assert.equal(gradeLine(penaltyCards,phaseResult),null,
+ 'shootout card totals cannot use Zizobet Dashboard deltas');
 const afterExtraCorners={market_name:'After Extra Time Total Corners',outcome_name:'Over 12.5',line:'12.5'};
-assert.equal(hasRequiredSettlementEvidence(afterExtraCorners,phaseResult),true);
-assert.equal(gradeLine(afterExtraCorners,phaseResult),'WON');
+assert.equal(hasRequiredSettlementEvidence(afterExtraCorners,phaseResult),false);
+assert.equal(gradeLine(afterExtraCorners,phaseResult),null);
 const penaltyCorners={market_name:'Penalty Shootout Total Corners',outcome_name:'Under 0.5',line:'0.5'};
 assert.equal(statisticMarketContract(penaltyCorners).period,4);
-assert.equal(hasRequiredSettlementEvidence(penaltyCorners,phaseResult),true);
-assert.equal(gradeLine(penaltyCorners,phaseResult),'WON',
- 'penalty-phase corner totals are settled only from the confirmed post-ET snapshot delta');
+assert.equal(hasRequiredSettlementEvidence(penaltyCorners,phaseResult),false);
+assert.equal(gradeLine(penaltyCorners,phaseResult),null,
+ 'penalty-phase corner totals remain pending without primary-provider period facts');
 

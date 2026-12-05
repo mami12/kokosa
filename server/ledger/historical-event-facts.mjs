@@ -2,15 +2,15 @@ import {createHash} from 'node:crypto';
 import {pool} from '../db.mjs';
 
 /**
- * Completed historical goal timelines are distinct from Zizobet's primary
- * incidents. They may grade frozen goal contracts ONLY after matching the
- * durable final score, a complete provider event list, and unique event IDs.
+ * Completed goal timelines from the Winbeast + FeedConstruct pair may grade frozen
+ * goal contracts only after the durable dual-provider final score, complete
+ * FeedConstruct chronology and unique provider event IDs agree.
  *
  * Corner, card, foul and player-identity contracts are NOT reconstructed from
  * aggregate counts or from an API's unrelated player IDs.
  */
 export const HISTORICAL_GOAL_PROVIDERS=new Set([
- 'apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet'
+ 'apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet','winbeast-feedconstruct'
 ]);
 
 export function validateHistoricalGoals(payload){
@@ -18,6 +18,9 @@ export function validateHistoricalGoals(payload){
  if(!HISTORICAL_GOAL_PROVIDERS.has(provider)||
     payload?.complete!==true||payload?.final!==true||
     payload?.goalsAvailable!==true||!Array.isArray(payload.events))return null;
+ if(provider==='winbeast-feedconstruct'&&
+    (payload.identityVerified!==true||payload.scoreVerified!==true||
+     payload.dualSourceVerified!==true||payload.matchStatus!=='FINISHED'))return null;
  const score=value=>value!=null&&value!==''&&Number.isSafeInteger(Number(value))&&
     Number(value)>=0&&Number(value)<=99?Number(value):null;
  const home=score(payload.homeScore),away=score(payload.awayScore);
@@ -70,13 +73,16 @@ export function validateHistoricalGoals(payload){
 export async function persistHistoricalGoalFacts(matchId,payload,{database=pool}={}){
  const id=Number(matchId),verified=validateHistoricalGoals(payload);
  if(!Number.isSafeInteger(id)||id<=0||!verified)return {stored:false,reason:'INCOMPLETE_OR_AMBIGUOUS_HISTORY'};
+ if(verified.provider!=='winbeast-feedconstruct')
+  return {stored:false,reason:'SPORTING_SOURCE_REQUIRED'};
  const client=await database.connect();
  try{
   await client.query('begin');
   const stored=(await client.query(
-   'select home_score,away_score from app_match_result where match_id=$1 for update',[id]
+   'select home_score,away_score,source from app_match_result where match_id=$1 for update',[id]
   )).rows[0];
-  if(!stored||Number(stored.home_score)!==verified.home||
+  if(!stored||!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(String(stored.source??'').toUpperCase())||
+     Number(stored.home_score)!==verified.home||
      Number(stored.away_score)!==verified.away){
    await client.query('rollback');
    return {stored:false,reason:'HISTORY_SCORE_CONFLICT'};

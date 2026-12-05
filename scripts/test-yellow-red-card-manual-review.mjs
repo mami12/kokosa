@@ -46,7 +46,7 @@ assert.equal(isCardSettlementMarket({market_name:'Total Goals'}),false);
 assert.equal(isCardSettlementMarket({live_contract:{kind:'over',event:'card'}}),true);
 assert.equal(hasYellowRedCardManualReview({event_evidence:{events:[{yellowRedCard:true}]}}),true);
 
-const result={source:'ZIZOBET',home_score:1,away_score:0,home_team:'Home',away_team:'Away',_yellowRedCardManualReview:true};
+const result={source:'ADMIN',home_score:1,away_score:0,home_team:'Home',away_team:'Away',_yellowRedCardManualReview:true};
 const cardLine={market_name:'Total Cards',outcome_name:'Over 2.5',line:'2.5',
   live_contract:{kind:'over',event:'card',threshold:2.5}};
 const goalLine={market_name:'Full Time Result',outcome_name:'Home',outcome_key:'1'};
@@ -66,6 +66,13 @@ assert.equal(verifiedSecondLiveDecision({
 const db=new PGlite();
 try{
   await db.exec(LEDGER_SQL);
+  // The event-evidence store creates this table lazily in production. Include
+  // it in this isolated DB fixture so a missing table is not mistaken for a
+  // real yellow-red marker by the fail-closed manual-review query.
+  await db.exec(`create table app_match_event_evidence(
+    match_id bigint primary key,payload jsonb not null,
+    observed_at timestamptz not null default now()
+  )`);
   const q=(sql,values=[])=>db.query(sql,values);
   await q(`insert into app_live_event_frame(match_id,fingerprint,payload,observed_at)
     values($1,'yellow-red', $2::jsonb, now())`,[

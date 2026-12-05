@@ -15,19 +15,19 @@ const freeze=(match_id,event,kind,settings={})=>({id,match_id,
 const add=async(match,event,key,team,minute)=>{
  await run(`insert into app_match_event_fact
   (match_id,provider,provider_event_id,kind,team,minute,seconds,active)
-  values($1,'zizobet',$2,$3,$4,$5,$6,true)`,
+  values($1,'winbeast-feedconstruct',$2,$3,$4,$5,$6,true)`,
   [match,key,event,team,minute,minute*60+12]);
 };
 const setCoverage=async(match,event,home,away,through)=>{
  await run(`insert into app_match_event_coverage
   (match_id,provider,kind,through_minute,count_home,count_away,complete,observed_at,confirmed_at)
-  values($1,'zizobet',$2,$3,$4,$5,false,$6,$6)
+  values($1,'winbeast-feedconstruct',$2,$3,$4,$5,false,$6,$6)
   on conflict(match_id,provider,kind) do update set
    through_minute=excluded.through_minute,count_home=excluded.count_home,
    count_away=excluded.count_away,observed_at=excluded.observed_at,
    confirmed_at=excluded.confirmed_at`,[match,event,through,home,away,observed]);
 };
-const grade=(line)=>gradeStoredEventContract(line,null,{execute:run});
+const grade=(line)=>gradeStoredEventContract(line,{source:'WINBEAST_FEEDCONSTRUCT'},{execute:run});
 try{
  await db.exec(LEDGER_SQL);
  for(const [event,match] of [['goal',97001],['corner',97002],['card',97003],['foul',97004]]){
@@ -107,7 +107,7 @@ try{
   {kind:'nth-time',target:1,from:16,to:20,choice:'team-window',side:'away'},
   'provider five-minute interval title freezes the exact goal ordinal and bounds');
  const prematchNumbered={id,match_id:prematchGoal,...numberedMarket,
-  accepted_contract:{sourceProviderId:'ZIZOBET'},live_contract:numberedContract};
+  accepted_contract:{sourceProviderId:'WINBEAST_FEEDCONSTRUCT'},live_contract:numberedContract};
  assert.equal(await grade(prematchNumbered),'LOST',
   'confirmed Goal 1 at 43 loses Who scores Goal 1 in minutes 16-20 at halftime');
  checked++;
@@ -178,12 +178,12 @@ try{
  // while excluding events from the opposite half. This exercises the real
  // PostgreSQL event-fact grader, not just parser acceptance.
  const addPhased=async(match,event,key,team,minute,phase)=>{
-  await run("insert into app_match_event_fact\n   (match_id,provider,provider_event_id,kind,team,minute,seconds,phase,active)\n   values($1,'zizobet',$2,$3,$4,$5,$6,$7,true)",
+  await run("insert into app_match_event_fact\n   (match_id,provider,provider_event_id,kind,team,minute,seconds,phase,active)\n   values($1,'winbeast-feedconstruct',$2,$3,$4,$5,$6,$7,true)",
    [match,key,event,team,minute,minute*60+12,phase]);
  };
  const completeCoverage=async(match,event,home,away,through)=>{
   await setCoverage(match,event,home,away,through);
-  await run("update app_match_event_coverage set complete=true\n   where match_id=$1 and provider='zizobet' and kind=$2",[match,event]);
+  await run("update app_match_event_coverage set complete=true\n   where match_id=$1 and provider='winbeast-feedconstruct' and kind=$2",[match,event]);
  };
  const gradeFinal=(line,result)=>gradeStoredEventContract(line,result,{execute:run});
 
@@ -199,7 +199,7 @@ try{
  assert.deepEqual({kind:firstHalfWindow?.kind,from:firstHalfWindow?.from,to:firstHalfWindow?.to,
   half:firstHalfWindow?.half,phaseScoped:firstHalfWindow?.phaseScoped,stoppageEnd:firstHalfWindow?.stoppageEnd},
   {kind:'window-total',from:30,to:45,half:1,phaseScoped:true,stoppageEnd:true});
- const cornerResult={source:'ZIZOBET',home_score:0,away_score:0,corners_home:2,corners_away:2};
+ const cornerResult={source:'WINBEAST_FEEDCONSTRUCT',home_score:0,away_score:0,corners_home:2,corners_away:2};
  assert.equal(await gradeFinal({id,match_id:firstStoppage,live_contract:firstHalfWindow},cornerResult),'WON',
   '45+2 corner belongs to the first-half 30:00–45+ interval');
  const firstHalfUnder=parseClockWindowTotal({market_name:'30:00 - 45+ min. - Total corners',
@@ -222,7 +222,7 @@ try{
  assert.deepEqual({kind:secondHalfWindow?.kind,from:secondHalfWindow?.from,to:secondHalfWindow?.to,
   half:secondHalfWindow?.half,phaseScoped:secondHalfWindow?.phaseScoped,stoppageEnd:secondHalfWindow?.stoppageEnd},
   {kind:'window-total',from:75,to:90,half:2,phaseScoped:true,stoppageEnd:true});
- const goalResult={source:'ZIZOBET',home_score:1,away_score:1};
+ const goalResult={source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:1};
  assert.equal(await gradeFinal({id,match_id:secondStoppage,live_contract:secondHalfWindow},goalResult),'WON',
   '90+2 goal belongs to the second-half 75:00–90+ interval');
  const secondHalfUnder=parseClockWindowTotal({market_name:'75:00 - 90+ min. - Total goals',

@@ -154,6 +154,8 @@ export function parsePeriodGoalTotal(line,teams={}){
   selection:kind,...(kind==='range'?{min:target[0],max:target[1]}:{target})};
 }
 export function gradePeriodGoalTotal(c,result){
+ const source=String(result?.source??'').toUpperCase();
+ if(source&&!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(source))return null;
  if(c?.kind!=='period-goal-total'||!result||
     ![0,1,2,3,5].includes(c.half)||c.side!=null&&!['home','away'].includes(c.side))return null;
  let home=null,away=null;
@@ -162,7 +164,7 @@ export function gradePeriodGoalTotal(c,result){
   const proof=after?._evidence;
   const pair=after?.score??after?.goals;
   if(proof?.confirmed!==true||
-     String(proof.source??'').toUpperCase()!=='ZIZOBET_DASHBOARD_CUMULATIVE_AFTER_EXTRA_TIME'||
+     String(proof.source??'').toUpperCase()!=='WINBEAST_FEEDCONSTRUCT_CUMULATIVE_AFTER_EXTRA_TIME'||
      !pair)return null;
   home=score(pair.home);away=score(pair.away);
   if(home===null||away===null)return null;
@@ -171,7 +173,7 @@ export function gradePeriodGoalTotal(c,result){
   const extra=periods?.extraTime;
   const proof=extra?._evidence;
   const pair=extra?.score??extra?.goals;
-  if(proof?.confirmed!==true||String(proof.source??'').toUpperCase()!=='ZIZOBET_DASHBOARD_PERIOD_DELTA'||
+  if(proof?.confirmed!==true||String(proof.source??'').toUpperCase()!=='WINBEAST_FEEDCONSTRUCT_PERIOD_DELTA'||
      !pair)return null;
   home=score(pair.home);away=score(pair.away);
   if(home===null||away===null)return null;

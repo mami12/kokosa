@@ -65,48 +65,48 @@ assert.deepEqual(regular.statistics.periods.penalties.cards,{home:0,away:0});
 const regularGoals={market_name:'Total Goals',outcome_name:'Under 3.5',line:'3.5'};
 const regularGoalContract=parsePeriodGoalTotal(regularGoals,regular);
 assert.equal(regularGoalContract.half,0);
-assert.equal(gradePeriodGoalTotal(regularGoalContract,regular),'WON',
- 'ordinary full-time goal totals use only the 90-minute score');
+assert.equal(gradePeriodGoalTotal(regularGoalContract,regular),null,
+ 'legacy Zizobet period snapshots cannot authorize even ordinary goal-total settlement');
 const extraGoals={market_name:'Extra Time Total Goals',outcome_name:'Over 1.5',line:'1.5'};
 const extraGoalContract=parsePeriodGoalTotal(extraGoals,regular);
 assert.equal(extraGoalContract.half,3);
-assert.equal(gradePeriodGoalTotal(extraGoalContract,regular),'WON',
+assert.equal(gradePeriodGoalTotal(extraGoalContract,regular),null,
  'explicit extra-time goal totals use only the ET delta');
 const afterExtraGoals={market_name:'After Extra Time Total Goals',outcome_name:'Over 4.5',line:'4.5'};
 const afterExtraGoalContract=parsePeriodGoalTotal(afterExtraGoals,regular);
 assert.equal(afterExtraGoalContract.half,5,
  'After Extra Time is cumulative through 120 minutes, not the ET-only delta');
-assert.equal(gradePeriodGoalTotal(afterExtraGoalContract,regular),'WON');
+assert.equal(gradePeriodGoalTotal(afterExtraGoalContract,regular),null);
 
 const normalCards={market_name:'Total Cards',outcome_name:'Under 2.5',line:'2.5'};
 assert.equal(statisticMarketContract(normalCards).period,0);
-assert.equal(hasStatisticEvidence(normalCards,regular),true);
-assert.equal(gradeStatisticLine(normalCards,regular),'WON',
+assert.equal(hasStatisticEvidence(normalCards,regular),false);
+assert.equal(gradeStatisticLine(normalCards,regular),'VOID',
  'ordinary cards use the verified 90-minute count');
 const extraCards={market_name:'Extra Time Total Cards',outcome_name:'Over 1.5',line:'1.5'};
 assert.equal(statisticMarketContract(extraCards).period,3);
-assert.equal(hasStatisticEvidence(extraCards,regular),true);
-assert.equal(gradeStatisticLine(extraCards,regular),'WON',
+assert.equal(hasStatisticEvidence(extraCards,regular),false);
+assert.equal(gradeStatisticLine(extraCards,regular),'VOID',
  'extra-time cards use the extra-time delta only');
 const extraCorners={market_name:'Extra Time Total Corners',outcome_name:'Over 3.5',line:'3.5'};
 assert.equal(statisticMarketContract(extraCorners).stat,'corners');
 assert.equal(statisticMarketContract(extraCorners).period,3);
-assert.equal(hasStatisticEvidence(extraCorners,regular),true);
-assert.equal(gradeStatisticLine(extraCorners,regular),'WON',
+assert.equal(hasStatisticEvidence(extraCorners,regular),false);
+assert.equal(gradeStatisticLine(extraCorners,regular),'VOID',
  'extra-time corners use the extra-time delta only');
 const afterCards={market_name:'After Extra Time Total Cards',outcome_name:'Over 3.5',line:'3.5'};
 assert.equal(statisticMarketContract(afterCards).period,5);
-assert.equal(hasStatisticEvidence(afterCards,regular),true);
-assert.equal(gradeStatisticLine(afterCards,regular),'WON');
+assert.equal(hasStatisticEvidence(afterCards,regular),false);
+assert.equal(gradeStatisticLine(afterCards,regular),'VOID');
 const penaltyCards={market_name:'Penalty Shootout Total Cards',outcome_name:'Under 0.5',line:'0.5'};
 assert.equal(statisticMarketContract(penaltyCards).period,4);
-assert.equal(hasStatisticEvidence(penaltyCards,regular),true);
-assert.equal(gradeStatisticLine(penaltyCards,regular),'WON',
+assert.equal(hasStatisticEvidence(penaltyCards,regular),false);
+assert.equal(gradeStatisticLine(penaltyCards,regular),'VOID',
  'shootout cards use only the confirmed post-ET counter delta');
 const afterCorners={market_name:'After Extra Time Total Corners',outcome_name:'Over 12.5',line:'12.5'};
 const penaltyCorners={market_name:'Penalty Shootout Total Corners',outcome_name:'Under 0.5',line:'0.5'};
 assert.equal(statisticMarketContract(penaltyCorners).period,4);
-assert.equal(gradeStatisticLine(penaltyCorners,regular),'WON');
+assert.equal(gradeStatisticLine(penaltyCorners,regular),'VOID');
 
 
 const stoppedAfterSecondExtraHalf=buildMatchPeriodScopes({

@@ -33,7 +33,7 @@ const makeQuote=(matchId,marketId,nativeMarketName,nativeParameters,line,outcome
 const addMatch=async(matchId,{goals=[],corners=[],cards=[],score=[0,0],cornerTotal=[0,0],cardTotal=[0,0]})=>{
  await run(`insert into app_match_result(match_id,home_team,away_team,home_score,away_score,
    corners_home,corners_away,cards_home,cards_away,source,finished_at)
-   values($1,'Home','Away',$2,$3,$4,$5,$6,$7,'ZIZOBET',$8)`,
+   values($1,'Home','Away',$2,$3,$4,$5,$6,$7,'WINBEAST_FEEDCONSTRUCT',$8)`,
   [matchId,score[0],score[1],cornerTotal[0],cornerTotal[1],cardTotal[0],cardTotal[1],observed]);
  await run('insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)',[matchId,observed]);
  for(const [kind,events,counts,colorVerified] of [
@@ -43,13 +43,13 @@ const addMatch=async(matchId,{goals=[],corners=[],cards=[],score=[0,0],cornerTot
   for(const e of events)await run(`insert into app_match_event_fact
     (match_id,provider,provider_event_id,kind,team,minute,seconds,sequence,
      card_color,phase,active)
-    values($1,'zizobet',$2,$3,$4,$5,$6,$7,$8,$9,true)`,
+    values($1,'winbeast-feedconstruct',$2,$3,$4,$5,$6,$7,$8,$9,true)`,
    [matchId,e.id,kind,e.team,e.minute,e.minute*60+(e.second??10),e.sequence??null,
     e.color??null,e.phase??null]);
   await run(`insert into app_match_event_coverage
     (match_id,provider,kind,through_minute,count_home,count_away,complete,
      observed_at,confirmed_at,card_colors_verified)
-    values($1,'zizobet',$2,90,$3,$4,true,$5,$5,$6)`,
+    values($1,'winbeast-feedconstruct',$2,90,$3,$4,true,$5,$5,$6)`,
    [matchId,kind,counts[0],counts[1],observed,colorVerified]);
  }
 };
@@ -78,7 +78,7 @@ try{
  oneMinute.accepted_contract.acceptedLiveSnapshot={isLive:true,
   clockMilliseconds:15*60000,capturedAt:observed.toISOString(),
   counters:{goal:{home:0,away:0}}};
- const goalResult={home_score:1,away_score:1,source:'ZIZOBET'};
+ const goalResult={home_score:1,away_score:1,source:'WINBEAST_FEEDCONSTRUCT'};
  const goal=await grade(oneMinute,goalResult);
  assert.deepEqual(
   {kind:goal.contract.kind,event:goal.contract.event,from:goal.contract.from,to:goal.contract.to},
@@ -98,7 +98,7 @@ try{
    {id:'c4',team:'away',minute:77,second:13,sequence:4}
   ]
  });
- const cornerResult={home_score:0,away_score:0,corners_home:2,corners_away:2,source:'ZIZOBET'};
+ const cornerResult={home_score:0,away_score:0,corners_home:2,corners_away:2,source:'WINBEAST_FEEDCONSTRUCT'};
  const nthCorner=makeQuote(cornerMatch,9025,'Who takes the [corner!] corner',
   {p3:3},'','1','NATIVE_PARAMETERS_UNMAPPED');
  assert.deepEqual(pendingHistoricalEventRows([nthCorner]).map(row=>[
@@ -161,7 +161,7 @@ try{
   row.event,row.contract_kind,row.live_contract?.from,row.live_contract?.to
  ]),[['corner','window-total',21,30]],
  'Historical recovery must identify legacy corner-window chronology');
- const interval=await grade(intervalQuote,{home_score:0,away_score:0,corners_home:2,corners_away:1,source:'ZIZOBET'});
+ const interval=await grade(intervalQuote,{home_score:0,away_score:0,corners_home:2,corners_away:1,source:'WINBEAST_FEEDCONSTRUCT'});
  assert.deepEqual({kind:interval.contract.kind,event:interval.contract.event,
   from:interval.contract.from,to:interval.contract.to},
   {kind:'window-total',event:'corner',from:21,to:30});
@@ -178,7 +178,7 @@ try{
    {id:'r77',team:'away',minute:77,second:12,color:'red'}
   ]
  });
- const cardResult={home_score:0,away_score:0,cards_home:1,cards_away:2,source:'ZIZOBET'};
+ const cardResult={home_score:0,away_score:0,cards_home:1,cards_away:2,source:'WINBEAST_FEEDCONSTRUCT'};
  const cardIntervalQuote=makeQuote(cardMatch,9020,
   'Total 0.5 bookings in 10 minutes interval 21-30',{},'0.5','Over',
   'NATIVE_STATISTIC_UNMAPPED');
@@ -228,7 +228,7 @@ try{
    }
   };
  };
- const nottingham={home_score:3,away_score:2,half_home_score:null,half_away_score:null};
+ const nottingham={source:'WINBEAST_FEEDCONSTRUCT',home_score:3,away_score:2,half_home_score:null,half_away_score:null};
  const nottUnder=frozenCombo(91001,'Halftime/fulltime & total goals (1.5)','1/1 and Under','1.5');
  assert.equal(gradeHeldNativeCombo(nottUnder,nottingham),'LOST',
   '3-2 FT makes the quoted Under 1.5 leg impossible without reconstructing HT');
@@ -246,7 +246,7 @@ try{
 
  // BREST - PARIS: 1-0 FT. Under 1.5 is a possible winning total leg,
  // but only Zizobet's archived 1-0 halftime score proves the 1/1 part.
- const brest={home_score:1,away_score:0,half_home_score:1,half_away_score:0};
+ const brest={source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:0,half_home_score:1,half_away_score:0};
  assert.equal(gradeHeldNativeCombo(frozenCombo(91005,
   'Halftime/fulltime & total goals (1.5)','1/1 and Under','1.5'),brest),'WON');
  assert.equal(gradeHeldNativeCombo(frozenCombo(91006,
@@ -259,8 +259,8 @@ try{
   'The confirmed 1-0 HT result disproves X/1');
 
  // All three score scopes for totals and compound result/total contracts.
- // Nottingham's verified Zizobet score chain is 1-0 at HT and 3-2 at FT.
- const nott={home_score:3,away_score:2,half_home_score:1,half_away_score:0,
+ // Nottingham's verified Winbeast + FeedConstruct score chain is 1-0 at HT and 3-2 at FT.
+ const nott={source:'WINBEAST_FEEDCONSTRUCT',home_score:3,away_score:2,half_home_score:1,half_away_score:0,
   home_team:'Nottingham Forest',away_team:'Chelsea'};
  const heldHalf=(marketId,marketName,selection,line,hold='NATIVE_HALF_COMBO_UNMAPPED')=>
   frozenCombo(marketId,marketName,selection,line,hold);
@@ -313,7 +313,7 @@ try{
 
  // Brest - Paris is 1-0 at HT and FT. A total leg that is already false
  // can close a combo; a possible HT/FT win still needs the verified HT pair.
- const brestResult={home_score:1,away_score:0,half_home_score:1,half_away_score:0};
+ const brestResult={source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:0,half_home_score:1,half_away_score:0};
  assert.equal(gradeHeldNativeCombo(frozenCombo(92301,
   'Halftime/fulltime & 1st half total goals (1.5)','1/1 and Under','1.5'),brestResult),'WON');
  assert.equal(gradeHeldNativeCombo(frozenCombo(92302,
@@ -324,12 +324,12 @@ try{
  // Werder - Gladbach (3-3) and Southampton - Middlesbrough (2-0):
  // never invent HT. The FT can disprove a combined total leg, but cannot
  // manufacture a positive HT/FT selection.
- const werderNoHt={home_score:3,away_score:3,half_home_score:null,half_away_score:null};
+ const werderNoHt={source:'WINBEAST_FEEDCONSTRUCT',home_score:3,away_score:3,half_home_score:null,half_away_score:null};
  assert.equal(gradeHeldNativeCombo(frozenCombo(92401,
   'Halftime/fulltime & total goals (5.5)','1/1 and Under','5.5'),werderNoHt),'LOST');
  assert.equal(gradeHeldNativeCombo(frozenCombo(92402,
   'Halftime/fulltime & total goals (5.5)','1/X and Over','5.5'),werderNoHt),null);
- const southamptonNoHt={home_score:2,away_score:0,half_home_score:null,half_away_score:null};
+ const southamptonNoHt={source:'WINBEAST_FEEDCONSTRUCT',home_score:2,away_score:0,half_home_score:null,half_away_score:null};
  assert.equal(gradeHeldNativeCombo(frozenCombo(92403,
   'Halftime/fulltime & total goals (2.5)','1/1 and Over','2.5'),southamptonNoHt),'LOST');
  assert.equal(gradeHeldNativeCombo(frozenCombo(92404,
@@ -380,7 +380,7 @@ try{
  const cornerSettled=await gradeStoredEventContract({
   id:'00000000-0000-4000-8000-000000000106',match_id:cornerHtFtMatch,
   market_name:'Corners Halftime/Fulltime',outcome_name:'1/1',live_contract:cornerHtFt
- },{home_score:0,away_score:0,corners_home:3,corners_away:2,source:'ZIZOBET'},
+ },{home_score:0,away_score:0,corners_home:3,corners_away:2,source:'WINBEAST_FEEDCONSTRUCT'},
  {execute:run});
  assert.equal(cornerSettled,'WON','The stored complete primary corner timeline settles HT/FT corners');
 

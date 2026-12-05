@@ -88,9 +88,9 @@ export function resolveSettlementStatistics(result){
  const output={...result,statistics};
  for(const field of REVIEW_FIELDS){
   let primary=primaryValues(result,field);
-  // Full-time total cards can be reconstructed only from both verified Zizobet
-  // color counts; an aggregate-only count cannot identify yellow vs red.
-  if(field==='cards'&&primary.home===null&&primary.away===null){
+  // Full-time total cards can be reconstructed only from independently verified
+  // yellow/red counts; an aggregate-only count cannot identify card color.
+  if(field==='cards'&&result?.statistics?.cardReviewRequired!==true&&primary.home===null&&primary.away===null){
    const yellow=primaryPair(result,'yellow'),red=primaryPair(result,'red');
    if(yellow&&red)primary={home:yellow.home+red.home,away:yellow.away+red.away};
   }
@@ -98,8 +98,8 @@ export function resolveSettlementStatistics(result){
    if(field==='corners'){output.corners_home=primary.home;output.corners_away=primary.away;statistics.corners=primary;}
    else if(field==='cards'){output.cards_home=primary.home;output.cards_away=primary.away;statistics.cards=primary;}
    else statistics[field]=primary;
-   const source=String(result.source??'ZIZOBET').toUpperCase();
-   resolved[field]=[source==='FEED'?'ZIZOBET':source];continue;
+   const source=String(result.source??'UNKNOWN').toUpperCase();
+   resolved[field]=[source];continue;
   }
   if(!review||review.conflicts?.[field])continue;
   const {candidate,providers}=reviewCandidate(review,field);
@@ -120,7 +120,7 @@ export function statisticsNeedReview(line,result){
  for(const field of fields){
   if(review?.conflicts?.[field])return true;
   let primary=primaryValues(result,field);
-  if(field==='cards'&&primary.home===null&&primary.away===null){
+  if(field==='cards'&&result?.statistics?.cardReviewRequired!==true&&primary.home===null&&primary.away===null){
    const yellow=primaryPair(result,'yellow'),red=primaryPair(result,'red');
    if(yellow&&red)primary={home:yellow.home+red.home,away:yellow.away+red.away};
   }

@@ -34,6 +34,7 @@ const FEED_COLUMNS = {
   clock_at: null,
   score_at: null,
   feed_status: null,
+  feed_status_source: null,
   feed_status_at: null,
   has_open_odds: null,
   provider_id: null,
@@ -74,14 +75,32 @@ export function upsert(rows) {
       byId.set(id, match);
     }
 
-    for (const col of MATCH_COLUMNS) match[col] = row[col] ?? null;
+    const preserveSportingStatus=match.feed_status_source==='winbeast-feedconstruct'&&
+      ['LIVE','FT'].includes(String(match.feed_status??'').toUpperCase());
+    // Event chronology has its own verified source boundary. Preserve it
+    // across bookmaker fixture refreshes even before a separate WBFC status
+    // frame has promoted the match from PREMATCH to LIVE.
+    const preservedSportingTimeline=match.raw?.eventTimelineSource==='winbeast-feedconstruct'&&
+      Array.isArray(match.raw?.eventTimeline)?match.raw.eventTimeline:null;
+    for (const col of MATCH_COLUMNS) {
+      if(preserveSportingStatus&&col==='service'&&row[col]==='PREMATCH')continue;
+      if(preserveSportingStatus&&col==='status'){
+        match.status=String(match.feed_status).toUpperCase()==='FT'?'ended':'live';
+        continue;
+      }
+      match[col] = row[col] ?? null;
+    }
     if (match.service === 'LIVE' && !match.live_first_seen_at) match.live_first_seen_at = at;
     if (match.service === 'PREMATCH' && !match.prematch_first_seen_at) match.prematch_first_seen_at = at;
     const phaseKey = `${match.service}|${competitionKey(match)}`;
     if (!competitionOrder.has(phaseKey)) competitionOrder.set(phaseKey, at);
     match.competition_first_seen_at = competitionOrder.get(phaseKey);
     match.listing_stale = false;
-    match.raw = row.raw ?? {};
+    match.raw = {...(row.raw ?? {})};
+    if(preservedSportingTimeline){
+      match.raw.eventTimeline=preservedSportingTimeline;
+      match.raw.eventTimelineSource='winbeast-feedconstruct';
+    }
     match.active = true;
     match.last_seen_at = at;
     match.updated_at = at;
@@ -328,6 +347,11 @@ export function applyInfo(info) {
     match.score_at = at;
   }
   if (Array.isArray(info.periodsScore) && info.periodsScore.length) match.periods_score = info.periodsScore;
+  // The board's event list is the verified WBFC chronology. Never store a
+  // bookmaker Dashboard/Timeline as a sporting event feed.
+  if(info.source==='WINBEAST_FEEDCONSTRUCT'&&Array.isArray(info.events)){
+    match.raw={...(match.raw??{}),eventTimeline:info.events,eventTimelineSource:'winbeast-feedconstruct'};
+  }
   if (Number.isFinite(info.enabledOddsCount)) match.odds_count = info.enabledOddsCount;
   if (info.stats && Object.keys(info.stats).length) match.stats = mergeTeamStats(match.stats,info.stats,{observedAt:at});
   const preservePreciseClock=hasClock&&shouldPreservePreciseClock(match,info);
@@ -341,6 +365,15 @@ export function applyInfo(info) {
   if (typeof info.feedStatus === 'string') {
     match.feed_status = info.feedStatus;
     match.feed_status_at = at;
+    if(info.source==='WINBEAST_FEEDCONSTRUCT'){
+      match.feed_status_source='winbeast-feedconstruct';
+      const status=String(info.feedStatus).toUpperCase();
+      if(status==='LIVE'||status==='FT'){
+        match.service='LIVE';
+        match.status=status==='FT'?'ended':'live';
+        if(!match.live_first_seen_at)match.live_first_seen_at=at;
+      }
+    }
   }
   if (typeof info.hasOpenOdds === 'boolean') match.has_open_odds = info.hasOpenOdds;
   // the book the site itself sells this match from (match-info.providerId)
@@ -376,7 +409,7 @@ export function stats(at = Date.now()) {
   for (const match of byId.values()) {
     if (!match.active) continue;
     active++;
-    if (match.service === 'LIVE') live++;
+    if (match.service === 'LIVE' && match.status !== 'ended') live++;
   }
   return {
     matches: byId.size,

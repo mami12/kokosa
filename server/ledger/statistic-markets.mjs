@@ -64,13 +64,15 @@ function pair(result,stat,period=0){
  return {home:statisticNumber(values?.home),away:statisticNumber(values?.away)};
 }
 export function hasStatisticEvidence(line,result){
+ const source=String(result?.source??'').toUpperCase();
+ if(source&&!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(source))return false;
  const contract=statisticMarketContract(line);if(!contract?.supported||!result)return false;
  if([3,4,5].includes(contract.period)){
   let stats=result.statistics;
   if(typeof stats==='string'){try{stats=JSON.parse(stats);}catch{return false;}}
   const bucket=contract.period===3?'extraTime':contract.period===4?'penalties':'afterExtraTime';
   const proof=stats?.periods?.[bucket]?._evidence;
-  const expected=contract.period===5?'ZIZOBET_DASHBOARD_CUMULATIVE_AFTER_EXTRA_TIME':'ZIZOBET_DASHBOARD_PERIOD_DELTA';
+  const expected=contract.period===5?'WINBEAST_FEEDCONSTRUCT_CUMULATIVE_AFTER_EXTRA_TIME':'WINBEAST_FEEDCONSTRUCT_PERIOD_DELTA';
   if(proof?.confirmed!==true||String(proof.source??'').toUpperCase()!==expected)return false;
  }
  const values=pair(result,contract.stat,contract.period);

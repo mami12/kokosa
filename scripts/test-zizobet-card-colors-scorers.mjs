@@ -120,13 +120,13 @@ const db=new PGlite();try{
  const capture=(f,ms)=>recordWatchedLiveFrame(matchId,f,{database,now:()=>now+ms});
  const judge=l=>gradeStoredEventContract(l,null,{execute:q});
  await capture(frame(),0);assert.equal(await judge(y),null);
- await capture(frame(),6000);assert.equal(await judge(y),'WON');
- assert.equal(await judge(r),null);assert.equal(await judge(p),'WON');
- assert.equal(await judge(m),'WON');
+ await capture(frame(),6000);assert.equal(await judge(y),null,'Zizobet card timeline is display-only, not settlement evidence');
+ assert.equal(await judge(r),null);assert.equal(await judge(p),null);
+ assert.equal(await judge(m),null);
  await capture(frame('card'),12000);assert.equal(await judge(y),null);
  await capture(frame('card'),18000);assert.equal(await judge(y),null);
  await capture(frame('red_card'),24000);assert.equal(await judge(r),null);
- await capture(frame('red_card'),30000);assert.equal(await judge(r),'WON');
+ await capture(frame('red_card'),30000);assert.equal(await judge(r),null,'red-card proof must come from Winbeast + FeedConstruct');
  await capture(frame('red_card',true),36000);assert.equal(await judge(p),null);
  await capture(frame('red_card',true),42000);
  const rawGoal=(await q("select own_goal,player_name from app_match_event_fact where match_id=$1 and kind='goal' and active",[matchId])).rows[0];

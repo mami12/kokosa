@@ -44,35 +44,48 @@ const millis=value=>{
  return Number.isFinite(n)?n:NaN;
 };
 export function primaryLiveDecision(contract,frame){
- if(!contract||!frame)return null;
- const dashboard=frame.source==='zizobet-dashboard'&&frame.dashboardObservation===true;
- if(frame.source!=='zizobet'&&!dashboard)return null;
- // Two independent Dashboard snapshots may prove a unique sequence/race
- // threshold from frozen purchase counters. Ambiguous multiple-event outcomes
- // and minute-window markets still require a reconciled chronology.
- if(dashboard&&!['sequence','race','half-race','half-next-event','half-total','period-goal-total','window','window-total','nth-time','over','under','exact','range','atLeast','team-total-goals'].includes(contract.kind))return null;
- const timed=['window','window-total','nth-time'].includes(contract.kind)&&contract.entryBaseline!=null;
- const timeline=timed||dashboard?null:gradeLiveContract(contract,frame,{ended:frame.ended===true});
+ if(!contract||!frame||frame.source!=='winbeast-feedconstruct'||
+    frame.mappingVerified!==true||frame.scoreVerified!==true||
+    frame.timelineComplete!==true)return null;
+ const timeline=gradeLiveContract(contract,frame,{ended:frame.ended===true});
  const delta=gradeFromAcceptedCounters(contract,frame);
  if(timeline&&delta&&timeline!==delta)return null;
  const decision=timeline??delta;
  return decision==='WON'||decision==='LOST'?decision:null;
 }
 
+const oldFrameHasYellowRed=row=>{
+ const payload=obj(row?.payload);
+ return payload?.frame?.hasYellowRed===true||payload?.frame?.yellowRedCardManualReview===true;
+};
+const currentFrameHasYellowRed=row=>{
+ const frame=obj(row?.provider_frame);
+ return frame?.hasYellowRed===true||frame?.yellowRedCardManualReview===true;
+};
 /** Return a financial-grade decision only after a separate later provider poll. */
 export function verifiedSecondLiveDecision(row,{now=Date.now}={}){
  if(row?.open_recovery_gap===true||!row||isPlayerOfferMarket(row))return null;
  const old=obj(row.payload),contract=obj(row.live_contract),current=obj(row.provider_frame);
- if(contract?.event==='card'&&row.yellow_red_card_manual_review===true)return null;
+ if(contract?.event==='card'&&(
+    row.yellow_red_card_manual_review===true||
+    oldFrameHasYellowRed(row)||
+    obj(row.payload)?.frame?.hasYellowRed===true||
+    currentFrameHasYellowRed(row)
+ ))return null;
  const oldFrame=old?.frame;
  if(!contract||!oldFrame||!current||!old?.contract||
     JSON.stringify(contract)!==JSON.stringify(old.contract))return null;
- const primaryFrames=oldFrame.source==='zizobet'&&current.source==='zizobet';
- const dashboardFrames=oldFrame.source==='zizobet-dashboard'&&current.source==='zizobet-dashboard'&&
-  oldFrame.dashboardObservation===true&&current.dashboardObservation===true;
- if(!primaryFrames&&!dashboardFrames)return null;
- if(dashboardFrames&&
-    Number(oldFrame.correctionRevision??0)!==Number(current.correctionRevision??0))return null;
+ const primaryFrames=oldFrame.source==='winbeast-feedconstruct'&&
+  current.source==='winbeast-feedconstruct'&&
+  oldFrame.mappingVerified===true&&current.mappingVerified===true&&
+  oldFrame.scoreVerified===true&&current.scoreVerified===true&&
+  oldFrame.timelineComplete===true&&current.timelineComplete===true;
+ if(!primaryFrames)return null;
+ if(Number(oldFrame.correctionRevision??0)!==Number(current.correctionRevision??0))return null;
+ if(contract?.event==='card'&&(
+   oldFrame.hasYellowRed===true||current.hasYellowRed===true||
+   oldFrame.yellowRedCardManualReview===true||current.yellowRedCardManualReview===true
+ ))return null;
 
  const timedKinds=['window','window-total','nth-time'].includes(contract.kind);
  const timed=timedKinds&&contract.entryBaseline!=null;
@@ -95,8 +108,8 @@ export function verifiedSecondLiveDecision(row,{now=Date.now}={}){
  const placed=millis(row.placed_at),first=millis(old.frameAt);
  const stored=millis(row.preview_at),latest=millis(row.frame_at),second=millis(row.second_seen_at);
  if(![placed,first,stored,latest,second,now].every(Number.isFinite))return null;
- if(first<placed||stored<first||latest<first||latest>second||second<stored+5000||
-    second>now+5000||now-second>60000||now-stored>420000||now-latest>420000)return null;
+ if(first<placed||stored<first||latest<first||latest>second||second<stored+300000||
+    second>now+5000||now-second>60000||now-stored>420000||now-latest>60000)return null;
 
  const pairValid=pair=>pair&&['home','away'].every(side=>Number.isSafeInteger(pair[side])&&pair[side]>=0);
  const countersConsistent=(before,after)=>{

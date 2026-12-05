@@ -1,0 +1,429 @@
+import assert from 'node:assert/strict';
+import { normalizeProviderEvent, reconcileProviderTimelines, buildDualSourceEvidence, providerEventRows,
+  resolveProviderMapping, resolveFeedConstructMemberMap, feedConstructMatchStatistics, feedConstructScore,
+  fetchFeedConstructEvidence, summarizeFeedConstructTimeline, winbeastMatchIsLive,
+  feedConstructMatchIsLive, winbeastMatchIsFinished, feedConstructMatchIsFinished
+} from '../server/stats-providers/winbeast-feedconstruct.mjs';
+import {isVerifiedWinbeastFeedConstructEvidence} from '../server/ledger/event-evidence.mjs';
+
+const goal = { type: 'goal', minute: '90+3', team: 'Home FC', playerName: 'Player A' };
+const corner = { type: 'corner', minute: '90+5', team: 'Away FC' };
+const card = { type: 'yellow_red_card', minute: '45+2', team: 'Away FC' };
+assert.equal(normalizeProviderEvent(goal, 'WINBEAST').event, 'goal');
+assert.equal(normalizeProviderEvent(goal, 'WINBEAST').minute, '90+3');
+assert.equal(normalizeProviderEvent(card, 'FEEDCONSTRUCT').event, 'yellow_red');
+assert.equal(normalizeProviderEvent(card, 'FEEDCONSTRUCT').minute, '45+2');
+assert.equal(normalizeProviderEvent({ type: 'goal', time: "90:03", team: { name: 'Home FC' } }, 'WINBEAST').minute, '90+3');
+assert.equal(normalizeProviderEvent({ type: 'corner', minute: 75, team: 'Away FC', status: 'overturned' }, 'FEEDCONSTRUCT').event, null);
+assert.equal(providerEventRows({ data: { timeline: [goal, corner] } }).length, 2);
+assert.equal(providerEventRows({ currentMatch: { matchEvents: [goal] } }).length, 1);
+assert.equal(resolveProviderMapping({ verified: true, homeOrientationVerified: true, zizobetMatchId: 9, winbeastMatchId: 1, feedConstructMatchId: 2,
+  zizobetHome: 'Home FC', winbeastHome: 'Home FC', feedConstructHome: 'Home',
+  zizobetAway: 'Away FC', winbeastAway: 'away fc', feedConstructAway: 'Away FC' }, 9).verified, true);
+assert.equal(resolveProviderMapping({ verified: false, zizobetMatchId: 9, winbeastMatchId: 1, feedConstructMatchId: 2 }, 9), null);
+assert.equal(resolveProviderMapping({ verified: true, zizobetMatchId: 9, winbeastMatchId: 1, feedConstructMatchId: 2 }, 9), null);
+assert.equal(reconcileProviderTimelines(
+  [{ type: 'goal', minute: "90:03", team: 'Hôme FC' }],
+  [{ type: 'goal', minute: '90+3', team: 'Home FC' }]
+).status, 'MATCH');
+assert.equal(reconcileProviderTimelines([goal, goal], [goal]).status, 'MISMATCH');
+assert.equal(reconcileProviderTimelines([goal, corner], [goal, corner]).status, 'MATCH');
+assert.equal(reconcileProviderTimelines([goal], [corner]).status, 'MISMATCH');
+
+const winbeastMatch = {
+  urn_id: 'bc:match:31688824',
+  competitors: {
+    home: { urn_id: 'bc:competitor:6690', name: 'Persijap Jepara' },
+    away: { urn_id: 'bc:competitor:4947', name: 'Arema FC' }
+  }
+};
+const feedConstructMatch = {
+  id: 3653170,
+  externalId: 'bc:match:31688824',
+  competition: { matchMemberReversed: false },
+  matchMembers: [
+    { id: 7293737, side: 2, teamId: 325203, team: { id: 325203, externalId: '4947', name: 'Arema FC' } },
+    { id: 7293738, side: 1, teamId: 326337, team: { id: 326337, externalId: '6690', name: 'Persijap Jepara' } }
+  ],
+  matchResults: [
+    { value: 1, matchMemberId: 7293737, description: 'Football_Full_Time_Result' },
+    { value: 2, matchMemberId: 7293738, description: 'Football_Full_Time_Result' }
+  ]
+};
+const memberMap = resolveFeedConstructMemberMap({
+  winbeastMatch, feedConstructMatch, commonMatchUrnId: 'bc:match:31688824'
+});
+assert.equal(memberMap.verified, true);
+assert.equal(memberMap.home.matchMemberId, '7293738');
+assert.equal(memberMap.home.name, 'Persijap Jepara');
+assert.equal(memberMap.away.matchMemberId, '7293737');
+assert.equal(memberMap.away.name, 'Arema FC');
+assert.equal(resolveFeedConstructMemberMap({
+  winbeastMatch,
+  feedConstructMatch: { ...feedConstructMatch, externalId: '31688824' },
+  commonMatchUrnId: 'bc:match:31688824'
+}).verified, true);
+assert.deepEqual(feedConstructScore(feedConstructMatch, memberMap), {
+  home: 2, away: 1, source: 'FEEDCONSTRUCT_MATCH_RESULTS'
+});
+assert.equal(resolveFeedConstructMemberMap({
+  winbeastMatch,
+  feedConstructMatch: { ...feedConstructMatch, competition: { matchMemberReversed: true } },
+  commonMatchUrnId: 'bc:match:31688824'
+}).verified, false);
+const fcGoalWithoutClock = {
+  id: 348728321, time: '00:00:00', matchMemberId: 7293738,
+  matchEventType: { name: 'Goal', description: 'Football Goal' }, value: 1
+};
+
+const sampleGoal = normalizeProviderEvent({
+  id: 265444062,
+  matchId: 3653170,
+  time: '00:17:45',
+  matchMemberId: 7293737,
+  periodId: 1,
+  matchEventTypeId: 1,
+  matchEventType: { id: 1, description: 'Football Goal', name: 'Goal', abbreviation: 'G' }
+}, 'FEEDCONSTRUCT', { memberMap });
+assert.equal(sampleGoal.event, 'goal');
+assert.equal(sampleGoal.eventTypeId, 1);
+assert.equal(sampleGoal.team, 'Arema FC');
+assert.equal(sampleGoal.minute, '17');
+assert.equal(sampleGoal.seconds, 45);
+assert.equal(sampleGoal.clock, '00:17:45');
+
+const sampleCorner = normalizeProviderEvent({
+  id: 265444063, time: '00:20:10', matchMemberId: 7293738, periodId: 1,
+  matchEventTypeId: 2, matchEventType: { id: 2, name: 'Corner', description: 'Football Corner' }
+}, 'FEEDCONSTRUCT', { memberMap });
+assert.equal(sampleCorner.event, 'corner');
+assert.equal(sampleCorner.team, 'Persijap Jepara');
+const sampleYellow = normalizeProviderEvent({
+  id: 265480265, time: '00:04:58', matchMemberId: 7294324, periodId: 1,
+  matchEventTypeId: 3, matchEventType: { id: 3, name: 'Yellow Card', description: 'Football Yellow Card' }
+}, 'FEEDCONSTRUCT', {
+  memberMap: {
+    verified: true,
+    byMatchMemberId: {
+      '7294324': { name: 'Elche Ilicitano', side: 'home' },
+      '7294333': { name: 'Real Murcia B', side: 'away' }
+    }
+  }
+});
+assert.equal(sampleYellow.event, 'card');
+assert.equal(sampleYellow.cardColor, 'yellow');
+assert.equal(sampleYellow.minute, '4');
+assert.equal(sampleYellow.seconds, 58);
+assert.equal(normalizeProviderEvent({
+  time: '00:21:20', matchMemberId: 7293738, periodId: 1, matchEventTypeId: 14,
+  matchEventType: { id: 14, name: 'Shots On Target', description: 'Football Shots On Target' }
+}, 'FEEDCONSTRUCT', { memberMap }).event, null);
+assert.equal(normalizeProviderEvent({
+  time: '00:22:30', matchMemberId: 7293737, periodId: 1, matchEventTypeId: 19,
+  matchEventType: { id: 19, name: 'Foul', description: 'Football Foul' }
+}, 'FEEDCONSTRUCT', { memberMap }).event, null);
+
+const idBasedStats = feedConstructMatchStatistics([
+  { matchMemberId: 7293737, matchEventTypeId: 14, value: 4 },
+  { matchMemberId: 7293737, matchEventTypeId: 19, value: 7 },
+  { matchMemberId: 7293738, matchEventTypeId: 2, value: 3 },
+  { matchMemberId: 7293738, matchEventTypeId: 1, value: 2 },
+  { matchMemberId: 7293738, matchEventTypeId: 3, value: 1 },
+  { matchMemberId: 7293737, matchEventTypeId: 4, value: 1 }
+], memberMap);
+assert.deepEqual(idBasedStats, {
+  home: { corners: 3, goals: 2, yellowCards: 1 },
+  away: { shotsOnTarget: 4, fouls: 7, redCards: 1 }
+});
+
+const nestedStats = feedConstructMatchStatistics({
+  currentMatch: {
+    matchEvents: [
+      { matchMemberId: 7293738, matchEventTypeId: 2, value: 5 },
+      { matchMemberId: 7293737, matchEventTypeId: 14, value: 6 }
+    ]
+  }
+}, memberMap);
+assert.deepEqual(nestedStats, {
+  home: { corners: 5 },
+  away: { shotsOnTarget: 6 }
+});
+
+
+const requestedUrls = [];
+const fetchPayloads = [
+  feedConstructMatch,
+  [ { ...sampleGoal.raw, id: 265444062 } ],
+  { currentMatch: { matchEvents: [ { matchMemberId: 7293738, matchEventTypeId: 14, value: 4 } ] } }
+];
+const fetchedEvidence = await fetchFeedConstructEvidence(3653170, {
+  request: async url => {
+    requestedUrls.push(String(url));
+    const index = requestedUrls.length - 1;
+    return { ok: true, status: 200, json: async () => fetchPayloads[index] };
+  }
+});
+assert.equal(Array.isArray(fetchedEvidence.events), true);
+assert.equal(fetchedEvidence.events.length, 1);
+
+const reconciledSampleEvent = buildDualSourceEvidence({
+  mappingVerified: true,
+  winbeast: {
+    ...winbeastMatch,
+    statistics: { total_score: { home: 2, away: 1 } },
+    events: [{ type: 'goal', minute: '17', team: 'Arema FC' }]
+  },
+  feedConstruct: {
+    match: feedConstructMatch,
+    events: fetchedEvidence.events,
+    stats: fetchedEvidence.stats
+  }
+});
+assert.equal(reconciledSampleEvent.status, 'FINAL_STATUS_UNCONFIRMED');
+assert.equal(reconciledSampleEvent.matchStatus, 'UNKNOWN');
+assert.equal(reconciledSampleEvent.settlementEligible, false);
+assert.equal(reconciledSampleEvent.timeline.canonicalTimeline[0].minute, 17);
+assert.equal(reconciledSampleEvent.timeline.canonicalTimeline[0].seconds, 45);
+assert.equal(reconciledSampleEvent.timeline.canonicalTimeline[0].secondsSource, 'FEEDCONSTRUCT');
+
+assert.equal(requestedUrls.some(url => url.endsWith('/matches/3653170/events?languageId=1')), true);
+
+const normalizedFcGoal = normalizeProviderEvent(fcGoalWithoutClock, 'FEEDCONSTRUCT', { memberMap });
+assert.equal(normalizedFcGoal.event, 'goal');
+assert.equal(normalizedFcGoal.team, 'Persijap Jepara');
+assert.equal(normalizedFcGoal.minute, null);
+
+const firstHalfStoppage = normalizeProviderEvent({
+  type: 'goal', time: '00:47:12', periodId: 1, matchMemberId: 7293738,
+  matchEventType: { name: 'Goal' }
+}, 'FEEDCONSTRUCT', { memberMap });
+assert.equal(firstHalfStoppage.minute, '45+2');
+assert.equal(firstHalfStoppage.seconds, 12);
+const secondHalfStoppage = normalizeProviderEvent({
+  type: 'corner', time: '00:93:08', periodId: 2, matchMemberId: 7293737,
+  matchEventType: { name: 'Corner' }
+}, 'FEEDCONSTRUCT', { memberMap });
+assert.equal(secondHalfStoppage.minute, '90+3');
+assert.equal(secondHalfStoppage.seconds, 8);
+
+
+assert.equal(normalizedFcGoal.seconds, null);
+assert.equal(normalizeProviderEvent({ type: 'red_card', minute: 62, team: 'Away FC' }, 'FEEDCONSTRUCT').event, 'card');
+assert.equal(normalizeProviderEvent({ type: 'red_card', minute: 62, team: 'Away FC' }, 'FEEDCONSTRUCT').cardColor, 'red');
+assert.equal(normalizeProviderEvent({
+  time: '00:21:00', matchMemberId: 7294333, periodId: 1, matchEventTypeId: 5,
+  matchEventType: { id: 5, name: 'Penalty', description: 'Football Penalty' }
+}, 'FEEDCONSTRUCT', { memberMap }).event, null);
+assert.equal(normalizeProviderEvent({ type: 'yellow_red_card', minute: 62, team: 'Away FC' }, 'FEEDCONSTRUCT').event, 'yellow_red');
+
+const feedStats = feedConstructMatchStatistics([
+  { matchMemberId: 7293738, matchEventType: { name: 'Shots On Target' }, value: 4 },
+  { matchMemberId: 7293737, matchEventType: { name: 'Foul' }, value: 7 },
+  { matchMemberId: 7293738, matchEventType: { name: 'Corners' }, value: 3 },
+  { matchMemberId: 7293737, matchEventType: { name: 'Foul' }, value: 1 }
+], memberMap);
+assert.deepEqual(feedStats, {
+  home: { shotsOnTarget: 4, corners: 3 },
+  away: { fouls: 8 }
+});
+assert.equal(reconcileProviderTimelines(
+  [goal], [fcGoalWithoutClock], { feedConstructMemberMap: memberMap }
+).status, 'MISMATCH');
+
+const rawPairEvidence = buildDualSourceEvidence({
+  mappingVerified: true,
+  winbeast: {
+    ...winbeastMatch,
+    statistics: { total_score: { home: 2, away: 1 } },
+    events: [ { type: 'goal', minute: '45+2', team: 'Persijap Jepara' } ]
+  },
+  feedConstruct: { match: feedConstructMatch, events: [fcGoalWithoutClock], stats: [] }
+});
+assert.deepEqual(rawPairEvidence.score, { home: 2, away: 1 });
+assert.equal(rawPairEvidence.feedConstructMemberMap.verified, true);
+assert.equal(rawPairEvidence.settlementEligible, false);
+assert.equal(rawPairEvidence.events[0].minute, null,
+  'An unclocked FeedConstruct event stays unclocked; never convert null to minute zero');
+
+
+assert.equal(buildDualSourceEvidence({ mappingVerified: false, winbeast: {}, feedConstruct: {} }).settlementEligible, false);
+
+// Real Elche Ilicitano - Real Murcia B provider identity and live-state fixture.
+const elcheWinbeast = {
+  id: 50388054,
+  urn_id: 'bc:match:31651316',
+  status: 1,
+  stage: 'Half 1',
+  start_time: '2026-12-05T10:00:00Z',
+  end_date: '0001-01-01T00:00:00Z',
+  competitors: {
+    home: { urn_id: 'bc:competitor:14723', name: 'Elche Ilicitano' },
+    away: { urn_id: 'bc:competitor:35316', name: 'Real Murcia B' }
+  },
+  statistics: { clock: { match_time: '29:49' }, total_score: { home: 1, away: 1 } }
+};
+const elcheFeedConstruct = {
+  id: 3553453,
+  externalId: 31651316,
+  state: 2,
+  status: 1,
+  betInfo: { matchId: 31651316, isLive: true },
+  competition: { matchMemberReversed: false },
+  matchMembers: [
+    { id: 7094324, side: 1, team: { id: 328926, externalId: 14723, name: 'Elche Ilicitano' } },
+    { id: 7094333, side: 2, team: { id: 404379, externalId: 35316, name: 'Real Murcia B' } }
+  ],
+  matchResults: [
+    { value: '1', matchMemberId: 7094324, description: 'Football_First_Half_Result' },
+    { value: '1', matchMemberId: 7094333, description: 'Football_First_Half_Result' },
+    { value: '1', matchMemberId: 7094324, description: 'Football_Full_Time_Result' },
+    { value: '1', matchMemberId: 7094333, description: 'Football_Full_Time_Result' }
+  ]
+};
+const elcheMemberMap = resolveFeedConstructMemberMap({
+  winbeastMatch: elcheWinbeast, feedConstructMatch: elcheFeedConstruct
+});
+assert.equal(elcheMemberMap.verified, true);
+assert.equal(elcheMemberMap.home.matchMemberId, '7094324');
+assert.equal(elcheMemberMap.away.matchMemberId, '7094333');
+assert.equal(winbeastMatchIsLive(elcheWinbeast), true);
+assert.equal(feedConstructMatchIsLive(elcheFeedConstruct), true);
+assert.equal(winbeastMatchIsFinished(elcheWinbeast), false);
+assert.equal(feedConstructMatchIsFinished(elcheFeedConstruct), false);
+
+const elcheEvents = [
+  { id: 265479424, time: '00:03:44', matchMemberId: 7094333, periodId: 1, matchEventTypeId: 1, matchEventType: { id: 1, name: 'Goal' } },
+  { id: 265480265, time: '00:04:58', matchMemberId: 7094324, periodId: 1, matchEventTypeId: 3, matchEventType: { id: 3, name: 'Yellow Card' } },
+  { id: 265481247, time: '00:06:27', matchMemberId: 7094324, periodId: 1, matchEventTypeId: 1, matchEventType: { id: 1, name: 'Goal' } },
+  { id: 265481946, time: '00:07:33', matchMemberId: 7094333, periodId: 1, matchEventTypeId: 2, matchEventType: { id: 2, name: 'Corner Kicks' } },
+  { id: 265484586, time: '00:11:24', matchMemberId: 7094324, periodId: 1, matchEventTypeId: 2, matchEventType: { id: 2, name: 'Corner Kicks' } },
+  { id: 265489054, time: '00:17:38', matchMemberId: 7094324, periodId: 1, matchEventTypeId: 3, matchEventType: { id: 3, name: 'Yellow Card' } },
+  { id: 265490572, time: '00:20:03', matchMemberId: 7094333, periodId: 1, matchEventTypeId: 3, matchEventType: { id: 3, name: 'Yellow Card' } },
+  { id: 265480261, time: '00:04:54', matchMemberId: 7094333, periodId: 1, matchEventTypeId: 14, matchEventType: { id: 14, name: 'Shots On Target' } },
+  { id: 265479500, time: '00:02:40', matchMemberId: 7094333, periodId: 1, matchEventTypeId: 5, matchEventType: { id: 5, name: 'Penalty' } }
+];
+const elcheTimeline = summarizeFeedConstructTimeline(elcheEvents, elcheMemberMap);
+assert.deepEqual(elcheTimeline.counts, {
+  goals: { home: 1, away: 1 },
+  corners: { home: 1, away: 1 },
+  cards: { home: 2, away: 1 },
+  yellowCards: { home: 2, away: 1 },
+  redCards: { home: 0, away: 0 }
+});
+assert.deepEqual(elcheTimeline.events.filter(event => event.event === 'goal').map(event => event.clock), [
+  '00:03:44', '00:06:27'
+]);
+const elcheLiveEvidence = buildDualSourceEvidence({
+  mappingVerified: true,
+  winbeast: elcheWinbeast,
+  feedConstruct: { match: elcheFeedConstruct, events: elcheEvents }
+});
+assert.equal(elcheLiveEvidence.status, 'LIVE_MATCH');
+assert.equal(elcheLiveEvidence.settlementEligible, false);
+assert.equal(elcheLiveEvidence.events.length, 7); // FeedConstruct remains the live timeline even without a Winbeast event array.
+assert.equal(elcheLiveEvidence.timelineSource, 'FEEDCONSTRUCT');
+assert.equal(elcheLiveEvidence.scoreVerificationSource, 'WINBEAST+FEEDCONSTRUCT');
+assert.deepEqual(elcheLiveEvidence.counts, {
+  goals: { home: 1, away: 1 },
+  corner: { home: 1, away: 1 },
+  card: { home: 2, away: 1 },
+  yellow: { home: 2, away: 1 },
+  red: { home: 0, away: 0 }
+});
+
+// A final decision requires explicit FT from BOTH providers and matching, clocked timelines.
+const finishedWinbeast = {
+  ...winbeastMatch,
+  stage: 'Finished',
+  end_date: '2026-12-05T11:35:00Z',
+  statistics: { total_score: { home: 0, away: 1 } },
+  events: [{ id: 'wb-goal-1', type: 'goal', minute: 17, seconds: 45, team: 'Arema FC', phase: 'first-half' }]
+};
+const finishedFeedConstructMatch = {
+  ...feedConstructMatch,
+  statusName: 'Finished',
+  actualEndDate: '2026-12-05T11:35:00Z',
+  betInfo: { isLive: false },
+  matchResults: [
+    { value: '0', matchMemberId: 7293738, description: 'Football_Full_Time_Result' },
+    { value: '1', matchMemberId: 7293737, description: 'Football_Full_Time_Result' }
+  ]
+};
+const finishedEvidence = buildDualSourceEvidence({
+  mappingVerified: true,
+  winbeast: finishedWinbeast,
+  feedConstruct: {
+    match: finishedFeedConstructMatch,
+    events: [{
+      id: 265444062, time: '00:17:45', matchMemberId: 7293737, periodId: 1,
+      matchEventTypeId: 1, matchEventType: { id: 1, name: 'Goal' }
+    }]
+  }
+});
+assert.equal(finishedEvidence.status, 'MATCH');
+assert.equal(finishedEvidence.matchStatus, 'FINISHED');
+assert.equal(finishedEvidence.settlementEligible, true);
+assert.equal(finishedEvidence.events[0].team, 'away');
+assert.equal(finishedEvidence.events[0].seconds, 45);
+assert.equal(finishedEvidence.events[0].id, '265444062');
+
+const finishedFeedOnlyEvidence = buildDualSourceEvidence({
+  mappingVerified: true,
+  winbeast: {
+    ...elcheWinbeast,
+    stage: 'Finished',
+    end_date: '2026-12-05T11:35:00Z',
+    statistics: { total_score: { home: 1, away: 1 } }
+  },
+  feedConstruct: {
+    match: {
+      ...elcheFeedConstruct,
+      betInfo: { isLive: false },
+      statusName: 'Finished',
+      actualEndDate: '2026-12-05T11:35:00Z'
+    },
+    events: elcheEvents.filter(event => [1,2,3].includes(event.matchEventTypeId)),
+    stats: [
+      { matchMemberId: 7094324, matchEventTypeId: 14, value: 3 },
+      { matchMemberId: 7094333, matchEventTypeId: 19, value: 8 }
+    ]
+  }
+});
+assert.equal(finishedFeedOnlyEvidence.statistics.home.shotsOnTarget, 3);
+assert.equal(finishedFeedOnlyEvidence.statistics.away.fouls, 8);
+assert.equal(finishedFeedOnlyEvidence.status, 'MATCH');
+assert.equal(finishedFeedOnlyEvidence.settlementEligible, true);
+assert.equal(finishedFeedOnlyEvidence.timelineSource, 'FEEDCONSTRUCT');
+assert.equal(finishedFeedOnlyEvidence.scoreVerificationSource, 'WINBEAST+FEEDCONSTRUCT');
+assert.equal(finishedFeedOnlyEvidence.reconciliation.status, 'MATCH');
+assert.equal(finishedFeedOnlyEvidence.reconciliation.mode, 'FEEDCONSTRUCT_TIMELINE_WINBEAST_SCORE');
+
+// An explicitly returned empty FeedConstruct list is a valid complete
+// chronology for a 0-0 match with no corners/cards. Missing event data is not.
+const emptyFinishedEvidence=buildDualSourceEvidence({
+  mappingVerified:true,
+  winbeast:{
+    ...elcheWinbeast,stage:'Finished',status:'FINISHED',
+    end_date:'2026-12-05T11:35:00Z',
+    statistics:{total_score:{home:0,away:0}}
+  },
+  feedConstruct:{
+    match:{
+      ...elcheFeedConstruct,statusName:'Finished',
+      actualEndDate:'2026-12-05T11:35:00Z',betInfo:{isLive:false},
+      matchResults:[
+        {value:'0',matchMemberId:7094324,description:'Football_Full_Time_Result'},
+        {value:'0',matchMemberId:7094333,description:'Football_Full_Time_Result'}
+      ]
+    },
+    events:[]
+  }
+});
+assert.equal(emptyFinishedEvidence.status,'MATCH');
+assert.equal(emptyFinishedEvidence.settlementEligible,true);
+assert.equal(emptyFinishedEvidence.timelineComplete,true);
+assert.deepEqual(emptyFinishedEvidence.events,[]);
+assert.equal(isVerifiedWinbeastFeedConstructEvidence(emptyFinishedEvidence),true,
+ 'A verified empty final timeline is not the same as an unavailable timeline');
+
+console.log('Winbeast + FeedConstruct evidence adapter tests passed');

@@ -80,6 +80,7 @@ alter table odds_current add column if not exists subgames text;
 -- from match-info: the real clock, feed state and stream link
 alter table matches add column if not exists match_time_ms  bigint;
 alter table matches add column if not exists feed_status   text;
+alter table matches add column if not exists feed_status_source text;
 alter table matches add column if not exists has_open_odds boolean;
 alter table matches add column if not exists broadcast_url text;
 

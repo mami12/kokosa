@@ -26,6 +26,7 @@ import {isExcludedOfferMarket, isRetiredPlayerOfferMarket, isHandicapOfferMarket
 import {isCurrentSettlementCheckQuote} from './settlement-check.mjs';
 import {isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin} from './penalty-shootout.mjs';
 import {attachTicketMatchEvidence} from './ticket-match-evidence.mjs';
+import {loadWinbeastFeedConstructMapping} from './sporting-provider-mapping.mjs';
 
 export const adminRouter = express.Router();
 
@@ -608,7 +609,7 @@ const listTickets = (scoped) =>
           });
         }
         // Attach one shared match chronology per match to keep the ticket response compact.
-        // Verified financial facts and raw Zizobet observations stay visibly distinct.
+        // The canonical ticket chronology contains only Winbeast + FeedConstruct facts.
         const facts=(await query(`select f.match_id,f.provider,f.provider_event_id,f.kind,f.team,
             f.minute,f.seconds,
             case when f.supplemental_verified then f.supplemental_player_name
@@ -618,7 +619,7 @@ const listTickets = (scoped) =>
           left join app_match_event_coverage c
             on c.match_id=f.match_id and c.provider=f.provider and c.kind=f.kind
           where f.match_id=any($1::bigint[]) and f.active=true
-            and f.provider='zizobet'
+            and f.provider='winbeast-feedconstruct'
             and f.kind in ('goal','corner','card','foul')
           order by f.match_id,f.minute,f.seconds nulls last,f.provider_event_id`,[matchIds])).rows;
         for(const row of facts){
@@ -633,53 +634,44 @@ const listTickets = (scoped) =>
             canonicalEventId:row.canonical_event_id??null,verified:row.confirmed_at!=null
           });
         }
-        const archived=(await query(`select z.match_id,z.provider_event_id,z.kind,z.team,z.minute,z.detail
-          from app_zizobet_match_incident z
-          where z.match_id=any($1::bigint[]) and z.active=true
-            and not exists(select 1 from app_match_event_fact f
-              where f.match_id=z.match_id and f.provider='zizobet'
-                and f.provider_event_id=z.provider_event_id and f.kind=z.kind and f.active=true)
-          order by z.match_id,z.minute,nullif(z.detail->>'seconds','')::numeric nulls last,z.provider_event_id`,[matchIds])).rows;
-        for(const row of archived){
-          const id=String(row.match_id);let detail=row.detail??{};
-          if(typeof detail==='string'){try{detail=JSON.parse(detail);}catch{detail={};}}
-          if(!eventsByMatch.has(id))eventsByMatch.set(id,[]);
-          eventsByMatch.get(id).push({
-            id:String(row.provider_event_id),provider:'zizobet',kind:String(row.kind),team:String(row.team),
-            minute:Number(row.minute),seconds:detail.seconds==null?null:Number(detail.seconds),
-            minuteLabel:detail.minuteLabel??null,playerName:detail.playerName??detail.player??null,
-            cardColor:detail.cardColor??null,ownGoal:detail.ownGoal??null,phase:detail.phase??null,
-            canonicalEventId:detail.canonicalEventId??detail.canonical_event_id??null,verified:false
-          });
-        }
-        const supplemental=(await query(`select match_id,provider,provider_event_id,kind,team,minute,added_minute,
-            seconds,player_name,card_color,phase,own_goal,penalty,raw
-          from app_supplemental_match_incident
-          where match_id=any($1::bigint[])
-            and provider in ('livescore','cloudbet','worldcup26','bsd','apifootball','sportapi','goalapi')
-            and active=true and kind in ('goal','corner','card')
-            and team in ('home','away') and minute is not null
-          order by match_id,minute,added_minute nulls first,seconds nulls first,provider,source_order`,[matchIds])).rows;
-        for(const row of supplemental){
-          const id=String(row.match_id),eventId=String(row.provider_event_id);
-          if(!eventsByMatch.has(id))eventsByMatch.set(id,[]);
-          const events=eventsByMatch.get(id);
-          const provider=String(row.provider??'supplemental');
-          if(events.some(event=>event.provider===provider&&event.id===eventId))continue;
-          let raw=row.raw??{};if(typeof raw==='string'){try{raw=JSON.parse(raw);}catch{raw={};}}
-          const added=Number(row.added_minute)||0;
-          const ownGoal=typeof row.own_goal==='boolean'?row.own_goal:
-            typeof raw?.ownGoal==='boolean'?raw.ownGoal:
-            typeof raw?.isOwnGoal==='boolean'?raw.isOwnGoal:null;
-          const penalty=typeof row.penalty==='boolean'?row.penalty:
-            typeof raw?.penalty==='boolean'?raw.penalty:
-            typeof raw?.isPenalty==='boolean'?raw.isPenalty:null;
-          events.push({id:eventId,provider,kind:String(row.kind),team:String(row.team),
-            minute:Number(row.minute),addedMinute:added,
-            minuteLabel:added>0?`${Number(row.minute)}+${added}`:String(row.minute),
-            seconds:row.seconds==null?null:Number(row.seconds),playerName:row.player_name??null,
-            cardColor:row.card_color??null,ownGoal,penalty,phase:row.phase??null,
-            verified:false,displayOnly:true});
+        // The newest WB+FC live frame is provisional display chronology until
+        // dual-source final verification writes canonical financial facts.
+        try{
+          const liveFrames=(await query(`select distinct on(match_id) match_id,payload,observed_at
+            from app_live_event_frame
+            where match_id=any($1::bigint[])
+              and payload->>'source'='winbeast-feedconstruct'
+            order by match_id,observed_at desc,id desc`,[matchIds])).rows;
+          for(const frameRow of liveFrames){
+            const id=String(frameRow.match_id);
+            let payload=frameRow.payload??{};
+            if(typeof payload==='string'){try{payload=JSON.parse(payload);}catch{payload={};}}
+            const current=eventsByMatch.get(id)??[];
+            if(!eventsByMatch.has(id))eventsByMatch.set(id,current);
+            for(const event of Array.isArray(payload.events)?payload.events:[]){
+              const eventId=String(event.id??'').trim(),type=String(event.type??'').toLowerCase();
+              const kind=type==='yellow_red'?'card':type;
+              const minute=event.minute==null?null:Number(event.minute),added=Number(event.injury??0);
+              if(!eventId||!['goal','corner','card','foul'].includes(kind)||
+                 !['home','away'].includes(event.team)||
+                 minute!==null&&(!Number.isSafeInteger(minute)||minute<0||minute>130)||
+                 !Number.isSafeInteger(added)||added<0||added>30)continue;
+              if(current.some(item=>item.provider==='winbeast-feedconstruct'&&item.id===eventId))continue;
+              current.push({
+                id:eventId,provider:'winbeast-feedconstruct',kind,team:String(event.team),
+                minute,addedMinute:added,
+                minuteLabel:minute==null?'—':added>0?`${minute}+${added}`:String(minute),
+                seconds:event.seconds==null||minute==null?null:(minute+added)*60+Number(event.seconds),
+                playerName:event.player??null,cardColor:event.cardColor??null,
+                phase:event.phase??null,verified:false,displayOnly:true,
+                manualReviewReason:event.yellowRedCard===true?'YELLOW_RED_CARD_MANUAL_REVIEW':null,
+                observedAt:frameRow.observed_at??payload.observedAt??null
+              });
+            }
+          }
+        }catch(error){
+          // Older databases can predate the optional live-frame archive.
+          console.warn('[admin tickets] live WB+FC timeline unavailable:',error?.message??error);
         }
         const dashboardByMatch=new Map();
         const dashboardRows=(await query(`select o.match_id,o.id,o.observation_type,o.kind,o.team,o.card_color,o.observed_at,
@@ -842,6 +834,12 @@ const matchDetail = guard(async (req, res) => {
 
 adminRouter.get('/admin/matches/:id', ...admin, matchDetail);
 adminRouter.get('/manager/matches/:id', ...manager, matchDetail);
+
+// Read-only status for the automatic, ticket-scoped Winbeast + FeedConstruct mapping.
+adminRouter.get('/admin/matches/:id/sporting-provider-mapping', ...admin, guard(async(req,res)=>{
+ const mapping=await loadWinbeastFeedConstructMapping(req.params.id);
+ res.json({mapping:mapping??null,configured:!!mapping,automatic:true});
+}));
 
 adminRouter.post('/admin/markets/bulk-suspend', ...admin, guard(async (req, res) => {
   const country = String(req.body?.country ?? '').trim();

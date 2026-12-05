@@ -197,11 +197,11 @@ export function buildCanonicalMatchState(matchId,data={}) {
  const storedHalfSource=String(storedHalf?.source??'').toUpperCase();
  const storedHalfConfirmed=storedHalf?.confirmed_at!=null||storedHalf?.confirmedAt!=null;
  const validStoredHalf=storedHalfConfirmed&&(
-  storedHalfSource==='ZIZOBET'||
-  storedHalfSource==='ZIZOBET_DASHBOARD'&&storedHalfProof.source==='zizobet-dashboard'
+  storedHalfSource==='WINBEAST_FEEDCONSTRUCT'&&storedHalfProof.source==='winbeast-feedconstruct'&&
+  storedHalfProof.identityVerified===true&&storedHalfProof.scoreVerified===true
  );
  const nativeResultHalf=validPair(pair(result?.half_home_score,result?.half_away_score))&&
-  ['ZIZOBET','ADMIN'].includes(resultSource);
+  ['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(resultSource);
  const halfHome=count(nativeResultHalf?result?.half_home_score:validStoredHalf
   ?storedHalf?.half_home_score??storedHalf?.home:null);
  const halfAway=count(nativeResultHalf?result?.half_away_score:validStoredHalf
@@ -263,7 +263,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
    status:'confirmed',confirmed:true,observedAt:row.observedAt,
    observedClockMinute:row.observedClockMinute,observedClockSecond:row.observedClockSecond,
    counterOrdinal:row.counterOrdinal,canonicalEventId:row.canonicalEventId??null,
-   minuteSource:row.minuteSource??'zizobet_dashboard'
+   minuteSource:row.minuteSource??'provider_evidence'
   };
  });
  const combinedEvents=[...eventFacts,...timelineEvents,...dashboardEvents];
@@ -320,7 +320,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
   baseAwayScore:count(penaltyRow.base_away_score??penaltyRow.baseAwayScore)
  }:null;
  const source=String(result?.source??'').toUpperCase();
- const scoreConfirmed=validPair(ft)&&['ZIZOBET','ADMIN'].includes(source);
+ const scoreConfirmed=validPair(ft)&&['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(source);
  const penaltySource=String(penaltyRow?.source??'').toUpperCase();
  const penaltyBaselineValid=penaltySource!=='ZIZOBET'||
   count(penaltyRow?.base_home_score??penaltyRow?.baseHomeScore)===ft.home&&
@@ -359,7 +359,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
  const perMarketReadiness={
   fullTimeScore:scoreConfirmed,
   firstHalfScore:validHt&&(nativeResultHalf||validStoredHalf||
-   result?._halfTimeEvidenceSource==='ZIZOBET_DASHBOARD'&&result?._halfTimeEvidenceConfirmedAt!=null),
+   result?._halfTimeEvidenceSource==='WINBEAST_FEEDCONSTRUCT'&&result?._halfTimeEvidenceConfirmedAt!=null),
   secondHalfScore:validPair(second),
   penalties:penaltyConfirmed,
   counters:countReadiness,

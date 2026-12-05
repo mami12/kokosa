@@ -48,8 +48,9 @@ export function createEventEvidenceStore({runQuery=query,now=Date.now,cacheMs=10
          (select count(*)::int from expired_snapshots) as snapshots`);
  },async saveEventEvidence(id,payload){
   if(!payload||!Array.isArray(payload.events)||payload.events.length>20000)throw new Error('Invalid event evidence');
-  // Secondary feeds are display/enrichment only, never settlement evidence.
-  if(payload.source!=='zizobet')return false;
+  // Zizobet is never an event-evidence source. Only fully reconciled
+  // Winbeast + FeedConstruct sporting evidence may enter this store.
+  if(!isVerifiedWinbeastFeedConstructEvidence(payload))return false;
   if(!(await acceptedBetWatchIds()).has(String(id)))return false;
   await init();
   const saved=await runQuery(`insert into app_match_event_evidence(match_id,payload)
@@ -59,7 +60,9 @@ export function createEventEvidenceStore({runQuery=query,now=Date.now,cacheMs=10
     and not (coalesce(excluded.payload->>'source','') in ('zizobet','betgenius') and coalesce(app_match_event_evidence.payload->>'source','') in ('bsd','worldcup26','sportapi','goalapi','apifootball') and coalesce(app_match_event_evidence.payload->>'complete','false')='true')
     and not (coalesce(excluded.payload->>'source','')='zizobet' and coalesce(app_match_event_evidence.payload->>'source','') in ('betgenius','sportradar'))
     and not (coalesce(app_match_event_evidence.payload->>'complete','false')='true' and coalesce(excluded.payload->>'complete','false')<>'true')
-    and not (coalesce(app_match_event_evidence.payload->'coverage'->>'cornersThrough','-1')::numeric > coalesce(excluded.payload->'coverage'->>'cornersThrough','-1')::numeric and coalesce(excluded.payload->>'complete','false')<>'true')`,[id,JSON.stringify(payload)]);
+    and not (coalesce(app_match_event_evidence.payload->'coverage'->>'cornersThrough','-1')::numeric > coalesce(excluded.payload->'coverage'->>'cornersThrough','-1')::numeric and coalesce(excluded.payload->>'complete','false')<>'true')
+    and not (coalesce(app_match_event_evidence.payload->>'source','')='winbeast-feedconstruct'
+      and coalesce(excluded.payload->>'source','')<>'winbeast-feedconstruct')`,[id,JSON.stringify(payload)]);
   return saved.rowCount>0;
  },async loadEventEvidence(id){await init();return (await runQuery('select payload from app_match_event_evidence where match_id=$1',[id])).rows[0]?.payload??null;}};
 }
@@ -151,18 +154,41 @@ const person=s=>norm(String(s??'').includes(',')?String(s).split(',').reverse().
 export const supportedContract=line=>eventContract(line).valid===true;
 const confirmedPair=(home,away)=>[home,away].every(v=>v!=null&&Number.isInteger(Number(v))&&Number(v)>=0);
 const completeByTeam=(events,home,away)=>confirmedPair(home,away)&&events.every(e=>e.team==='home'||e.team==='away')&&events.filter(e=>e.team==='home').length===Number(home)&&events.filter(e=>e.team==='away').length===Number(away);
+export function isVerifiedWinbeastFeedConstructEvidence(evidence){
+ return evidence?.source==='winbeast-feedconstruct' &&
+  evidence.dualSourceVerified===true && evidence.mappingVerified===true &&
+  evidence.fixtureIdentityVerified===true && evidence.scoreVerified===true &&
+  evidence.complete===true && evidence.settlementEligible===true &&
+  evidence.reconciliation?.status==='MATCH' &&
+  evidence.matchStatus==='FINISHED' && evidence.timelineComplete===true &&
+  Array.isArray(evidence.events);
+}
 // undefined = unsupported contract; null = incomplete evidence. Neither means loss.
 export function gradeEventLine(line,result){
  if(!needsEvents(line))return undefined;
  if(isCardSettlementMarket(line)&&hasYellowRedCardManualReview(result?.event_evidence))return null;
  const evidence=result?.event_evidence;
- const candidates=[evidence,...(evidence?.alternatives??[])].filter(ev=>ev?.source==='zizobet');
- const statuses=new Set(candidates.map(event_evidence=>gradeSingleEventLine(line,{...result,event_evidence})).filter(x=>['WON','LOST','VOID'].includes(x)));
+ if(isCardSettlementMarket(line)&&evidence?.cardsReconciled!==true)return null;
+ const candidates=[evidence,...(evidence?.alternatives??[])].filter(item=>
+  isVerifiedWinbeastFeedConstructEvidence(item)&&(!isCardSettlementMarket(line)||item.cardsReconciled===true));
+ const statuses=new Set(candidates.map(event_evidence=>{
+  const score=event_evidence.score??{},counts=event_evidence.counts??{};
+  const verifiedResult={
+   ...result,source:'WINBEAST_FEEDCONSTRUCT',
+   home_score:score.home,away_score:score.away,
+   corners_home:counts.corner?.home,corners_away:counts.corner?.away,
+   cards_home:counts.card?.home,cards_away:counts.card?.away,
+   event_evidence
+  };
+  return gradeSingleEventLine(line,verifiedResult);
+ }).filter(x=>['WON','LOST','VOID'].includes(x)));
  return statuses.size===1?[...statuses][0]:null;
 }
 function gradeSingleEventLine(line,result){
  if(!needsEvents(line))return undefined;
- const ev=result?.event_evidence;if(ev?.source!=='zizobet'||!ev.events||ev.complete!==true)return null;
+ const ev=result?.event_evidence;
+ if(!isVerifiedWinbeastFeedConstructEvidence(ev)||
+    isCardSettlementMarket(line)&&ev.cardsReconciled!==true)return null;
  const contract=eventContract(line),name=contract.name??'',label=String(line.outcome_name??''),key=String(line.outcome_key??'').toLowerCase();
  if(!supportedContract(line))return null;
  if(/extra time|overtime|shootout|early payout|scoring type|scoring method|shots?|fouls?/i.test(name))return null;
@@ -260,7 +286,8 @@ export function gradeClosedCornerWindow(line,evidence){
  const contract=eventContract(line);
  if(!contract.valid||!contract.window||contract.half||!/^(?:total corners)$/.test(contract.name))return null;
  const through=Number(evidence?.coverage?.cornersThrough);
- if(!evidence||evidence.source!=='zizobet'||evidence.coverage?.cornersThrough==null||
+ if(!isVerifiedWinbeastFeedConstructEvidence(evidence)||
+    evidence.coverage?.cornersThrough==null||
     !Number.isFinite(through)||through<=contract.window.to||!Array.isArray(evidence.events))return null;
  const label=String(line.outcome_name??line.outcomeName??'').trim().toLowerCase();
  const key=String(line.outcome_key??line.outcomeKey??'').trim().toLowerCase();

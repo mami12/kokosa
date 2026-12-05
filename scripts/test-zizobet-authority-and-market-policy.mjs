@@ -37,7 +37,7 @@ assert.deepEqual(interval,{
 
 const totalCardsContract=liveContract({market_name:'Total Cards',outcome_name:'Over',line:'2.5'});
 assert.deepEqual(totalCardsContract,{version:1,kind:'over',event:'card',threshold:2.5},
- 'the native Total Cards offer must retain a Zizobet event-settlement contract');
+ 'the native Total Cards offer must retain its structured event-settlement contract');
 const yellowCardsContract=liveContract({market_name:'Total Yellow Cards',outcome_name:'Over',line:'0.5'});
 assert.equal(yellowCardsContract?.event,'card');
 assert.equal(yellowCardsContract?.cardColor,'yellow');
@@ -45,83 +45,54 @@ const redCardsContract=liveContract({market_name:'Total Red Cards',outcome_name:
 assert.equal(redCardsContract?.event,'card');
 assert.equal(redCardsContract?.cardColor,'red');
 
-// At half-time, the first goal exists but goal #2 has not happened. The 50+
-// interval is still ahead, so a half-time snapshot cannot mark it LOST.
-const observed=new Date('2026-11-16T19:00:00.000Z');
-const calls=[];
-const halftime=await gradeStoredEventContract({
- id:'line-50-plus',match_id:123,
- live_contract:interval
- },null,{execute:async(sql)=>{
-  calls.push(sql);
-  if(sql.includes("provider='zizobet-dashboard'"))return {rows:[]};
-  return {rows:[{
-   total:1,home:1,away:0,color_total:0,color_home:0,color_away:0,
-   window_count:0,color_window_count:0,window_home:0,window_away:0,
-   rolling_boundary_uncertain:false,ambiguous_order:false,minute_only:false,
-   through_minute:45,count_home:1,count_away:0,complete:false,
-   observed_at:observed,confirmed_at:observed,card_colors_verified:false,
-   second_poll_at:observed,archive_poll_at:null,open_recovery_gap:false,
-   last_team:'home',last_same_time:1,nth_team:null,nth_minute:null,nth_same_time:null,
-   race_home:null,race_away:null,race_home_time:null,race_away_time:null
-  }]};
- }});
-assert.equal(halftime,null,'50+ stays pending at half-time');
-assert.equal(calls.filter(sql=>sql.startsWith('with covered as')).length,1,
- 'the primary Zizobet evidence query runs once');
-assert.equal(calls.some(sql=>sql.includes('app_match_event_source_state')),true,
- 'the primary timeline authority gate is checked after incomplete evidence');
+// Bookmaker source identity is valid for markets/odds, never for sporting-event settlement.
+const legacyZizobetQueries=[];
+const legacyZizobetResult=await gradeStoredEventContract({
+ id:'legacy-zizobet-event-line',match_id:123,live_contract:interval
+ },{source:'ZIZOBET',home_score:1,away_score:1},{
+  execute:async sql=>{legacyZizobetQueries.push(sql);return {rows:[]};}
+ });
+assert.equal(legacyZizobetResult,null,
+ 'Zizobet Timeline and Dashboard can never settle event contracts');
+assert.equal(legacyZizobetQueries.length,0,
+ 'Zizobet evidence is rejected before any event-fact or Dashboard query');
 
-// A later Zizobet timeline proves the second goal occurred inside 50+.
-const later=await gradeStoredEventContract({
- id:'line-50-plus',match_id:123,live_contract:interval
- },null,{execute:async()=>({rows:[{
-  total:2,home:1,away:1,color_total:0,color_home:0,color_away:0,
-  window_count:1,color_window_count:0,window_home:0,window_away:1,
-  rolling_boundary_uncertain:false,ambiguous_order:false,minute_only:false,
-  through_minute:61,count_home:1,count_away:1,complete:false,
-  observed_at:observed,confirmed_at:observed,card_colors_verified:false,
-  second_poll_at:observed,archive_poll_at:null,open_recovery_gap:false,
-  last_team:'away',last_same_time:1,nth_team:'away',nth_minute:55,nth_same_time:1,
-  race_home:null,race_away:null,race_home_time:null,race_away_time:null
- }]})});
-assert.equal(later,'WON','a Zizobet-confirmed goal #2 in 50+ wins');
-
-// Missing primary chronology triggers a read-only lookup for a separately verified historical provider timeline.
-const providerQueries=[];
-const noPrimary=await gradeStoredEventContract({
- id:'line-primary-only',match_id:124,
+// Winbeast + FeedConstruct evidence is the only accepted sporting source.
+// A missing verified event-fact row remains pending; it cannot be filled by Zizobet.
+const sportingQueries=[];
+const missingSportingFacts=await gradeStoredEventContract({
+ id:'missing-sporting-event-line',match_id:124,
  live_contract:{version:1,kind:'window-total',event:'goal',from:50,to:60,choice:'over',threshold:0.5}
- },{home_score:1,away_score:0},{execute:async(sql)=>{
-  providerQueries.push(sql);
-  return {rows:[]};
- }});
-assert.equal(noPrimary,null,'No complete verified secondary timeline means the selection remains pending');
-assert.equal(providerQueries.length,4,
- 'The grader checks primary facts, primary Timeline, stable Dashboard fallback, then historical fallback');
-assert.match(providerQueries[0],/provider=\$16::text/);
-assert.match(providerQueries[1],/app_match_event_source_state/);
-assert.match(providerQueries[2],/provider='zizobet-dashboard'/);
-assert.match(providerQueries[3],/app_match_event_coverage/);
+ },{source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:0},{
+  execute:async sql=>{sportingQueries.push(sql);return {rows:[]};}
+ });
+assert.equal(missingSportingFacts,null,
+ 'missing Winbeast + FeedConstruct event facts leave the selection pending');
+assert.ok(sportingQueries.length>0,
+ 'the verified sporting-event fact path is queried for Winbeast + FeedConstruct evidence');
+assert.ok(sportingQueries.every(sql=>!sql.includes("provider='zizobet-dashboard'")&&!sql.includes("app_zizobet_dashboard_observation")),
+ 'the verified sporting-event grader never falls back to Zizobet Dashboard');
 
-// The legacy event-evidence path is also pinned to Zizobet. A complete
-// secondary timeline is not a settlement source.
 assert.equal(gradeEventLine({
  market_name:'First Goal',outcome_name:'Home'
  },{
- home_score:1,away_score:0,
- event_evidence:{source:'fotmob',complete:true,events:[
-  {id:'secondary-goal',type:'goal',team:'home',minute:20}
- ]}
+  source:'WINBEAST_FEEDCONSTRUCT',
+  home_score:1,away_score:0,
+  event_evidence:{source:'fotmob',complete:true,events:[
+   {id:'secondary-goal',type:'goal',team:'home',minute:20}
+  ]}
 }),null,'secondary provider timelines cannot grade legacy event contracts');
 let evidenceQueries=0;
 const evidenceStore=createEventEvidenceStore({runQuery:async()=>{
- evidenceQueries++;throw Error('secondary evidence must be rejected before storage');
+ evidenceQueries++;throw Error('non-sporting-source evidence must be rejected before storage');
 }});
+assert.equal(await evidenceStore.saveEventEvidence(999,{
+ source:'zizobet',events:[{type:'goal',team:'home',minute:20}]
+}),false,'Zizobet is not allowed to persist sporting event evidence');
 assert.equal(await evidenceStore.saveEventEvidence(999,{
  source:'aiscore',events:[{type:'goal',team:'home',minute:20}]
 }),false);
-assert.equal(evidenceQueries,0,'secondary evidence is not written to settlement evidence storage');
+assert.equal(evidenceQueries,0,'Zizobet and secondary evidence are not written to settlement evidence storage');
 
 // Offers that the operator does not use are rejected at the global ingest gate.
 for(const name of [
@@ -171,43 +142,45 @@ assert.equal(isExcludedOfferMarket({market_name:'Total Goals {pl}'}),true,
  'an unresolved native player placeholder must not leak into public markets');
 
 
-// All final-score paths require the primary feed identity, not merely an FT label.
+// All final-score paths require the independently verified Winbeast + FeedConstruct identity, not merely an FT label.
 const finishedRow={
  match_id:700,home:'A',away:'B',
- raw:{provider:'ZIZOBET'},feed_status:'Finished',
+ raw:{provider:'WINBEAST_FEEDCONSTRUCT'},feed_status:'Finished',
  home_score:2,away_score:1,
  score_at:'2026-11-16T18:00:00.000Z'
 };
 
-// Durable restart snapshots must retain the provider identity used by
-// isFinished(), otherwise verified Zizobet results disappear after a restart.
-assert.equal(snapshotRow(finishedRow).raw.provider,'ZIZOBET');
+// Legacy bookmaker snapshots are deliberately not persisted as verified sporting results.
+// Verified finals are stored through storeWinbeastFeedConstructResult after WB + FC reconciliation.
+assert.equal(snapshotRow(finishedRow).raw.provider,undefined,
+ 'legacy bookmaker snapshots are not persisted as sporting-provider final evidence');
 
 assert.equal(isFinished(finishedRow),true);
-for(const provider of ['FOTMOB','AISCORE','YBETS','SPORTRADAR'])
+for(const provider of ['ZIZOBET','FOTMOB','AISCORE','YBETS','SPORTRADAR'])
  assert.equal(isFinished({...finishedRow,raw:{provider}}),false,
   provider+' cannot supply a financial final result');
-assert.match(FINISHED_RESULT_INSERT,/source\s*\)\s*values[^;]*'ZIZOBET'/s);
+assert.equal(FINISHED_RESULT_INSERT,'select null::boolean as inserted where false',
+ 'the legacy Zizobet result writer is fully disabled; only the verified WBFC writer persists sporting finals');
 
-// Half-time settlement also requires a positive Zizobet source identity.
+// Legacy Zizobet-only half-time extraction remains a parser compatibility test; it is not wired into the runtime settlement path.
 const halftimeRow={
- ...finishedRow,home_score:1,away_score:0,feed_status:'HT',
+ ...finishedRow,raw:{provider:'ZIZOBET'},home_score:1,away_score:0,feed_status:'HT',
  feed_status_at:'2026-11-16T18:00:00.000Z',
  clock_at:'2026-11-16T18:00:02.000Z',
  periods_score:[{t1:1,t2:0}]
 };
 assert.equal(extractConfirmedHalfTimeCandidate(halftimeRow)?.home,1);
-for(const provider of ['FOTMOB','AISCORE','YBETS'])
+for(const provider of ['WINBEAST_FEEDCONSTRUCT','FOTMOB','AISCORE','YBETS'])
  assert.equal(extractConfirmedHalfTimeCandidate({...halftimeRow,raw:{provider}}),null);
 
-// Secondary statistics can be shown to admins but cannot fill missing
-// Zizobet settlement statistics.
+// Secondary statistics can be shown to admins but cannot overwrite the
+// score/statistics already recorded in an explicit admin result.
 let resultQuery=0;
 const stored=await getResult(700,{
  execute:async sql=>{
   resultQuery++;
   if(sql.includes('app_match_result'))return {rows:[{
-   source:'ZIZOBET',home_score:1,away_score:0,
+   source:'ADMIN',home_score:1,away_score:0,
    statistics:{shots:{home:2,away:3}}
   }]};
   if(sql.includes('app_stat_review'))return {rows:[{payload:{
@@ -251,7 +224,7 @@ const starredCornerLine={
  }
 };
 assert.equal(gradeLine(starredCornerLine,{
- source:'ZIZOBET',home_score:3,away_score:3,corners_home:7,corners_away:4
+ source:'WINBEAST_FEEDCONSTRUCT',home_score:3,away_score:3,corners_home:7,corners_away:4
 }),'LOST','Awayteam Under 3.5 must lose when Zizobet final away corners equal 4');
 assert.equal(starredCornerLine.market_name,'* Total Corners awayteam',
  'Parsing must not rewrite the ticket title');

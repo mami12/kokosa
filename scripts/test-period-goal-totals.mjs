@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {parsePeriodGoalTotal,isPeriodGoalTotal,gradePeriodGoalTotal} from '../server/ledger/period-goal-totals.mjs';
 import {gradeLine,hasRequiredSettlementEvidence} from '../server/ledger/settler.mjs';
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
-const result={home_score:3,away_score:2,half_home_score:1,half_away_score:0,
+const result={source:'WINBEAST_FEEDCONSTRUCT',home_score:3,away_score:2,half_home_score:1,half_away_score:0,
  home_team:'Home',away_team:'Away'};
 const quote=(market_name,outcome_name,line='',period=0)=>({market_name,outcome_name,line,period});
 for(const market_name of ['Anytime Goalscorer','First Goalscorer','Last Goalscorer',
@@ -147,9 +147,9 @@ const restStar={market_name:'* Who wins the rest of the match',outcome_name:'Awa
 assert.equal(gradeLine(restStar,{...result,home_score:2,away_score:2}),'WON',
  'starred Who Wins the Rest uses the immutable accepted score baseline');
 
-const extraTimeResult={...result,statistics:{periods:{extraTime:{
+const extraTimeResult={...result,source:'WINBEAST_FEEDCONSTRUCT',statistics:{periods:{extraTime:{
  score:{home:1,away:1},
- _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:true}
+ _evidence:{source:'WINBEAST_FEEDCONSTRUCT_PERIOD_DELTA',confirmed:true}
 }}}};
 const extraTimeOver=quote('Extra Time Total Goals','Over 1.5','1.5');
 assert.equal(parsePeriodGoalTotal(extraTimeOver,extraTimeResult)?.half,3);
@@ -162,7 +162,7 @@ assert.equal(gradeLine(extraTimeOver,extraTimeResult),'WON',
  'explicit extra-time goals use the ET-only counter pair');
 assert.equal(gradePeriodGoalTotal(parsePeriodGoalTotal(extraTimeOver,extraTimeResult),{
  ...extraTimeResult,statistics:{periods:{extraTime:{score:{home:1,away:1},
-  _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:false}}}}
+  _evidence:{source:'WINBEAST_FEEDCONSTRUCT_CUMULATIVE_AFTER_EXTRA_TIME',confirmed:false}}}}
 }),null,'unconfirmed ET boundary must not settle a market');
 assert.equal(parsePeriodGoalTotal(quote('Total Goals','Over 1.5','1.5',3),extraTimeResult)?.half,0,
  'a period code alone cannot silently redefine an ordinary total as extra time');

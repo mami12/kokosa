@@ -129,7 +129,7 @@ const validKind = new Set(['goal','corner','card','foul','offside']);
 const persistedFactKinds = new Set(['goal','corner','card','foul']);
 const validSide = new Set(['home','away']);
 // A complete, fixture-matched historical timeline may fill a missing Zizobet event chronology.
-const HISTORICAL_TIMED_EVENT_PROVIDERS = new Set(['apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet']);
+const HISTORICAL_TIMED_EVENT_PROVIDERS = new Set(['apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet','winbeast-feedconstruct']);
 /**
  * A newer contradictory Zizobet counter/timeline suspends a previous proof.
  * Keep the last good incident rows for audit, but never sell their old
@@ -522,7 +522,8 @@ export function gradeOfficialCornerPeriodContract(contract,result){
   ['card','foul'].includes(event)&&kind==='score-handicap'&&[1,2].includes(contract.half)
  );
  if(!eligible)return undefined;
- if(String(result?.source??'').toUpperCase()!=='ZIZOBET')return undefined;
+ const resultSource=String(result?.source??'').toUpperCase();
+ if(!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(resultSource))return undefined;
  const stats=typeof result.statistics==='string'?(()=>{
   try{return JSON.parse(result.statistics);}catch{return null;}
  })():result.statistics;
@@ -535,10 +536,10 @@ export function gradeOfficialCornerPeriodContract(contract,result){
  };
  const readPeriod=(periodName)=>{
   const period=stats.periods?.[periodName];
+  const periodSource=String(period?._evidence?.source??'').toUpperCase();
   if(!period||period._evidence?.confirmed!==true||
-     !['ZIZOBET','ZIZOBET_DASHBOARD','ZIZOBET_FT_MINUS_VERIFIED_HT'].includes(
-       String(period._evidence.source??'').toUpperCase()))return null;
-  if(periodName==='secondHalf'&&period._evidence.source!=='ZIZOBET_FT_MINUS_VERIFIED_HT')return null;
+     !['WINBEAST_FEEDCONSTRUCT','WINBEAST_FT_MINUS_VERIFIED_HT','ADMIN'].includes(periodSource))return null;
+  if(periodName==='secondHalf'&&periodSource!=='WINBEAST_FT_MINUS_VERIFIED_HT'&&periodSource!=='ADMIN')return null;
   const field=event==='corner'?'corners':event==='foul'?'fouls':
    event==='card'?(contract.cardColor==='yellow'?'yellow':
     contract.cardColor==='red'?'red':'cards'):null;
@@ -550,9 +551,14 @@ export function gradeOfficialCornerPeriodContract(contract,result){
   }
   return value;
  };
- const firstLegacy=event==='corner'?read(stats.cornerPeriods?.firstHalf):null;
- const secondLegacy=event==='corner'?read(stats.cornerPeriods?.secondHalf):null;
- const fullLegacy=event==='corner'?read(stats.cornerPeriods?.fullTime):null;
+ // Older rows may carry Zizobet-derived cornerPeriods inside a newer result
+ // envelope. The outer result.source does not prove the nested aggregate's
+ // provenance. Trust this legacy shape only when its own source is verified.
+ const legacyCornerSource=String(stats.cornerPeriods?.source??'').toUpperCase();
+ const trustedLegacyCorners=['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(legacyCornerSource);
+ const firstLegacy=event==='corner'&&trustedLegacyCorners?read(stats.cornerPeriods?.firstHalf):null;
+ const secondLegacy=event==='corner'&&trustedLegacyCorners?read(stats.cornerPeriods?.secondHalf):null;
+ const fullLegacy=event==='corner'&&trustedLegacyCorners?read(stats.cornerPeriods?.fullTime):null;
  let first=firstLegacy,second=secondLegacy,full=fullLegacy;
  if(!first||!second||!full){
   const firstProof=stats.periods?.firstHalf?._evidence;
@@ -656,18 +662,17 @@ export function gradeOfficialCornerPeriodContract(contract,result){
 }
 const DASHBOARD_FINAL_COUNT_KINDS=new Set(['over','under','exact','atLeast','range','team-total-goals']);
 export async function gradeDashboardFinalCount(line,result,{execute,canonicalState=null}={}){
- // The Dashboard final counters cover the full fixture, including extra time.
- // Once ET is explicit, regular-time totals must use the 90-minute projection
- // or a verified regular-time event chronology, never these combined counters.
+ // Only verified Winbeast + FeedConstruct final counters can authorize this
+ // full-fixture contract. Legacy Zizobet Dashboard snapshots are display-only.
  if(canonicalState?.periodScopes?.extraTimeDetected===true)return null;
  const c=line?.live_contract;
  const requirement=marketEvidenceRequirement(line);
  if(requirement.type!=='final-counter'||requirement.scope!=='full_time'||
     !c||!DASHBOARD_FINAL_COUNT_KINDS.has(c.kind)||!['goal','corner','card','foul'].includes(c.event)||
-    !result||String(result.source??'').toUpperCase()!=='ZIZOBET'||(!canonicalState&&typeof execute!=='function'))return null;
+    !result||!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(String(result.source??'').toUpperCase())||(!canonicalState&&typeof execute!=='function'))return null;
  let proof=null;
  if(canonicalState){
-  const saved=canonicalState.evidence?.eventCoverage?.[`zizobet-dashboard:${c.event}`];
+  const saved=canonicalState.evidence?.eventCoverage?.[`winbeast-feedconstruct:${c.event}`];
   if(saved)proof={
    dashboard_count_home:saved.dashboardCountHome,dashboard_count_away:saved.dashboardCountAway,
    dashboard_yellow_home:saved.dashboardYellowHome,dashboard_yellow_away:saved.dashboardYellowAway,
@@ -680,7 +685,7 @@ export async function gradeDashboardFinalCount(line,result,{execute,canonicalSta
    dashboard_yellow_home,dashboard_yellow_away,dashboard_red_home,dashboard_red_away,
    dashboard_count_complete,dashboard_count_confirmed_at
   from app_match_event_coverage
-  where match_id=$1 and provider='zizobet-dashboard' and kind=$2`,[line.match_id,c.event]);
+  where match_id=$1 and provider='winbeast-feedconstruct' and kind=$2`,[line.match_id,c.event]);
   proof=rows?.[0]??null;
  }
  if(!proof||proof.dashboard_count_complete!==true||proof.dashboard_count_confirmed_at==null)return null;
@@ -961,19 +966,28 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
    kind==='offside'?[stats?.offsides?.home,stats?.offsides?.away]:[null,null];
  const expectedTotals=totalFor(c.event);
  const finalCounts=expectedTotals.every(x=>x!=null&&Number.isSafeInteger(Number(x))&&Number(x)>=0);
- // Zizobet timelines must match their own FT counters. A historical source
- // must match any available Zizobet counters exactly; if those are missing,
- // its own complete and fixture-validated timeline supplies the counts.
+ // Each provider's timeline must reconcile to its own final counters. The
+ // primary Winbeast + FeedConstruct path is checked against its verified
+ // result and complete event chronology; legacy sources cannot authorize grading.
+ const providerCounts= c.event==='card'&&normalTimeOnly
+  ?[Number(data.normal_home),Number(data.normal_away)]
+  :[Number(data.home),Number(data.away)];
  const providerCountsMatch=finalCounts
-  ? Number(data.home)===Number(expectedTotals[0])&&Number(data.away)===Number(expectedTotals[1])
-  // A verified complete FT frame already reconciled its event rows to the
-  // same provider's own counters during ingestion. Do not require those
-  // counters to be copied a second time into app_match_result.
+  ? providerCounts[0]===Number(expectedTotals[0])&&providerCounts[1]===Number(expectedTotals[1])
+  // Normal-time card markets reconcile to normal-time counts even when the
+  // archived sporting timeline also contains extra-time incidents.
+  // A verified complete FT frame already reconciled its own event set during
+  // ingestion; when final counters are absent, coverage completeness is enough.
   : data.complete===true;
+ // A complete sporting chronology must agree with the stored WBFC final
+ // counters before ANY positive/negative event contract can move the wallet.
+ // In particular, an early Next Corner/Race-to-X hit cannot overrule a final
+ // counters correction or mismatch.
+ if(provider==='winbeast-feedconstruct'&&finalCounts&&!providerCountsMatch)return null;
  const full=!!(result&&data.complete===true&&providerCountsMatch);
  const matchFinished=!!(result&&data.complete===true);
  const normalFull=normalTimeOnly?matchFinished:full;
- // Only the confirmed Zizobet timeline and its own second-poll/archive
+ // Only confirmed primary-provider chronology and its own recheck/archive
  // cursor can authorize a settlement decision.
  if(data.confirmed_at==null||data.observed_at==null)return null;
  const confirmed=new Date(data.confirmed_at).getTime();
@@ -989,14 +1003,14 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
     data.card_colors_verified!==true))return null;
  const through=Number(data.through_minute);
  const decision=truth=>truth?'WON':'LOST';
- // Half-time is a valid end of the FIRST-HALF event scope, but only once
- // a separately confirmed Zizobet HT score exists AND the chronological
- // coverage has been reconfirmed by another primary poll at/after that HT.
+ // Half-time is a valid end of the FIRST-HALF event scope only after a
+ // separately confirmed Winbeast + FeedConstruct HT score and a later
+ // primary-provider chronology poll.
  // The entire match is still unfinished: 2H/FT contracts remain untouched.
  let firstHalfComplete=false;
- if(!full&&provider==='zizobet'&&c.half===1&&Number.isFinite(through)&&through>=45){
+ if(!full&&provider==='winbeast-feedconstruct'&&c.half===1&&Number.isFinite(through)&&through>=45){
   const ht=(await execute(
-   "select h.confirmed_at from app_match_half_result h where h.match_id=$1 and h.source='ZIZOBET' and h.confirmed_at is not null and exists(select 1 from app_match_snapshot s where s.match_id=h.match_id and s.snapshot->'raw'->>'provider'='ZIZOBET' and s.snapshot->'periods_score'->0->>'t1'=h.half_home_score::text and s.snapshot->'periods_score'->0->>'t2'=h.half_away_score::text)",
+   "select h.confirmed_at from app_match_half_result h where h.match_id=$1 and h.source='WINBEAST_FEEDCONSTRUCT' and h.confirmed_at is not null and h.evidence->>'source'='winbeast-feedconstruct'",
    [line.match_id])).rows[0];
   const at=ht?.confirmed_at==null?NaN:new Date(ht.confirmed_at).getTime();
   firstHalfComplete=Number.isFinite(at)&&stored>=at;
@@ -1289,7 +1303,7 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
   // Proven positive 2+/3+ and already-exceeded totals can settle before FT
   // from reconfirmed primary scorer facts. An UNDER/no/exact that still
   // depends on future events stays PENDING until the relevant scope ends.
-  if(c.event!=='goal'||(!full&&provider!=='zizobet'))return null;
+  if(c.event!=='goal'||(!full&&provider!=='winbeast-feedconstruct'))return null;
   const {rows:facts}=await execute(`select minute,seconds,team,phase,player_id,
     player_name,aiscore_player_id,aiscore_player_name,aiscore_verified,
     supplemental_player_name,
@@ -1301,7 +1315,7 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
  if(c.kind==='player-ordinal-goal'){
   // FIRST scorer becomes irreversible when the verified first eligible
   // scorer is known. LAST scorer and "none won" still require FT.
-  if(c.event!=='goal'||(!full&&(provider!=='zizobet'||c.position!=='first')))return null;
+  if(c.event!=='goal'||(!full&&(provider!=='winbeast-feedconstruct'||c.position!=='first')))return null;
   const {rows:facts}=await execute(`select minute,seconds,team,player_id,
     player_name,aiscore_player_id,aiscore_player_name,aiscore_verified,
     supplemental_player_name,
@@ -1381,8 +1395,8 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
 /**
  * Reconstruct a missing HT score only from one provider's complete, confirmed
  * goal timeline whose per-team totals reconcile to the authoritative FT score.
- * Only ZIZOBET goal facts are eligible. Supplemental event feeds never
- * reconstruct goals or the half-time score.
+ * Only verified Winbeast + FeedConstruct goal facts are eligible.
+ * Zizobet and unrelated supplemental feeds never reconstruct HT scores.
  */
 export async function loadVerifiedHalfTimeScore(matchId,result,{execute}={}){
  const id=Number(matchId);
@@ -1393,16 +1407,16 @@ export async function loadVerifiedHalfTimeScore(matchId,result,{execute}={}){
  const stored=(await execute(`select home_team,away_team,half_home_score,half_away_score,
     source,confirmed_at,first_seen_at,evidence
    from app_match_half_result
-   where match_id=$1 and source in ('ZIZOBET','ZIZOBET_DASHBOARD')
+   where match_id=$1 and source='WINBEAST_FEEDCONSTRUCT'
     and confirmed_at is not null`,[id])).rows[0];
  if(stored){
   const home=whole(stored.half_home_score),away=whole(stored.half_away_score);
   let evidence=stored.evidence;
   if(typeof evidence==='string'){try{evidence=JSON.parse(evidence);}catch{evidence={};}}
   const source=String(stored.source??'').toUpperCase();
-  const dashboardProof=source==='ZIZOBET_DASHBOARD'&&evidence?.source==='zizobet-dashboard';
-  if(home!==null&&away!==null&&home<=finalHome&&away<=finalAway&&
-     (source==='ZIZOBET'||dashboardProof))
+   const winbeastFeedConstructProof=source==='WINBEAST_FEEDCONSTRUCT'&&
+   evidence?.source==='winbeast-feedconstruct'&&evidence?.identityVerified===true;
+  if(home!==null&&away!==null&&home<=finalHome&&away<=finalAway&&winbeastFeedConstructProof)
    return {home,away,source,confirmedAt:stored.confirmed_at,
     firstSeenAt:stored.first_seen_at,evidence:evidence??{}};
  }
@@ -1413,9 +1427,9 @@ export async function loadVerifiedHalfTimeScore(matchId,result,{execute}={}){
     and f.kind=c.kind and f.active=true
    where c.match_id=$1 and c.kind='goal'
     and c.provider=any($2::text[]) and c.complete=true and c.confirmed_at is not null
-   order by case c.provider when 'zizobet' then 0 else 1 end,
+   order by case c.provider when 'winbeast-feedconstruct' then 0 else 1 end,
     f.minute,f.seconds nulls last,f.provider_event_id`,[
-    id,['zizobet']
+    id,['winbeast-feedconstruct']
    ]);
  const groups=new Map();
  for(const row of rows){
@@ -1462,8 +1476,8 @@ export async function loadVerifiedHalfTimeScore(matchId,result,{execute}={}){
   }
   if(usable)valid.push({provider,home,away});
  }
- const primary=valid.find(item=>item.provider==='zizobet');
- if(primary)return {home:primary.home,away:primary.away,source:'ZIZOBET_EVENT_TIMELINE'};
+ const primary=valid.find(item=>item.provider==='winbeast-feedconstruct');
+ if(primary)return {home:primary.home,away:primary.away,source:'WINBEAST_FEEDCONSTRUCT_EVENT_TIMELINE'};
  return null;
 }
 
@@ -1489,6 +1503,15 @@ function freezeRelativeNextGoal(line){
  */
 export async function gradeStoredEventContract(line,result,{execute,canonicalState=null}={}){
  line=freezeRelativeNextGoal(line);
+ const contract=line?.live_contract;
+ // Kokosa does not offer player props. Historical scorer identity is retained
+ // for match display/audit only and can never authorize a financial selection.
+ if(contract?.kind==='player-goal'||contract?.playerId!=null||contract?.playerName!=null||
+    contract?.player!=null||/player|scorer|anytime goalscorer|first goalscorer/i.test(
+     String(line?.market_name??line?.marketName??'')))return null;
+ const contractSource=String(result?.source??'').toUpperCase();
+ if(contractSource&&!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(contractSource))return null;
+ const frozenContract=line?.live_contract;
  const market=String(line?.market_name??'').trim();
  if(/^full[\s.-]*time[\s:.-]*(?:1up|2up|3up)$/i.test(market)){
   const home=Number(result?.home_score),away=Number(result?.away_score);
@@ -1511,109 +1534,17 @@ export async function gradeStoredEventContract(line,result,{execute,canonicalSta
     !(line.live_contract.event==='corner'&&line.live_contract.half))
   return gradeHandicapContract(line.live_contract,result);
  const c=line?.live_contract;
- const primary=await gradeSingleEventProvider(line,result,{execute,provider:'zizobet'});
- if(primary!==null){
-  if(result&&c?.event){
+ const resultSource=String(result?.source??'').toUpperCase();
+ if(resultSource==='WINBEAST_FEEDCONSTRUCT'){
+  // Only the reconciled Winbeast score + FeedConstruct chronology is accepted.
+  // A combined yellow-red dismissal keeps every card selection in manual review.
+  if(c?.event==='card'&&result?.event_evidence?.hasYellowRed===true)return null;
+  const verified=await gradeSingleEventProvider(line,result,{execute,provider:'winbeast-feedconstruct'});
+  if(['WON','LOST','VOID'].includes(verified)){
    result._settlementEventSources??={};
-   result._settlementEventSources[c.event]=['zizobet'];
+   result._settlementEventSources[c?.event??'event']=['winbeast-feedconstruct'];
   }
-  return primary;
+  return verified;
  }
- // A present native Zizobet period-corner breakdown is authoritative. If it
- // is malformed or contradicts the final counters, a secondary timeline must
- // not overrule that conflict.
- const resultStats=typeof result?.statistics==='string'?(()=>{
-  try{return JSON.parse(result.statistics);}catch{return null;}
- })():result?.statistics;
- const officialPeriodCorner=c?.event==='corner'&&(
-  ['half-total','half-exact-count','half-parity','corner-comparison'].includes(c.kind)||
-  c.kind==='score-handicap'&&[1,2].includes(c.half));
- if(officialPeriodCorner&&String(result?.source??'').toUpperCase()==='ZIZOBET'&&
-    resultStats?.cornerPeriods!=null)return null;
- // Grade the primary Zizobet Timeline first. If it cannot prove this market,
-// the bookmaker's own Dashboard chronology is the next authority. Individual
-// Dashboard deltas are usable only after a stable follow-up snapshot; the
-// contract grader still waits for a closed scope before negative decisions.
-const {rows:primaryTimelineState}=await execute(
- "select timeline_available,timeline_complete,timeline_truncated from app_match_event_source_state where match_id=$1 and provider='zizobet'",
- [line.match_id]);
-const primaryTimeline=primaryTimelineState[0];
-if(c&&['goal','corner','card','foul'].includes(c.event)&&
-   !String(c.kind??'').startsWith('player-')&&typeof execute==='function'){
- const dashboardCount=await gradeDashboardFinalCount(line,result,{execute,canonicalState});
- if(['WON','LOST','VOID'].includes(dashboardCount)){
-  result._settlementEventSources??={};
-  result._settlementEventSources[c.event]=['zizobet-dashboard-final-counters'];
-  return dashboardCount;
- }
- const coverage=(await execute(`select complete,confirmed_at
-  from app_match_event_coverage
-  where match_id=$1 and provider='zizobet-dashboard' and kind=$2`,
-  [line.match_id,c.event])).rows[0];
- if(coverage?.confirmed_at!=null){
-  const dashboard=await gradeSingleEventProvider(line,result,{execute,provider:'zizobet-dashboard'});
-  if(['WON','LOST','VOID'].includes(dashboard)){
-   if(result&&c.event){
-    result._settlementEventSources??={};
-    result._settlementEventSources[c.event]=['zizobet-dashboard'];
-   }
-   return dashboard;
-  }
- }
-}
-// A merely present primary timeline is not proof of completeness. A truncated
-// or unfinished Zizobet list must allow a separately validated historical source
-// to fill the missing chronology; otherwise one partial response blocks recovery.
-if(primaryTimeline?.timeline_available===true&&
-   primaryTimeline?.timeline_complete===true&&primaryTimeline?.timeline_truncated!==true)return null;
- // If Zizobet cannot prove a period/sequence contract from its own event list,
- // the separately verified historical provider timeline may do so. That
- // alternate chronology must independently reconcile to the same FT totals;
- // facts from different providers are never merged.
- // Never combine two different event sequences. A complete secondary-provider
- // timeline may stand in for a missing/incomplete Zizobet chronology only after
- // it is validated against this fixture's final score and any available FT counters.
- const historicalGoalKinds=new Set([
-  // Supported non-player goal chronology contracts. Player markets remain
-  // excluded by the offer policy and are never enabled by this fallback.
-  'sequence','window','interval-result','interval-leader','window-total',
-  'window-first-event','last-event','nth-time','team-nth-time','lead-up','race',
-  'half-first-event','half-last-event','half-race','half-next-event'
- ]);
- if(!result||!c||typeof execute!=='function'||
-    !(['corner','card'].includes(c.event)||
-      c.event==='goal'&&historicalGoalKinds.has(c.kind)))return null;
- const review=result?.statistics_review??{};
- const conflictField=c.event==='corner'?'corners':c.event==='card'?'cards':null;
- if(conflictField&&(
-    review.conflicts?.[conflictField]||
-    c.event==='card'&&c.cardColor&&review.conflicts?.[String(c.cardColor).toLowerCase()]))return null;
- const totals=c.event==='goal'?[result?.home_score,result?.away_score]:
-  c.event==='corner'?[result?.corners_home,result?.corners_away]:
-   [result?.cards_home,result?.cards_away];
- const validTotal=value=>value!=null&&Number.isSafeInteger(Number(value))&&Number(value)>=0;
- const eligibleProviders=[...HISTORICAL_TIMED_EVENT_PROVIDERS];
- const {rows}=await execute(`select provider from app_match_event_coverage
-  where match_id=$1 and kind=$2 and provider=any($3::text[])
-    and complete=true and confirmed_at is not null
-    and ($4::int is null or count_home=$4)
-    and ($5::int is null or count_away=$5)
-  order by provider`,
- [line.match_id,c.event,eligibleProviders,
-  validTotal(totals[0])?Number(totals[0]):null,
-  validTotal(totals[1])?Number(totals[1]):null]);
- const verdicts=[];
- for(const row of rows){
-  const provider=String(row.provider);
-  const verdict=await gradeSingleEventProvider(line,result,{execute,provider});
-  if(['WON','LOST','VOID'].includes(verdict))verdicts.push({provider,status:verdict});
- }
- const unique=[...new Set(verdicts.map(item=>item.status))];
- if(unique.length!==1)return null;
- if(result){
-  result._settlementEventSources??={};
-  result._settlementEventSources[c.event]=verdicts
-   .filter(item=>item.status===unique[0]).map(item=>item.provider);
- }
- return unique[0];
+ return null;
 }

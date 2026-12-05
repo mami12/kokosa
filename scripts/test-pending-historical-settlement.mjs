@@ -24,10 +24,16 @@ const db=new PGlite();
 try{
  await db.exec(LEDGER_SQL);
  const query=(sql,params=[])=>db.query(sql,params);
+ // The production event-evidence store creates this table lazily. This
+ // isolated PGlite fixture initializes it before the pending-line audit query.
+ await query(`create table if not exists app_match_event_evidence(
+  match_id bigint primary key,payload jsonb not null,
+  observed_at timestamptz not null default now()
+ )`);
  const player=(await query("insert into app_user(username,password_hash,balance) values('historical-pending-reasons','isolated',1000) returning id")).rows[0].id;
  const ticket=(await query("insert into app_ticket(user_id,stake,total_odds,potential_payout,status) values($1,10,2,20,'PENDING') returning id",[player])).rows[0].id;
  const matchId=89917743;
- await query("insert into app_match_result(match_id,home_team,away_team,home_score,away_score,corners_home,corners_away,cards_home,cards_away,source) values($1,'Home','Away',1,0,2,1,1,0,'RECOVERY')",[matchId]);
+ await query("insert into app_match_result(match_id,home_team,away_team,home_score,away_score,corners_home,corners_away,cards_home,cards_away,source) values($1,'Home','Away',1,0,2,1,1,0,'WINBEAST_FEEDCONSTRUCT')",[matchId]);
  const original={version:1,kind:'sequence',event:'corner',target:2,side:'home'};
  const missingResultMatch=89917744;
  const secondTicket=(await query("insert into app_ticket(user_id,stake,total_odds,potential_payout,status) values($1,10,2,20,'PENDING') returning id",[player])).rows[0].id;
@@ -43,7 +49,7 @@ try{
  const timestamp=new Date();
  await query(`insert into app_match_event_coverage
  (match_id,provider,kind,through_minute,count_home,count_away,complete,observed_at,confirmed_at)
- values($1,'apifootball','corner',91,2,1,true,$2,$2)`,[matchId,timestamp]);
+ values($1,'winbeast-feedconstruct','corner',91,2,1,true,$2,$2)`,[matchId,timestamp]);
  let supplied=null;
  let result=await settleVerifiedEventFacts({
   runQuery:query,

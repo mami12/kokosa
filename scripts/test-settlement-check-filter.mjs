@@ -106,12 +106,14 @@ assert.match(collectorSource,/if\(!isAllowedTotalLine\(o\)\|\|o\.price==null&&o\
 console.log('PASS only half-step Over/Under totals survive for goals, corners, cards and fouls on board and settlement reads');
 console.log('PASS settlement-check fetches full markets for both selected fixtures');
 const serverSource=fs.readFileSync(new URL('../server/index.mjs',import.meta.url),'utf8');
-assert.match(serverSource,/scheduleLiveMilestoneSettlement\(payload\?\.matchId\)/,
- 'a durable Zizobet Dashboard update immediately triggers match-scoped milestone grading');
-assert.match(serverSource,/scheduleLiveMilestoneSettlement\(info\.matchId\)/,
- 'a newly archived live chronology immediately triggers match-scoped milestone grading');
+assert.match(serverSource,/scheduleLiveMilestoneSettlement\(matchId\)/,
+ 'a changed Winbeast + FeedConstruct sporting frame triggers match-scoped milestone grading');
+assert.doesNotMatch(serverSource,/scheduleLiveMilestoneSettlement\(payload\?\.matchId\)/,
+ 'Zizobet Dashboard updates cannot trigger settlement');
 assert.match(serverSource,/settleLiveMatchMilestones/,
- 'the primary-feed callback uses the early settlement path rather than waiting for FT');
+ 'the verified sporting-provider callback uses the early settlement path rather than waiting for FT');
+assert.match(serverSource,/source:'winbeast-feedconstruct'/,
+ 'push notifications are generated from the verified sporting-provider source');
 const betsSource=fs.readFileSync(new URL('../server/ledger/bets.mjs',import.meta.url),'utf8');
 assert.match(betsSource,/createSettlementCheckSinglesPlacer/,
  'bulk settlement-check placement must be available to the admin route');

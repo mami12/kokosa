@@ -166,7 +166,7 @@ try{
  };
  await run(
   'insert into app_match_result(match_id,home_team,away_team,home_score,away_score,half_home_score,half_away_score,corners_home,corners_away,cards_home,cards_away,source,statistics) values($1,$2,$3,2,1,1,0,6,4,2,1,$4,$5::jsonb)',
-  [matchId,home,away,'ADMIN',JSON.stringify(statistics)]
+   [matchId,home,away,'WINBEAST_FEEDCONSTRUCT',JSON.stringify(statistics)]
  );
 
  const stamp=new Date('2026-11-27T12:30:00Z');
@@ -195,16 +195,40 @@ try{
   for(const [id,team,minute,phase,color] of rows){
    await run(
     'insert into app_match_event_fact(match_id,provider,provider_event_id,kind,team,minute,seconds,card_color,phase,active) values($1,$2,$3,$4,$5,$6,$7,$8,$9,true)',
-    [matchId,'zizobet',id,kind,team,minute,minute*60+12,color,phase]
+    [matchId,'winbeast-feedconstruct',id,kind,team,minute,minute*60+12,color,phase]
    );
   }
   const homeCount=rows.filter(row=>row[1]==='home').length;
   const awayCount=rows.filter(row=>row[1]==='away').length;
   await run(
    'insert into app_match_event_coverage(match_id,provider,kind,through_minute,count_home,count_away,complete,observed_at,confirmed_at,card_colors_verified) values($1,$2,$3,90,$4,$5,true,$6,$6,$7)',
-   [matchId,'zizobet',kind,homeCount,awayCount,stamp,kind==='card']
+   [matchId,'winbeast-feedconstruct',kind,homeCount,awayCount,stamp,kind==='card']
   );
  }
+
+ const verifiedEvidence={
+  source:'winbeast-feedconstruct',
+  dualSourceVerified:true,mappingVerified:true,fixtureIdentityVerified:true,
+  scoreVerified:true,complete:true,settlementEligible:true,
+  reconciliation:{status:'MATCH'},matchStatus:'FINISHED',timelineComplete:true,
+  score:{home:2,away:1},
+  counts:{
+   goal:{home:2,away:1},corner:{home:6,away:4},
+   card:{home:2,away:1},yellow:{home:2,away:1},red:{home:0,away:0}
+  },
+  coverage:{goalsThrough:90,cornersThrough:90,cardsThrough:90},
+  cardsReconciled:true,cardColorsVerified:true,hasYellowRed:false,
+  events:Object.entries(events).flatMap(([type,rows])=>rows.map(([id,team,minute,phase,color])=>({
+   id,type,team,minute,seconds:minute*60+12,phase,
+   ...(color?{cardColor:color}:{})
+  })))
+ };
+ await run(`create table if not exists app_match_event_evidence(
+  match_id bigint primary key,payload jsonb not null,
+  observed_at timestamptz not null default now()
+ )`);
+ await run('insert into app_match_event_evidence(match_id,payload) values($1,$2::jsonb)',
+  [matchId,JSON.stringify(verifiedEvidence)]);
 
  for(const [index,item] of cases.entries()){
   const ticketId=randomUUID(),lineId=randomUUID();
@@ -238,7 +262,7 @@ try{
   if(item.expected==='PENDING')assert.equal(audit,undefined,'Pending quote must not create a settlement audit or wallet credit');
   else{
    assert.equal(audit.status,item.expected,'Audited financial decision: '+item.name);
-   assert.match(String(audit.source).toUpperCase(),/(?:^|\+)(?:ADMIN|ZIZOBET)(?:\+|$)/,'Settlement audit source retains explicit primary authority');
+    assert.match(String(audit.source).toUpperCase(),/(?:^|\+)(?:ADMIN|WINBEAST_FEEDCONSTRUCT)(?:\+|$)/,'Settlement audit source records verified sporting evidence, not bookmaker event data');
   }
  }
  const wins=cases.filter(item=>item.expected==='WON').length;
@@ -253,7 +277,7 @@ try{
  assert.equal(retry.settled,0,'Retry does not settle or pay any ticket twice');
  assert.equal(Number((await run('select balance from app_user where id=$1',[userId])).rows[0].balance),expectedBalance);
  assert.equal((await run("select count(*)::int as n from app_transaction where user_id=$1 and type='BET_WON'",[userId])).rows[0].n,wins);
- console.log('PASS '+expectedResolved+' actual Zizobet quote-to-contract-to-ticket settlement cases across goals, corners, cards, intervals, halves, combos, mixed and other markets; unknown contract stayed PENDING and payouts were idempotent');
+ console.log('PASS '+expectedResolved+' Zizobet market-quote to Winbeast + FeedConstruct settlement cases across goals, corners, cards, intervals, halves, combos and mixed markets; unknown contract stayed PENDING and payouts were idempotent');
 }finally{
  pool.query=original.query;pool.connect=original.connect;
  await db.close();

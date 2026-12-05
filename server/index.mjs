@@ -814,6 +814,66 @@ async function applyInfoFromFeed(info) {
   return updated;
 }
 
+// The bookmaker feed contributes fixture identity and prices only. Live score,
+// clock and event chronology are published from the verified sporting pair.
+statsProviders.setSportingEvidencePublisher?.(async(row,evidence,meta={})=>{
+ const matchId=Number(row?.match_id??row?.id);
+ if(!Number.isSafeInteger(matchId)||matchId<=0)return;
+ const events=(evidence.events??[]).map(event=>({
+  id:String(event.id??''),type:event.type==='card'
+   ?(event.cardColor==='yellow'?'yellow_card':event.cardColor==='red'?'red_card':'card')
+   :event.type==='yellow_red'?'yellow_red_card':event.type,
+  team:event.team,minute:event.minute,injury:Number(event.injury??0),
+  seconds:event.seconds==null?null:Number(event.seconds),
+  phase:event.phase??null,player:event.player??null,
+  cardColor:event.cardColor??null,source:'winbeast-feedconstruct'
+ }));
+ const info={
+  matchId,source:'WINBEAST_FEEDCONSTRUCT',
+  homeScore:Number(evidence.score.home),awayScore:Number(evidence.score.away),
+  ...(Number.isFinite(evidence.clock)?{matchTimeMs:Math.round(Number(evidence.clock)*60000),
+    matchTimeHasSeconds:true,providerClockAt:evidence.observedAt}:{}),
+  feedStatus:evidence.matchStatus==='FINISHED'?'FT':'LIVE',
+  events
+ };
+ const updated=await applyMatchInfo(info);
+ if(updated&&!isSyntheticFootballMatch(updated)&&!overrides.isMatchHidden(updated)){
+  emitScopedMatchInfo(io,matchId,{...info,...updated,events,
+   at:new Date().toISOString(),stats:statsFromRow(updated),
+   syncStream:feedStreamId,syncSequence:++matchInfoSequence});
+ }
+ const previousEvents=Array.isArray(meta.previousEvidence?.events)?meta.previousEvidence.events:[];
+ const count=(rows,type,team,color=null)=>rows.filter(event=>
+  event.team===team&&(event.type===type||
+   (type==='card'&&event.type==='yellow_red'))&&
+  (color==null||(event.cardColor??(event.type==='yellow_red'?'red':null))===color)).length;
+ const changes=[];
+ for(const event of meta.newEvents??[]){
+  const kind=event.type==='goal'?'goal':event.type==='corner'?'corner':
+   ['card','yellow_red'].includes(event.type)?'card':null;
+  if(!kind)continue;
+  const cardColor=kind==='card'?(event.type==='yellow_red'?'red':event.cardColor):null;
+  if(kind==='card'&&!['yellow','red'].includes(String(cardColor??'')))continue;
+  const beforeCount=count(previousEvents,kind,event.team,cardColor);
+  const afterCount=count(evidence.events??[],kind,event.team,cardColor);
+  if(afterCount<=beforeCount)continue;
+  changes.push({kind,team:event.team,cardColor,beforeCount,afterCount,
+   delta:afterCount-beforeCount});
+ }
+ if(changes.length){
+  const clock=Number(evidence.clock);
+  const observedClock=Number.isFinite(clock)?{
+   minute:Math.floor(clock),second:Math.max(0,Math.min(59,Math.floor((clock%1)*60)))
+  }:null;
+  trackBackground(sendDashboardPushNotifications({
+   source:'winbeast-feedconstruct',matchId,homeTeam:row.home,awayTeam:row.away,
+   observedAt:evidence.observedAt,observedClock,phase:evidence.phase??null,
+   score:evidence.score,changes
+  }).catch(error=>console.warn('[web-push] Winbeast + FeedConstruct notification:',matchId,error?.message)));
+ }
+ if(meta.changed) scheduleLiveMilestoneSettlement(matchId);
+});
+
 /**
  * The feed sends the clock and the score only in `match-info-snapshot` frames; the
  * periodic `match-info` deltas that follow carry neither. Coalescing a burst by
@@ -1287,13 +1347,24 @@ async function boot() {
     collector=startZizoFeed({
       pollMs:config.pollIntervalMs,
       onMatch:row=>{
-        // Lightweight registration only. External info refresh runs in its
-        // own bounded loop, not inside the odds/feed callback.
-        if(config.sportsProvider==='zizobet'){
-          statsProviders.observeMatch(row);
-          footballInformation.observeMatch(row);
+        // Keep only fixture/market identity from the bookmaker feed. Score,
+        // clock and sporting statistics are supplied by Winbeast + FeedConstruct.
+        const fixture={...row,home_score:null,away_score:null,score_at:null,
+          match_time_ms:null,clock_at:null,periods_score:[],stats:{},
+          raw:{...(row.raw??{})}};
+        for(const key of Object.keys(fixture)){
+          if(/^(?:home|away)?(?:score|clock|minute|second|stats|statistics|corners|cards|goals|fouls|shots|events|timeline)/i.test(key))
+            delete fixture[key];
         }
-        return upsertMatches([row]);
+        fixture.home_score=null;fixture.away_score=null;fixture.score_at=null;
+        fixture.match_time_ms=null;fixture.clock_at=null;fixture.periods_score=[];fixture.stats={};
+        for(const key of Object.keys(fixture.raw)){
+          if(/score|clock|minute|second|stat|corner|card|goal|foul|shot|event|timeline/i.test(key))
+            delete fixture.raw[key];
+        }
+        statsProviders.observeMatch(fixture);
+        footballInformation.observeMatch(fixture);
+        return upsertMatches([fixture]);
       },
       onOdds:rows=>{oddsBuffer.push(...rows);},
       onFixtureDiscovered:row=>{
@@ -1302,24 +1373,7 @@ async function boot() {
           footballInformation.observeMatch(row);
         }
       },
-      onHistoryConfirmed:info=>{
-        if(!ledgerReady||shuttingDown)return;
-        const confirmedKinds=Array.isArray(info?.kinds)?info.kinds:[];
-        if((Array.isArray(info?.events)&&info.events.length)||confirmedKinds.length){
-          trackBackground(confirmZizobetDashboardObservationsFromTimeline(info.matchId,
-            Array.isArray(info?.events)?info.events:[],{confirmedKinds})
-            .catch(error=>console.warn('[zizobet] confirmed Dashboard reconciliation:',info?.matchId,error?.message)));
-        }
-        const newlyConfirmed=Array.isArray(info?.newlyConfirmed)?info.newlyConfirmed:[];
-        const timelineChanged=info?.timelineChanged===true;
-        // Timeline-to-ledger reconciliation is an all-match archive operation.
-        // Only the financial follow-up remains ticket-scoped.
-        if(info?.needsTicketEvidence&&(newlyConfirmed.length||timelineChanged)){
-          scheduleLiveMilestoneSettlement(info?.matchId);
-          const kinds=Array.isArray(info?.kinds)?info.kinds.join(','):'event';
-          trackBackground(runSettlement(`confirmed Zizobet ${kinds} history for ${info?.matchId??'match'}`));
-        }
-      },
+      onHistoryConfirmed:()=>{},
       onMarketDefinitions:definitions=>{
         if(!ledgerReady||config.sportsProvider!=='zizobet')return;
         // Never block the provider refresh on a slow/offline database.
@@ -1327,50 +1381,18 @@ async function boot() {
           .then(()=>seedNativeMarketCatalog())
           .catch(error=>console.warn('[market archive] dictionary:',error.message)));
       },
-      onDashboardObservation:payload=>{
-        if(!ledgerReady||shuttingDown)return;
-        // Start OS push delivery from the provider's immediate counter delta.
-        // Do not make users wait for the observational DB archive to finish.
-        // The archive-triggered retry below remains as recovery for deltas
-        // discovered only from the durable snapshot; delivery keys deduplicate.
-        trackBackground(sendDashboardPushNotifications(payload)
-          .catch(error=>console.warn('[web-push] immediate Dashboard notification:',payload?.matchId,error?.message)));
-        // The durable snapshot is the canonical delta detector. It survives
-        // process restarts and gives admin, ticket-scoped enrichment and push
-        // notifications the exact same Dashboard changes.
-        scheduleZizobetDashboardArchive.schedule(payload?.matchId,async()=>{
-          let effectivePayload=payload;
-          try{
-            const archived=await archiveZizobetDashboardObservation(payload);
-            if(Array.isArray(archived?.changes))effectivePayload={...payload,changes:archived.changes};
-          }catch(error){
-            console.warn('[zizobet] Dashboard observation:',payload?.matchId,error?.message);
-          }
-          try{await statsProviders.observeDashboardIncident(effectivePayload);}
-          catch(error){console.warn('[stats] ticket-scoped incident trigger:',payload?.matchId,error?.message);}
-          // OS notifications are sent by the always-on server, independently of browser tabs.
-          trackBackground(sendDashboardPushNotifications(effectivePayload)
-            .catch(error=>console.warn('[web-push] Dashboard notification:',payload?.matchId,error?.message)));
-          scheduleLiveMilestoneSettlement(payload?.matchId);
-        });
-      },
+      onDashboardObservation:()=>{},
       onInfo:info=>{
-        // The browser must receive the provider frame without waiting for the
-        // observational DB archive. Persist the exact Timeline asynchronously;
-        // the financial path still requires independently reconciled evidence.
-        if(Array.isArray(info.events)&&info.events.length){
-          scheduleTimelineArchive(info.matchId,async()=>{
-            try{await archiveObservedZizobetTimeline(info.matchId,info.events);}
-            catch(error){console.warn('[zizobet] live frontend timeline archive:',info.matchId,error?.message);}
-            scheduleLiveMilestoneSettlement(info.matchId);
-          });
-        }
-        if(info.homeScore==null&&info.matchTimeMs==null){
-          trackBackground(Promise.resolve().then(()=>applyMatchInfo(info))
-            .catch(error=>console.warn('[zizobet] clock/stat frame apply:',info.matchId,error?.message)));
-          return;
-        }
-        infoBuffer.set(info.matchId,mergeInfo(infoBuffer.get(info.matchId),info));
+        // Zizobet may update bookmaker availability and broadcast metadata,
+        // but never score, clock, statistics or event chronology.
+        const oddsInfo={
+          matchId:info.matchId,
+          hasOpenOdds:info.hasOpenOdds,
+          broadcastUrl:info.broadcastUrl,
+          enabledOddsCount:info.enabledOddsCount
+        };
+        trackBackground(Promise.resolve().then(()=>applyMatchInfo(oddsInfo))
+          .catch(error=>console.warn('[zizobet] odds metadata apply:',info.matchId,error?.message)));
       },
       onStatus:s=>{oddsStatus={...oddsStatus,...s,provider:config.sportsProvider.toUpperCase()};io.emit('odds:socket',oddsStatus);},
       onCycle:async()=>{

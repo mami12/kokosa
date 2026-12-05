@@ -331,14 +331,14 @@ const confirmedGoalFacts={
 };
 const gradeNoNextGoal=async contract=>gradeStoredEventContract({
  id:'line-next-goal',match_id:7,live_contract:contract
- },{home_score:1,away_score:0,corners_home:0,corners_away:0,cards_home:0,cards_away:0},
+ },{source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:0,corners_home:0,corners_away:0,cards_home:0,cards_away:0},
  {execute:async()=>({rows:[confirmedGoalFacts]})});
 assert.equal(await gradeNoNextGoal({version:1,kind:'sequence',event:'goal',target:2,side:'home'}),
- 'LOST','Stored Zizobet event facts must settle Next Goal Home as LOST when FT has no second goal');
+ 'LOST','Verified Winbeast + FeedConstruct facts settle Next Goal Home as LOST when FT has no second goal');
 assert.equal(await gradeNoNextGoal({version:1,kind:'sequence',event:'goal',target:2,side:'away'}),
- 'LOST','Stored Zizobet event facts must settle Next Goal Away as LOST when FT has no second goal');
+ 'LOST','Verified Winbeast + FeedConstruct facts settle Next Goal Away as LOST when FT has no second goal');
 assert.equal(await gradeNoNextGoal({version:1,kind:'sequence',event:'goal',target:2,side:'none',noneOffered:true}),
- 'WON','Stored Zizobet event facts must settle the quoted No Goal outcome as WON');
+ 'WON','Verified Winbeast + FeedConstruct facts settle the quoted No Goal outcome as WON');
 
 // Older accepted tickets may contain stale sequence=1 despite their immutable
 // acceptance snapshot already showing 0:1. Rebase only a bare relative Next Goal.
@@ -350,7 +350,7 @@ const gradeFrozenNextGoal=async side=>gradeStoredEventContract({
   isLive:true,scoreHome:0,scoreAway:1,counters:{goal:{home:0,away:1}}
  }},
  live_contract:{version:1,kind:'sequence',event:'goal',target:1,side,noneOffered:true}
-},{home_score:0,away_score:1,corners_home:0,corners_away:0,cards_home:0,cards_away:0},
+},{source:'WINBEAST_FEEDCONSTRUCT',home_score:0,away_score:1,corners_home:0,corners_away:0,cards_home:0,cards_away:0},
  {execute:async(_sql,args)=>{
   assert.equal(args[7],2,'Relative Next Goal queries goal #2 from the accepted 0:1 snapshot');
   return {rows:[staleNextGoalFacts]};
@@ -364,7 +364,7 @@ const extraTimeGoalFacts={...confirmedGoalFacts,count_home:0,count_away:1,home:0
  normal_home:0,normal_away:0,phase_ambiguous:false,nth_team:null,nth_minute:null,nth_same_time:null};
 const gradeNoRegulationGoal=async contract=>gradeStoredEventContract({
  id:'line-next-goal-extra-time',match_id:8,live_contract:contract
- },{home_score:0,away_score:1,corners_home:0,corners_away:0,cards_home:0,cards_away:0},
+ },{source:'WINBEAST_FEEDCONSTRUCT',home_score:0,away_score:1,corners_home:0,corners_away:0,cards_home:0,cards_away:0},
  {execute:async(sql,args)=>{
   assert.match(sql,/normal_ordered/);
   assert.match(sql,/phase_order/);
@@ -381,7 +381,7 @@ const teamNthFacts={...confirmedGoalFacts,count_home:1,count_away:1,home:1,away:
  team_nth_minute:72,team_nth_same_time:1};
 const gradeTeamNth=async(contract,facts=teamNthFacts)=>gradeStoredEventContract({
  id:'line-team-goal-time',match_id:8,live_contract:contract
- },{home_score:1,away_score:1,corners_home:0,corners_away:0,cards_home:0,cards_away:0},
+ },{source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:1,corners_home:0,corners_away:0,cards_home:0,cards_away:0},
  {execute:async()=>({rows:[facts]})});
 const awayGoalTime={version:1,kind:'team-nth-time',event:'goal',target:1,
  side:'away',choice:'range',from:60,to:75};
@@ -392,17 +392,17 @@ assert.equal(await gradeTeamNth({...awayGoalTime,from:30,to:60}),'LOST',
 assert.equal(await gradeTeamNth(awayGoalTime,{...teamNthFacts,team_nth_minute:null,
  through_minute:90}), 'LOST',
  'A fully covered match with no next team goal loses the time selection');
-const redCardFacts={...confirmedGoalFacts,count_home:0,count_away:1,home:0,away:1,total:1,
+const redCardFacts={...confirmedGoalFacts,count_home:0,count_away:1,home:0,away:1,total:1,normal_home:0,normal_away:1,
  color_window_count:1,color_total:1,card_colors_verified:true};
-const gradeSendingOff=async(contract,facts,result={home_score:0,away_score:0,
+const gradeSendingOff=async(contract,facts,result={source:'WINBEAST_FEEDCONSTRUCT',home_score:0,away_score:0,
  corners_home:0,corners_away:0,cards_home:0,cards_away:1})=>gradeStoredEventContract({
  id:'line-sending-off',match_id:9,live_contract:contract
- },result,{execute:async()=>({rows:[facts]})});
+ },{source:'WINBEAST_FEEDCONSTRUCT',...result},{execute:async()=>({rows:[facts]})});
 assert.equal(await gradeSendingOff(sendingOff,redCardFacts),'WON',
  'A verified red card proves Sending Off Yes');
 assert.equal(await gradeSendingOff({...sendingOff,choice:false},redCardFacts),'LOST');
 
-const noRedFacts={...confirmedGoalFacts,count_home:0,count_away:0,home:0,away:0,total:0,
+const noRedFacts={...confirmedGoalFacts,count_home:0,count_away:0,home:0,away:0,total:0,normal_home:0,normal_away:0,
  color_window_count:0,color_total:0,card_colors_verified:true,phase_ambiguous:false};
 assert.equal(await gradeSendingOff(sendingOff,noRedFacts,{home_score:0,away_score:0,
  corners_home:0,corners_away:0,cards_home:0,cards_away:0}),'LOST',
@@ -420,7 +420,7 @@ const homeLedThenLost={...confirmedGoalFacts,count_home:1,count_away:2,home:1,aw
  normal_home:1,normal_away:2,phase_ambiguous:false};
 const gradeLeadUp=async(contract,facts,result)=>gradeStoredEventContract({
  id:'line-lead-up',match_id:10,live_contract:contract
- },result,{execute:async()=>({rows:[facts]})});
+ },{source:'WINBEAST_FEEDCONSTRUCT',...result},{execute:async()=>({rows:[facts]})});
 const oneUpHome={version:1,kind:'lead-up',event:'goal',target:1,side:'home',baseline:{home:0,away:0}};
 assert.equal(await gradeLeadUp(oneUpHome,homeLedThenLost,
  {home_score:1,away_score:2,corners_home:0,corners_away:0,cards_home:0,cards_away:0}),'WON',
@@ -462,10 +462,10 @@ assert.equal(await gradeLeadUp(oneUpHome,{...extraTimeOnly,phase_ambiguous:true}
 
 const cornerFacts={...confirmedGoalFacts,count_home:2,count_away:1,home:2,away:1,total:3,
  window_home:2,window_away:1,window_first_team:'home',window_first_minute:22};
-const gradeCornerContract=async(contract,facts=cornerFacts,result={home_score:0,away_score:0,
+const gradeCornerContract=async(contract,facts=cornerFacts,result={source:'WINBEAST_FEEDCONSTRUCT',home_score:0,away_score:0,
  corners_home:2,corners_away:1,cards_home:0,cards_away:0})=>gradeStoredEventContract({
  id:'line-corner-interval',match_id:11,live_contract:contract
- },result,{execute:async()=>({rows:[facts]})});
+ },{source:'WINBEAST_FEEDCONSTRUCT',...result},{execute:async()=>({rows:[facts]})});
 assert.equal(await gradeCornerContract(firstCornerWindow),'WON',
  'First corner in a quoted interval is graded from the first corner inside that interval');
 assert.equal(await gradeCornerContract({...firstCornerWindow,side:'away'}),'LOST');
@@ -484,16 +484,16 @@ const offsideFacts={...confirmedGoalFacts,count_home:1,count_away:0,home:1,away:
 const gradeOffside=async(facts)=>gradeStoredEventContract({
  id:'line-offside-window',match_id:12,live_contract:offsideWindow
  },null,{execute:async()=>({rows:[facts]})});
-assert.equal(await gradeOffside(offsideFacts),'WON',
- 'A confirmed Zizobet offside inside the accepted minute window settles Over');
+assert.equal(await gradeOffside(offsideFacts),null,
+ 'Offside markets are unsupported and Zizobet event facts cannot settle them');
 assert.equal(await gradeOffside({...offsideFacts,count_home:0,home:0,total:0,
- window_count:0,through_minute:17}),'LOST',
- 'A fully covered one-minute offside window with no event settles Under/Over correctly');
+ window_count:0,through_minute:17}),null,
+ 'Offside markets stay unsupported even when a legacy timeline proves no event');
 
 const oddFacts={...cornerFacts,window_count:3};
 const gradeOdd=async(facts)=>gradeStoredEventContract({
  id:'line-odd-corners',match_id:13,live_contract:oddWindow
- },{home_score:0,away_score:0,corners_home:2,corners_away:1,cards_home:0,cards_away:0},
+ },{source:'WINBEAST_FEEDCONSTRUCT',home_score:0,away_score:0,corners_home:2,corners_away:1,cards_home:0,cards_away:0},
  {execute:async()=>({rows:[facts]})});
 assert.equal(await gradeOdd(oddFacts),'WON');
 assert.equal(await gradeOdd({...oddFacts,window_count:2}),'LOST',

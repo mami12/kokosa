@@ -6,8 +6,8 @@ import {gradeFromAcceptedCounters} from '../server/ledger/live-contract-rules.mj
 
 const placedAt='2026-11-30T18:00:00.000Z';
 const firstAt='2026-11-30T18:00:05.000Z';
-const secondAt='2026-11-30T18:00:12.000Z';
-const nowAt='2026-11-30T18:00:20.000Z';
+const secondAt='2026-11-30T18:05:12.000Z';
+const nowAt='2026-11-30T18:05:20.000Z';
 
 const raceContract={
  version:1,kind:'race',event:'card',cardColor:'yellow',
@@ -19,9 +19,14 @@ const intervalContract={
  threshold:0.5,choice:'over'
 };
 const frame={
- source:'zizobet-dashboard',dashboardObservation:true,
- cardColorsVerified:true,clock:76,phase:'first',
+ source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,correctionRevision:0,
+ cardColorsVerified:true,clock:76,phase:'second',
  observedClock:{minute:76,second:14},observedAt:firstAt,
+ events:[
+  {id:'yellow-before-window',type:'card',team:'home',minute:65,seconds:3905,phase:'second',cardColor:'yellow'},
+  {id:'red-in-window',type:'card',team:'home',minute:75,seconds:4510,phase:'second',cardColor:'red'},
+  {id:'yellow-in-window',type:'card',team:'home',minute:76,seconds:4574,phase:'second',cardColor:'yellow'}
+ ],hasYellowRed:false,yellowRedCardManualReview:false,
  teams:{
   card:{home:3,away:0},yellowCard:{home:2,away:0},redCard:{home:1,away:0}
  },
@@ -30,12 +35,16 @@ const frame={
 assert.equal(gradeFromAcceptedCounters(raceContract,frame),'WON');
 assert.equal(gradeFromAcceptedCounters(intervalContract,frame),'WON');
 
-// A market-wide Over is irreversibly WON when the current Dashboard counter
+// A market-wide Over is irreversibly WON when the current sporting-provider counter
 // crosses the line; an Under is irreversibly LOST. Neither waits for FT.
 const matchOver={version:1,kind:'over',event:'goal',threshold:2.5};
 const matchUnder={version:1,kind:'under',event:'goal',threshold:2.5};
-const scoreFrame={source:'zizobet-dashboard',dashboardObservation:true,clock:72,
- teams:{goal:{home:2,away:1}},counts:{goal:3},ended:false};
+const scoreFrame={source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,correctionRevision:0,clock:72,phase:'second',
+ teams:{goal:{home:2,away:1}},counts:{goal:3},events:[
+  {id:'goal-home-1',type:'goal',team:'home',minute:20,seconds:1205,phase:'first'},
+  {id:'goal-home-2',type:'goal',team:'home',minute:50,seconds:3005,phase:'second'},
+  {id:'goal-away-1',type:'goal',team:'away',minute:72,seconds:4325,phase:'second'}
+ ],ended:false};
 assert.equal(gradeFromAcceptedCounters(matchOver,scoreFrame),'WON');
 assert.equal(gradeFromAcceptedCounters(matchUnder,scoreFrame),'LOST');
 
@@ -45,8 +54,8 @@ assert.equal(gradeFromAcceptedCounters(matchUnder,scoreFrame),'LOST');
 const intervalUnder={version:1,kind:'window-total',event:'corner',from:60,to:70,
  entryClockMinute:65,entryBaseline:{home:1,away:0},threshold:0.5,choice:'under'};
 const intervalOver={...intervalUnder,choice:'over'};
-const unchangedWindow={source:'zizobet-dashboard',dashboardObservation:true,
- clock:66,teams:{corner:{home:1,away:0}},ended:false};
+const unchangedWindow={source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,correctionRevision:0,
+ clock:66,teams:{corner:{home:1,away:0}},events:[{id:'corner-baseline',type:'corner',team:'home',minute:65,seconds:3905,phase:'second'}],ended:false};
 assert.equal(gradeFromAcceptedCounters(intervalUnder,unchangedWindow),null,
  'An Under is not called a winner before its interval closes');
 assert.equal(gradeFromAcceptedCounters(intervalUnder,{...unchangedWindow,clock:71}),'WON',
@@ -96,7 +105,7 @@ const result=await createLiveSettlementPreviews({
    saved.set(args[0],JSON.parse(args[3]));
    return {rowCount:1};
   }
-  throw new Error('Unexpected SQL in Dashboard preview test: '+sql);
+  throw new Error('Unexpected SQL in sporting preview test: '+sql);
  }
 });
 assert.equal(result.proposed,4);
@@ -107,15 +116,17 @@ for(const [lineId,contract] of [
  ['line-over',matchOver],['line-under',matchUnder]
 ]){
  const payload=saved.get(lineId);
- assert.equal(payload.frame.source,'zizobet-dashboard');
- assert.equal(payload.frame.dashboardObservation,true,
-  'Preview must preserve the Dashboard marker required by second-poll verification');
+ assert.equal(payload.frame.source,'winbeast-feedconstruct');
+ assert.equal(payload.frame.mappingVerified,true);
+ assert.equal(payload.frame.scoreVerified,true);
+ assert.equal(payload.frame.timelineComplete,true,
+  'Preview requires the verified Winbeast + FeedConstruct sporting frame');
  const isTotal=lineId==='line-over'||lineId==='line-under';
  if(!isTotal){
   assert.equal(payload.frame.cardColorsVerified,true,
    'Preview must preserve the separately verified yellow/red counter flag');
-  assert.equal(payload.frame.phase,'first',
-   'Preview must preserve the half phase supplied by the Dashboard');
+  assert.equal(payload.frame.phase,'second',
+   'Preview must preserve the second-half phase supplied by the sporting provider');
   assert.deepEqual(payload.frame.observedClock,{minute:76,second:14});
  }
  const currentFrame=isTotal?{...scoreFrame,clock:72.5,observedAt:secondAt}:
@@ -127,7 +138,7 @@ for(const [lineId,contract] of [
   second_seen_at:secondAt,proposed_status:lineId==='line-under'?'LOST':'WON'
  },{now:Date.parse(nowAt)});
  assert.equal(decision,lineId==='line-under'?'LOST':'WON',
-  'A stable second Dashboard poll verifies Race, interval and match-total contracts');
+  'A stable second Winbeast + FeedConstruct poll verifies Race, interval and match-total contracts');
 }
 
 // The 45th minute is not automatically the second half. A 45+ first-half
@@ -137,7 +148,7 @@ const firstHalfRace={
  side:'home',baseline:{home:0,away:0}
 };
 assert.equal(gradeFromAcceptedCounters(firstHalfRace,{
- source:'zizobet-dashboard',dashboardObservation:true,
+ source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,correctionRevision:0,
  clock:45.7,phase:'first',teams:{corner:{home:2,away:1}},ended:false
  }),'WON');
 const secondHalfRace={
@@ -145,7 +156,7 @@ const secondHalfRace={
  side:'home',baseline:{home:3,away:2}
 };
 const secondHalfCounts={
- source:'zizobet-dashboard',dashboardObservation:true,
+ source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,correctionRevision:0,
  clock:45,phase:'second',teams:{corner:{home:5,away:3}},ended:false
 };
 assert.equal(gradeFromAcceptedCounters(secondHalfRace,secondHalfCounts),'WON',
@@ -154,4 +165,4 @@ assert.equal(gradeFromAcceptedCounters(secondHalfRace,{
  ...secondHalfCounts,phase:'first'
  }),null,'45+ first-half stoppage must not count as second-half activity');
 
-console.log('PASS Dashboard preview identity, yellow/red card intervals, Race to X and 45+ phase handling');
+console.log('PASS Winbeast + FeedConstruct preview identity, yellow/red card intervals, Race to X and 45+ phase handling');

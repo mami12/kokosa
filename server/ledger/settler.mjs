@@ -56,7 +56,6 @@ import {nativeZizobetContractRow} from './native-zizobet-contract.mjs';
 import {isWinningMethodMarket,gradeWinningMethod} from './winning-method.mjs';
 import {isBookingBetMarket,gradeBookingBet} from './bookingbet.mjs';
 import {verifyAutomaticSettlementBatch,AUTO_SETTLEMENT_HOLD_MS,AUTO_SETTLEMENT_RECHECK_MS,AUTO_SETTLEMENT_MAX_GAP_MS} from './auto-settlement-verification.mjs';
-import {reconcileZizobetDashboardFinalObservations,reconcileZizobetDashboardPenaltyResults} from './zizobet-dashboard-observations.mjs';
 import {
  isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin,
  isPenaltyShootoutTotalGoalsMarket,gradePenaltyShootoutTotalGoals
@@ -64,6 +63,12 @@ import {
 import {marketEvidenceRequirement,pendingEvidenceReason as resolvePendingEvidenceReason} from './market-evidence-requirements.mjs';
 import {isCardSettlementMarket,hasYellowRedCardManualReview,matchHasYellowRedCardTimelineMarker,YELLOW_RED_CARD_MANUAL_REVIEW,yellowRedCardReviewExistsSql} from './card-manual-review.mjs';
 
+const chronologyDependentEventKinds=new Set([
+ 'sequence','race','last-event','window','window-total','interval-result','interval-leader',
+ 'nth-time','team-nth-time','window-first-event','lead-up','half-first-event',
+ 'half-last-event','half-race','half-next-event','half-parity','half-exact-count',
+ 'corner-comparison','card-comparison','interval-handicap','multi-corners'
+]);
 const legacyHandicapResult=(line,result)=>{
  const saved=line?.live_contract?.kind==='score-handicap'?line.live_contract:null;
  // Historical generic "Handicap" rows contain no proof whether a draw
@@ -89,9 +94,9 @@ export function configureAutomaticSettlementDelay(options={}){
 const round = (n) => Number(Number(n).toFixed(2));
 const needsSecondaryStatisticReview=(line,result)=>{
  const source=String(result?.source??'').toUpperCase();
- // Zizobet is the settlement authority. Secondary-feed disagreement or a
- // missing secondary comparison must never veto its recorded final counters.
- if(source==='ZIZOBET'||source==='ADMIN'||(source==='FEED'&&result?._zizobetVerified===true))return false;
+ // Winbeast + FeedConstruct is the settlement authority. Supplemental
+ // provider disagreement must not veto its independently reconciled totals.
+ if(source==='WINBEAST_FEEDCONSTRUCT'||source==='ADMIN')return false;
  return statisticsNeedReview(line,result);
 };
 /**
@@ -892,8 +897,7 @@ function gradeFinalAggregateCornerTotal(line,result){
  const contract=fullTimeAggregateCornerContract(line);
  if(!contract)return undefined;
  const source=String(result?.source??'').toUpperCase();
- if(!['ZIZOBET','ADMIN'].includes(source)&&
-    !(source==='FEED'&&result?._zizobetVerified===true))return null;
+ if(!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(source))return null;
  let statistics=result?.statistics;
  if(typeof statistics==='string'){try{statistics=JSON.parse(statistics);}catch{statistics={};}}
  const periodKey=contract.period===1?'firstHalf':contract.period===2?'secondHalf':contract.period===3?'extraTime':contract.period===4?'penalties':contract.period===5?'afterExtraTime':'fullTime';
@@ -931,7 +935,15 @@ export function isAggregateStatisticSettlement(line,result){
 }
 
 export function hasRequiredSettlementEvidence(line, result) {
-  if(isCardSettlementMarket(line)&&(line?.yellow_red_card_manual_review===true||line?.yellowRedCardManualReview===true||hasYellowRedCardManualReview(result)))return false;
+  const finalSource=String(result?.source??'').toUpperCase();
+  if(!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(finalSource))return false;
+  if(isCardSettlementMarket(line)&&(
+    line?.yellow_red_card_manual_review===true||line?.yellowRedCardManualReview===true||
+    hasYellowRedCardManualReview(result)||
+    String(result?.source??'').toUpperCase()==='WINBEAST_FEEDCONSTRUCT'&&
+     (result?.statistics?.cardReviewRequired===true||
+      result?.event_evidence?.cardsReconciled!==true)
+  ))return false;
   if(String(result?.source??'').toUpperCase()==='FEED'&&settlementStatisticFields(line).length&&!result?._zizobetVerified)return false;
   // A native quote awaiting rule review must never be graded by a
   // coincidentally similar legacy market-name fallback.
@@ -978,10 +990,11 @@ export function hasRequiredSettlementEvidence(line, result) {
   if(isParityLikeMarket(line))return gradeParityMarket(line,result)!==null;
   if(isHandicapMarket(line))return legacyHandicapResult(line,result)!==null;
   // A final aggregate card count cannot tell red from yellow cards.
-  // Zizobet is the declared settlement authority. A missing secondary-provider
-  // comparison must not hold a verified Zizobet final corner/statistics result
-  // in PENDING; secondary feeds are enrichment only, not payout vetoes.
-  if(String(result?.source??'').toUpperCase()!=='ZIZOBET'&&statisticsNeedReview(line,result))return false;
+  // Winbeast + FeedConstruct are the only automated sporting evidence pair.
+  // Supplemental feeds may enrich display fields but cannot authorize payouts
+  // or replace missing primary-provider event/statistic proof.
+  if(!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(String(result?.source??'').toUpperCase())&&
+     statisticsNeedReview(line,result))return false;
   if (Array.isArray(line.builder_legs)) return line.builder_legs.every(leg => hasRequiredSettlementEvidence(leg, result));
   if (needsEvents(line)&&!isStatisticMarket(line)) return ['WON','LOST','VOID'].includes(gradeEventLine(line,result));
   if (isStatisticMarket(line)) return hasStatisticEvidence(line,result);
@@ -1094,6 +1107,8 @@ export function gradeVerifiedHeldNativeFinalRule(line,result){
 }
 
 export function gradeLine(line, result) {
+  const finalSource=String(result?.source??'').toUpperCase();
+  if(finalSource&&!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(finalSource))return null;
   if(isCardSettlementMarket(line)&&(line?.yellow_red_card_manual_review===true||line?.yellowRedCardManualReview===true||hasYellowRedCardManualReview(result)))return null;
   if(String(result?.source??'').toUpperCase()==='FEED'&&settlementStatisticFields(line).length&&!result?._zizobetVerified)return null;
   if(line?.accepted_contract?.settlementHold)
@@ -1661,7 +1676,7 @@ export async function recalcTicket(ticketId, { database = pool } = {}) {
     // conflicting provider frame because the original match pass was aborted.
     await client.query(`update app_match_result r set settled_at=coalesce(r.settled_at,now())
       where r.match_id in (select match_id from app_ticket_line where ticket_id=$1)
-        and r.source in ('ZIZOBET','ADMIN')
+        and r.source in ('ZIZOBET','ADMIN','WINBEAST_FEEDCONSTRUCT')
         and not exists(select 1 from app_ticket_line l where l.match_id=r.match_id and l.status='PENDING')`, [ticketId]);
     await client.query('commit');
     return { ticketId, status, payout };
@@ -1830,6 +1845,8 @@ export function firstHalfScoreOnly(line){
 export function gradeAtVerifiedHalfTime(line,half){
  if(isPlayerOfferMarket(line)||line?.accepted_contract?.settlementHold)return null;
  if(!firstHalfScoreOnly(line)||half?.confirmed_at==null)return null;
+ const cardsReconciled=half?.evidence?.cardsReconciled===true;
+ if(isCardSettlementMarket(line)&&!cardsReconciled)return null;
  // A live half-time quote taken AFTER the HT result was already archived
  // must never receive an automatic payout from that known past result.
  if(line?.placed_at!=null&&half?.first_seen_at!=null&&
@@ -1841,10 +1858,11 @@ export function gradeAtVerifiedHalfTime(line,half){
  // Synthetic HT-only context for the vetted score and aggregate-stat subset.
  // It never enters app_match_result or a full-time audit.
  const halfStatistics=typeof half.statistics==='string'?JSON.parse(half.statistics||'{}'):(half.statistics??{});
- const result={source:'ZIZOBET',home_team:half.home_team,away_team:half.away_team,
+ const result={source:'WINBEAST_FEEDCONSTRUCT',home_team:half.home_team,away_team:half.away_team,
   home_score:home,away_score:away,half_home_score:home,half_away_score:away,
   corners_home:halfStatistics.corners?.home??null,corners_away:halfStatistics.corners?.away??null,
-  statistics:{...halfStatistics,periods:{firstHalf:halfStatistics}}};
+  statistics:{...halfStatistics,cardReviewRequired:isCardSettlementMarket(line)&&!cardsReconciled,periods:{firstHalf:halfStatistics}},
+  event_evidence:{cardsReconciled,hasYellowRed:half?.evidence?.hasYellowRed===true}};
  let status;
  if(line.live_contract?.kind==='period-goal-total')
   status=gradePeriodGoalTotal(line.live_contract,result);
@@ -1861,7 +1879,7 @@ export function gradeAtVerifiedHalfTime(line,half){
   const teams={goal:{home,away},corner:pair(halfStatistics.corners),
    card:cards,yellowCard:yellow,redCard:red,foul:pair(halfStatistics.fouls)};
   status=gradeFromAcceptedCounters(line.live_contract,{
-   source:'ZIZOBET',clock:45,phase:'halftime',halfTimeConfirmed:true,
+   source:'WINBEAST_FEEDCONSTRUCT',clock:45,phase:'halftime',halfTimeConfirmed:true,
    teams,cardColorsVerified:Boolean(yellow&&red),ended:false
   });
  }else status=gradeLine(line,result);
@@ -1881,12 +1899,12 @@ export async function settleVerifiedHalftimes({
  runQuery=query,update=updatePendingLine,recalc=recalcTicket
 }={}){
  const rows=await nextHalfTimeLines(runQuery,[
-  'select l.*,t.placed_at,h.home_team,h.away_team,h.half_home_score,h.half_away_score,h.statistics,h.confirmed_at,h.first_seen_at,h.source as halftime_source,h.evidence as halftime_evidence',
+  'select l.*,t.placed_at,h.home_team,h.away_team,h.half_home_score,h.half_away_score,h.statistics,h.confirmed_at,h.observed_at,h.signature_first_seen_at as first_seen_at,h.signature_first_seen_at,h.source as halftime_source,h.evidence as halftime_evidence',
   'from app_ticket_line l',
   'join app_ticket t on t.id=l.ticket_id',
   'join app_match_half_result h on h.match_id=l.match_id',
-  "where l.status='PENDING' and t.status='PENDING' and h.source in ('ZIZOBET','ZIZOBET_DASHBOARD') and h.confirmed_at is not null and t.placed_at < h.first_seen_at",
-  "and ((h.source='ZIZOBET' and exists(select 1 from app_match_snapshot s where s.match_id=h.match_id and s.snapshot->'raw'->>'provider'='ZIZOBET' and s.snapshot->'periods_score'->0->>'t1'=h.half_home_score::text and s.snapshot->'periods_score'->0->>'t2'=h.half_away_score::text)) or (h.source='ZIZOBET_DASHBOARD' and h.evidence->>'source'='zizobet-dashboard'))",
+  "where l.status='PENDING' and t.status='PENDING' and h.source='WINBEAST_FEEDCONSTRUCT' and h.confirmed_at is not null and h.observed_at>=h.signature_first_seen_at+interval '5 minutes' and t.placed_at<h.signature_first_seen_at",
+  "and h.evidence->>'source'='winbeast-feedconstruct' and h.evidence->>'identityVerified'='true' and h.evidence->>'scoreVerified'='true' and h.evidence->>'timelineComplete'='true'",
   'and not exists(select 1 from app_settlement_override o where o.line_id=l.id)'
  ].join(' '),5000);
  const proposals=[],unresolved=[];let held=0;
@@ -1896,14 +1914,14 @@ export async function settleVerifiedHalftimes({
   if(isCardSettlementMarket(line)&&!yellowRedReviewByMatch.has(matchKey))
    yellowRedReviewByMatch.set(matchKey,await matchHasYellowRedCardTimelineMarker(line.match_id,runQuery));
   if(isCardSettlementMarket(line)&&yellowRedReviewByMatch.get(matchKey)){
-   unresolved.push({line,result:{...line,source:'ZIZOBET',_yellowRedCardManualReview:true}});
+   unresolved.push({line,result:{...line,source:'WINBEAST_FEEDCONSTRUCT',_yellowRedCardManualReview:true}});
    held++;continue;
   }
-  const status=gradeAtVerifiedHalfTime(line,line);
+  const status=gradeAtVerifiedHalfTime(line,{...line,evidence:line.halftime_evidence});
   if(!status){held++;continue;}
-  const auditResult={...line,source:'ZIZOBET',
-   _halfTimeEvidenceSource:String(line.halftime_source??'ZIZOBET'),
-   _halfTimeEvidenceFirstSeenAt:line.first_seen_at??null,
+  const auditResult={...line,source:'WINBEAST_FEEDCONSTRUCT',
+    _halfTimeEvidenceSource:String(line.halftime_source??'WINBEAST_FEEDCONSTRUCT'),
+   _halfTimeEvidenceFirstSeenAt:line.signature_first_seen_at??null,
    _halfTimeEvidenceConfirmedAt:line.confirmed_at??null,
    _halfTimeEvidence:line.halftime_evidence??null};
   proposals.push({lineId:line.id,ticketId:line.ticket_id,status,
@@ -1936,16 +1954,17 @@ export async function updatePendingLine(lineId,status,ticketId,{database=pool,se
 function settlementAuditForLine(line,result,status){
  const fields=settlementStatisticFields(line),review=result?.statistics_review??{};
  const statistics={};
- const primarySource=String(result?.source??'ZIZOBET').toUpperCase();
+ const canonicalSource=value=>String(value??'').trim().toUpperCase().replace(/[-\s]+/g,'_');
+ const primarySource=canonicalSource(result?.source??'UNKNOWN');
  const eventKind=String(line?.live_contract?.event??'');
- const eventSources=eventKind?(result?._settlementEventSources?.[eventKind]??[]):[];
- const penaltySource=String(result?.penaltyShootout?.source??'').toUpperCase();
- const halfTimeSource=String(result?._halfTimeEvidenceSource??'').toUpperCase();
- const sources=new Set([primarySource==='FEED'?'ZIZOBET':primarySource,...eventSources,penaltySource,halfTimeSource]);
+ const eventSources=eventKind?(result?._settlementEventSources?.[eventKind]??[]).map(canonicalSource):[];
+ const penaltySource=canonicalSource(result?.penaltyShootout?.source);
+ const halfTimeSource=canonicalSource(result?._halfTimeEvidenceSource);
+ const sources=new Set([primarySource,...eventSources,penaltySource,halfTimeSource]);
  for(const field of fields){
   const stat=result?.statistics?.[field]??(field==='corners'?{home:result?.corners_home,away:result?.corners_away}:field==='cards'?{home:result?.cards_home,away:result?.cards_away}:null);
   const providerFacts=result?._settlementSources?.[field]??[];
-  for(const item of providerFacts)sources.add(typeof item==='string'?item:String(item?.provider??''));
+  for(const item of providerFacts)sources.add(canonicalSource(typeof item==='string'?item:item?.provider));
   statistics[field]={value:stat??null,sources:providerFacts,
    consensus:review.consensus?.[field]??null,conflict:review.conflicts?.[field]??null};
  }
@@ -1977,7 +1996,7 @@ function settlementAuditForLine(line,result,status){
   }:evidence?{source:evidence.source??null,complete:evidence.complete===true,
    coverage:evidence.coverage??null,eventCount:Array.isArray(evidence.events)?evidence.events.length:null}:null
  };
- const source=[...sources].filter(Boolean).join('+')||'ZIZOBET';
+ const source=[...sources].filter(Boolean).join('+')||'UNKNOWN';
  return {source,
   reason:result?.penaltyShootout?'VERIFIED_PENALTY_SHOOTOUT_MATCHED_ACCEPTED_MARKET_RULE':
    'VERIFIED_FACTS_MATCHED_ACCEPTED_MARKET_RULE',
@@ -2175,10 +2194,9 @@ export async function settleMatch(matchId) {
     // establish the first/last individual goal.
     const coverage=canonicalState?.evidence?.eventCoverage??{};
     const completeGoalProviders=Object.values(coverage)
-      .filter(row=>row.kind==='goal'&&row.complete===true&&row.confirmed===true)
-      .map(row=>String(row.provider??'').toLowerCase())
-      .sort((a,b)=>(['zizobet','zizobet-dashboard','bsd'].indexOf(a)<0?99:['zizobet','zizobet-dashboard','bsd'].indexOf(a))-
-        (['zizobet','zizobet-dashboard','bsd'].indexOf(b)<0?99:['zizobet','zizobet-dashboard','bsd'].indexOf(b)));
+      .filter(row=>row.kind==='goal'&&row.complete===true&&row.confirmed===true&&
+       String(row.provider??'').toLowerCase()==='winbeast-feedconstruct')
+      .map(row=>String(row.provider??'').toLowerCase());
     for(const provider of completeGoalProviders){
       const goals=(canonicalState?.events??[]).filter(event=>{
         const phase=String(event.phase??'').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -2241,7 +2259,7 @@ export async function settleMatch(matchId) {
       // The saved baseline is the score immediately before the shootout (which
       // may be after 120 minutes). Validate it against the untouched provider
       // result, never the projected 90-minute settlement score.
-      const baselineMatches=source!=='ZIZOBET'||
+      const baselineMatches=source!=='WINBEAST_FEEDCONSTRUCT'||
         (penaltyShootout?.base_home_score!=null&&penaltyShootout?.base_away_score!=null&&
          Number(penaltyShootout.base_home_score)===Number(originalResult?.home_score)&&
          Number(penaltyShootout.base_away_score)===Number(originalResult?.away_score));
@@ -2333,8 +2351,15 @@ export async function settleMatch(matchId) {
       :recoveredEventContract
         ?{...line,live_contract:recoveredEventContract,
           accepted_contract:{...accepted,settlementHold:null}}:line;
-    const dashboardHalfHandled=result?._halfTimeEvidenceSource==='ZIZOBET_DASHBOARD'&&
+    const dashboardHalfHandled=result?._halfTimeEvidenceSource==='WINBEAST_FEEDCONSTRUCT'&&
       firstHalfScoreOnly(settlementLine);
+    const settlementSource=String(result?.source??'').toUpperCase();
+    const requiresWinbeastEvidence=['goal','corner','card'].includes(
+      String(settlementLine.live_contract?.event??''));
+    if(requiresWinbeastEvidence&&settlementSource!=='WINBEAST_FEEDCONSTRUCT'){
+      unresolved.push({line:settlementLine,result});
+      continue;
+    }
     if([3,5].includes(extraTimeGoalContract?.half)){
       status=gradePeriodGoalTotal(extraTimeGoalContract,result);
     }else if(extraTimeStatisticContract?.supported===true&&[3,4,5].includes(extraTimeStatisticContract.period)){
@@ -2361,9 +2386,8 @@ export async function settleMatch(matchId) {
     const aggregateCornerTotal=!!fullTimeAggregateCornerContract(settlementLine);
     const aggregateStatistic=isAggregateStatisticSettlement(settlementLine,result);
     // Always consult the frozen event contract, even when the market also
-    // has an aggregate-stat parser. Dashboard counters reconciled against the
-    // final Zizobet totals are valid proof for aggregate goal/corner/card/foul
-    // contracts; skipping this path left those accepted tickets PENDING.
+    // has an aggregate-stat parser. The mapped Winbeast + FeedConstruct
+    // result and chronology are the only automated event-settlement evidence.
     if(!dashboardHalfHandled&&settlementLine.live_contract?.kind==='half-parity'&&
        settlementLine.live_contract.event==='goal'){
       // Goal odd/even consumes the verified period score, not incident order.
@@ -2373,6 +2397,11 @@ export async function settleMatch(matchId) {
        !(settlementLine.live_contract.kind==='half-parity'&&settlementLine.live_contract.event==='goal')&&
        SUPPORTED_FACT_KINDS.has(settlementLine.live_contract.kind)){
       status=await gradeStoredEventContract(settlementLine,result,{execute:query,canonicalState});
+      if(!['WON','LOST','VOID'].includes(status)&&
+         chronologyDependentEventKinds.has(String(settlementLine.live_contract.kind))){
+        unresolved.push({line:settlementLine,result});
+        continue;
+      }
     }
     if(!['WON','LOST','VOID'].includes(status)&&hasRequiredSettlementEvidence(settlementLine,result)){
       status=gradeLine(settlementLine,result);
@@ -2401,7 +2430,7 @@ export async function settleMatch(matchId) {
   if (graded === lines.length) {
     await query(
       `update app_match_result set settled_at = now()
-        where match_id = $1 and source in ('ZIZOBET','ADMIN') and not exists
+        where match_id = $1 and source in ('WINBEAST_FEEDCONSTRUCT','ADMIN') and not exists
           (select 1 from app_ticket_line
             where match_id = $1 and status = 'PENDING')`,
       [Number(matchId)],
@@ -2428,29 +2457,18 @@ export async function settleVerifiedEventFacts({
      and not exists(select 1 from app_settlement_override o where o.line_id=l.id)
      and exists(select 1 from app_match_event_coverage e
        where e.match_id=l.match_id and e.kind=l.live_contract->>'event'
-         and (
-           e.provider='zizobet'
-            or (e.provider='zizobet-dashboard'
-              and (
-                (e.confirmed_at is not null
-                 and l.live_contract->>'event' in ('goal','corner','card','foul')
-                 and coalesce(l.live_contract->>'kind','') not like 'player-%')
-                or (e.dashboard_count_complete=true and e.dashboard_count_confirmed_at is not null
-                 and l.live_contract->>'kind' in ('over','under','exact','atLeast','range','team-total-goals'))
-              ))
-           or (e.provider in ('apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet')
-                          and e.complete=true and e.confirmed_at is not null
-             and exists(select 1 from app_match_result mr where mr.match_id=l.match_id
-               and mr.source in ('ZIZOBET','ADMIN','RECOVERY')
-               and mr.home_score is not null and mr.away_score is not null))
-         ))`;
+         and e.provider='winbeast-feedconstruct'
+         and e.complete=true and e.confirmed_at is not null
+         and exists(select 1 from app_match_result mr where mr.match_id=l.match_id
+           and mr.source in ('WINBEAST_FEEDCONSTRUCT','ADMIN')
+           and mr.home_score is not null and mr.away_score is not null))`;
  const scopedMatchId=matchId==null?null:Number(matchId);
  const rows=scopedMatchId==null
   ?await nextPrimaryEventLines(runQuery,selectSql,cap)
   :(await runQuery(selectSql+` and l.match_id=$1::bigint order by l.id limit $2`,[scopedMatchId,cap])).rows;
  if(!rows.length)return {examined:0,graded:0,closed:[]};
  const ids=[...new Set(rows.map(l=>l.match_id))];
- const finals=(await runQuery("select match_id,home_score,away_score,corners_home,corners_away,cards_home,cards_away,statistics,source from app_match_result where source in ('ZIZOBET','ADMIN','RECOVERY') and home_score is not null and away_score is not null and match_id=any($1::bigint[])",[ids])).rows;
+ const finals=(await runQuery("select match_id,home_score,away_score,corners_home,corners_away,cards_home,cards_away,statistics,source from app_match_result where source in ('WINBEAST_FEEDCONSTRUCT','ADMIN') and home_score is not null and away_score is not null and match_id=any($1::bigint[])",[ids])).rows;
  const results=new Map(finals.map(r=>[String(r.match_id),r]));
  const unresolved=[],proposals=[];
  for(const line of rows){
@@ -2499,8 +2517,8 @@ export async function settleClosedCornerWindows({runQuery=query,loadEvidence=loa
   const status=gradeClosedCornerWindow(line,cache.get(id));
   if(status!== 'WON'&&status!=='LOST')continue;
   proposals.push({lineId:line.id,ticketId:line.ticket_id,status,line,
-   result:{source:'ZIZOBET',event_evidence:cache.get(id)},
-   audit:settlementAuditForLine(line,{source:'ZIZOBET',event_evidence:cache.get(id)},status)});
+   result:{source:'WINBEAST_FEEDCONSTRUCT',event_evidence:cache.get(id)},
+   audit:settlementAuditForLine(line,{source:'WINBEAST_FEEDCONSTRUCT',event_evidence:cache.get(id)},status)});
  }
  const changed=await applyLineUpdates(proposals,{update});
  const graded=changed.length,tickets=[...new Set(changed.map(row=>row.ticket_id))];
@@ -2508,8 +2526,9 @@ export async function settleClosedCornerWindows({runQuery=query,loadEvidence=loa
  return {graded,closed};
 }
 
-/** Run irreversible live-settlement checks immediately after a watched
- * Zizobet frame is durably stored. Scope every query to that fixture.
+/** A watched live frame may refresh diagnostics and SHADOW previews only.
+ * No irreversible live payment is allowed before WB+FC final evidence has
+ * passed the five-minute recheck and Winbeast + FeedConstruct reconciliation.
  */
 export async function settleLiveMatchMilestones(matchId){
  const id=Number(matchId);
@@ -2526,19 +2545,22 @@ export async function settleLiveMatchMilestones(matchId){
  let previews={examined:0,proposed:0,held:0};
  let live={enabled:false,examined:0,graded:0,closed:[]};
  try{events=await settleVerifiedEventFacts({matchId:id});}
- catch(error){console.error('[settle] immediate event facts failed for',id,error.message);}
+ catch(error){console.error('[settle] verified final event facts failed for',id,error.message);}
  try{windows=await settleClosedCornerWindows({matchId:id});}
- catch(error){console.error('[settle] immediate corner windows failed for',id,error.message);}
+ catch(error){console.error('[settle] verified final corner windows failed for',id,error.message);}
  try{previews=await createLiveSettlementPreviews({matchId:id});}
- catch(error){console.error('[settle] immediate live preview failed for',id,error.message);}
+ catch(error){console.error('[settle] Winbeast + FeedConstruct live preview failed for',id,error.message);}
+ // Only mapped Winbeast + FeedConstruct frames can create a live proposal.
+ // The writer requires a second independent poll after the five-minute hold,
+ // unchanged correction revision and frozen purchase baselines for timed/race markets.
  try{live=await settleVerifiedLiveProposals({
-  matchId:id,updateLine:updatePendingLine,closeTicket:recalcTicket,
-  enabled:process.env.LIVE_VERIFIED_AUTO_SETTLEMENT_ENABLED!=='false'
+  matchId:id,updateLine:updatePendingLine,closeTicket:recalcTicket
  });}
- catch(error){console.error('[settle] immediate verified live settlement failed for',id,error.message);}
+ catch(error){console.error('[settle] verified live milestone commit failed for',id,error.message);}
  return {matchId:String(id),events:events.graded,windows:windows.graded,
   previews:previews.proposed,graded:events.graded+windows.graded+live.graded,
-  closed:events.closed.length+windows.closed.length+live.closed.length};
+  closed:events.closed.length+windows.closed.length+live.closed.length,
+  live:{enabled:live.enabled,examined:live.examined,graded:live.graded}};
 }
 
 /** Line grading commits before ticket payment. A crash or transient database
@@ -2586,35 +2608,20 @@ export async function settleAll({onProgress=()=>{}}={}) {
   try{backfilledCorners=await backfillPendingTeamCornerContracts();}
   catch(error){console.error('[settle] team-corner backfill failed:',error.message);}
   progress('team-corner contracts backfilled');
-  let halfTime={examined:0,recorded:0,confirmed:0};
-  try{halfTime=await captureHalfTimeResults();}
-  catch(error){console.warn('[settle] half-time capture failed:',error?.message);}
+  // Zizobet may still archive candidate final snapshots for operational
+  // visibility, but they are never read as financial verification evidence.
+  const halfTime={examined:0,recorded:0,confirmed:0};
   let atHalfTime={examined:0,graded:0,held:0,closed:[]};
-  let captured = 0;
-  // A malformed/unavailable catalogue must not block already stored results or
-  // recovery of payments whose line grading succeeded in an earlier pass.
-  try { captured = await captureFinishedMatches(); }
-  catch (error) { console.error('[settle] result capture failed:', error.message); }
-  progress('finished match results captured');
-  // Archive the regular result and the separate shootout result first. This
-  // lets the following Dashboard reconciliation distinguish penalty kicks
-  // from regulation goals instead of marking them as conflicting ordinary goals.
-  let dashboardPenalty={examined:0,stored:0,refused:0,legacyRecovered:0};
-  try{dashboardPenalty=await reconcileZizobetDashboardPenaltyResults();}
-  catch(error){console.warn('[settle] Dashboard penalty reconciliation failed:',error?.message);}
-  // Final Zizobet score/counters may now corroborate the right result scope.
-  // Shootout kicks stay out of regulation event facts and normal goal markets.
-  let dashboardFinal={examined:0,confirmed:0,conflicts:0};
-  try{dashboardFinal=await reconcileZizobetDashboardFinalObservations();}
-  catch(error){console.warn('[settle] Dashboard final reconciliation failed:',error?.message);}
-  progress('Dashboard final counters reconciled');
-  let dashboardHalfTime={examined:0,recorded:0,confirmed:0};
-  try{dashboardHalfTime=await captureDashboardHalfTimeResults();}
-  catch(error){console.warn('[settle] Dashboard halftime reconstruction failed:',error?.message);}
-  progress('Dashboard halftime result checked');
+  let captured=0;
+  try{captured=await captureFinishedMatches();}
+  catch(error){console.error('[settle] fixture result candidate capture failed:',error.message);}
+  progress('finished fixture candidates captured');
   try{atHalfTime=await settleVerifiedHalftimes();}
-  catch(error){console.error('[settle] verified half-time settlement failed:',error?.message);}
-  progress('half-time settlement checked');
+  catch(error){console.warn('[settle] verified Winbeast + FeedConstruct HT settlement failed:',error?.message);}
+  progress('Winbeast + FeedConstruct halftime settlement checked');
+  const dashboardPenalty={examined:0,stored:0,refused:0,legacyRecovered:0};
+  const dashboardFinal={examined:0,confirmed:0,conflicts:0};
+  const dashboardHalfTime={examined:0,recorded:0,confirmed:0};
   const ids = await unsettledMatchIds();
 
   // Matches are independent work units. Bound concurrency to protect the local DB,
@@ -2633,18 +2640,10 @@ export async function settleAll({onProgress=()=>{}}={}) {
   try {windows=await settleClosedCornerWindows();}
   catch(error){console.error('[settle] elapsed corner windows failed:',error.message);}
   progress('corner windows checked');
-  // Next/first and race thresholds can be decided safely from the frozen
-  // purchase counters and TWO independently observed PRIMARY Zizobet frames.
-  // The verified writer now explicitly excludes all other market families,
-  // which continue to require their verified PostgreSQL incident history.
-  // Keep the kill switch for operators who need to pause these payments.
-  let verifiedLive={enabled:false,examined:0,graded:0,closed:[]};
-  try{verifiedLive=await settleVerifiedLiveProposals({
-    updateLine:updatePendingLine,closeTicket:recalcTicket,
-    enabled:process.env.LIVE_VERIFIED_AUTO_SETTLEMENT_ENABLED!=='false'
-  });}
-  catch(error){console.error('[settle] verified live settlement failed:',error.message);}
-  progress('verified live milestones checked');
+  // Irreversible live settlement is disabled. All payouts now wait for the
+  // reconciled result and complete chronology from Winbeast + FeedConstruct.
+  const verifiedLive={enabled:false,examined:0,graded:0,closed:[]};
+  progress('live milestones held until final source reconciliation');
   let preview={examined:0,proposed:0,held:0,mode:'SHADOW_ONLY'};
   try{preview=await createLiveSettlementPreviews();}
   catch(error){console.warn('[settle] live shadow preview failed:',error.message);}

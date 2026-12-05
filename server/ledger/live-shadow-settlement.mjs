@@ -14,7 +14,7 @@ export const LIVE_PREVIEW_ROWS_SQL=
  'order by l.match_id,l.id limit $1';
 /** Preview only: no financial writes happen in this function.
  * A separate verified writer may promote ONLY first/next/race counter proofs
- * after a second independent Zizobet observation; all other proposals are
+ * after a second independent Winbeast + FeedConstruct observation; all other proposals are
  * diagnostic and still require their own confirmed incident history.
  */
 export async function createLiveSettlementPreviews({
@@ -27,14 +27,13 @@ export async function createLiveSettlementPreviews({
  for(const row of rows){
   const contract=typeof row.live_contract==='string'?JSON.parse(row.live_contract):row.live_contract;
   const frame=typeof row.provider_frame==='string'?JSON.parse(row.provider_frame):row.provider_frame;
-  // Timeline frames remain the canonical evidence. The late Dashboard
-  // may preview only counter-anchored chronological contracts; its frame has
-  // no synthetic event list and cannot be used for arbitrary market grading.
-  const dashboardCounterFrame=frame?.source==='zizobet-dashboard'&&
-   frame.dashboardObservation===true&&
-   ['sequence','race','half-race','half-next-event','half-total','period-goal-total','window','window-total','nth-time','over','under','atLeast','exact','range','team-total-goals'].includes(contract?.kind)&&
-    (!['window','window-total','nth-time'].includes(contract?.kind)||contract.entryBaseline!=null);
-  if(!frame||(frame.source!=='zizobet'&&!dashboardCounterFrame)){
+  // Only the mapped Winbeast + FeedConstruct frame is financial live proof.
+  // FeedConstruct supplies every event; Winbeast independently verifies the
+  // fixture and live score. Zizobet Dashboard/Timeline frames are not accepted.
+  const verifiedFrame=frame?.source==='winbeast-feedconstruct'&&
+   frame.mappingVerified===true&&frame.scoreVerified===true&&
+   frame.timelineComplete===true&&Number.isFinite(Number(frame.clock));
+  if(!verifiedFrame){
    await clear(row.line_id);held++;continue;
   }
   const frameAt=new Date(row.frame_at).getTime();
@@ -46,13 +45,18 @@ export async function createLiveSettlementPreviews({
   // Timed LIVE quotes carry a frozen purchase baseline. A pre-purchase
   // incident in the provider timeline must never supply a new-bet verdict.
   const timed=['window','window-total','nth-time'].includes(contract?.kind)&&contract.entryBaseline!=null;
-  const timeline=timed||dashboardCounterFrame?null:gradeLiveContract(contract,frame,{ended:frame.ended===true});
+  const timeline=gradeLiveContract(contract,frame,{ended:frame.ended===true});
   const status=timeline&&delta&&timeline!==delta?null:timeline??delta;
   if(!['WON','LOST','VOID'].includes(status)){await clear(row.line_id);held++;continue;}
   const evidence={contract,frame:{source:frame.source,clock:frame.clock,
     observedClock:frame.observedClock??null,phase:frame.phase??null,
     correctionRevision:frame.correctionRevision??0,
-    dashboardObservation:frame.dashboardObservation===true,
+    dashboardObservation:false,
+    mappingVerified:frame.mappingVerified===true,
+    scoreVerified:frame.scoreVerified===true,
+    timelineComplete:frame.timelineComplete===true,
+    hasYellowRed:frame.hasYellowRed===true,
+    yellowRedCardManualReview:frame.yellowRedCardManualReview===true,
     cardColorsVerified:frame.cardColorsVerified===true,
     counts:frame.counts,teams:frame.teams,coverage:frame.coverage,
     ended:frame.ended,events:frame.events},frameAt:row.frame_at,
@@ -64,9 +68,9 @@ export async function createLiveSettlementPreviews({
    'payload=excluded.payload,updated_at=excluded.updated_at '+
    // Keep the original evidence and proposal timestamp while the verdict
    // stays unchanged. The independent second poll must not reset its own
-   // five-second confirmation clock on every provider update. A genuine
-   // score/corner/card/foul increment starts a new confirmation pair, so a
-   // more recent stable snapshot can still be financially decided.
+   // five-minute confirmation clock on every provider update. A genuine
+   // score/corner/card change starts a new confirmation pair, so a newer
+   // stable snapshot must survive the complete review delay.
    "where app_live_settlement_preview.proposed_status is distinct from excluded.proposed_status "+
    "or app_live_settlement_preview.payload->'contract' is distinct from excluded.payload->'contract' "+
    "or app_live_settlement_preview.payload->'frame'->>'source' is distinct from excluded.payload->'frame'->>'source' "+

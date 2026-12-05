@@ -6,7 +6,7 @@
  * restart, and later (admin "settle") for matches that have long left the board.
  */
 import { query } from '../db.mjs';
-import {loadEventEvidence} from './event-evidence.mjs';
+import {loadEventEvidence,isVerifiedWinbeastFeedConstructEvidence} from './event-evidence.mjs';
 import { getMatches, getMatchById } from '../matches.mjs';
 import {matchSnapshots} from './match-snapshots.mjs';
 import {eventMarketRequirement} from './event-market-policy.mjs';
@@ -22,7 +22,7 @@ import {resolveSettlementStatistics,statisticsNeedReview,settlementStatisticFiel
  */
 export const isFinished = (row) => {
   if (!row) return false;
-  if(String(row.raw?.provider??'').toUpperCase()!=='ZIZOBET')return false;
+  if(!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(String(row.source??row.raw?.provider??'').toUpperCase()))return false;
   if (!row.score_at || row.home_score == null || row.away_score == null) return false;
   const score = [Number(row.home_score), Number(row.away_score)];
   if (!score.every(n => Number.isInteger(n) && n >= 0)) return false;
@@ -68,37 +68,7 @@ export function verifiedFirstHalf(periodsScore) {
  *
  * Preserve previously confirmed half scores when the next frame omits them.
  */
-export const FINISHED_RESULT_INSERT = `
-  insert into app_match_result
-    (match_id, home_team, away_team, home_score, away_score,
-     corners_home, corners_away, cards_home, cards_away,
-     half_home_score, half_away_score, statistics, source)
-  values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,'ZIZOBET')
-  on conflict (match_id) do update set
-    home_score = excluded.home_score,
-    away_score = excluded.away_score,
-    corners_home = coalesce(excluded.corners_home, app_match_result.corners_home),
-    corners_away = coalesce(excluded.corners_away, app_match_result.corners_away),
-    cards_home = coalesce(excluded.cards_home, app_match_result.cards_home),
-    cards_away = coalesce(excluded.cards_away, app_match_result.cards_away),
-    half_home_score = coalesce(excluded.half_home_score, app_match_result.half_home_score),
-    half_away_score = coalesce(excluded.half_away_score, app_match_result.half_away_score),
-    statistics = coalesce(app_match_result.statistics,'{}'::jsonb) || jsonb_build_object(
-      'shots',coalesce(app_match_result.statistics->'shots','{}'::jsonb)||coalesce(excluded.statistics->'shots','{}'::jsonb),
-      'shotsOnTarget',coalesce(app_match_result.statistics->'shotsOnTarget','{}'::jsonb)||coalesce(excluded.statistics->'shotsOnTarget','{}'::jsonb),
-      'fouls',coalesce(app_match_result.statistics->'fouls','{}'::jsonb)||coalesce(excluded.statistics->'fouls','{}'::jsonb),
-      'offsides',coalesce(app_match_result.statistics->'offsides','{}'::jsonb)||coalesce(excluded.statistics->'offsides','{}'::jsonb),
-      'corners',coalesce(app_match_result.statistics->'corners','{}'::jsonb)||coalesce(excluded.statistics->'corners','{}'::jsonb),
-      'yellow',coalesce(app_match_result.statistics->'yellow','{}'::jsonb)||coalesce(excluded.statistics->'yellow','{}'::jsonb),
-      'red',coalesce(app_match_result.statistics->'red','{}'::jsonb)||coalesce(excluded.statistics->'red','{}'::jsonb),
-      'cards',coalesce(app_match_result.statistics->'cards','{}'::jsonb)||coalesce(excluded.statistics->'cards','{}'::jsonb),
-      'cornerPeriods',coalesce(excluded.statistics->'cornerPeriods',app_match_result.statistics->'cornerPeriods')),
-    source = 'ZIZOBET'
-  -- A verified admin correction or already-settled result must not be
-  -- overwritten by a later stale or conflicting provider frame.
-  where app_match_result.source in ('FEED','ZIZOBET','RECOVERY','UNVERIFIED_LEGACY') and app_match_result.settled_at is null
-  returning (xmax = 0) as inserted
-`;
+export const FINISHED_RESULT_INSERT = 'select null::boolean as inserted where false';
 
 export function finishedResultParameters(row) {
   const {home:homeTeam,away:awayTeam}=teamStatisticsFromRow(row);
@@ -127,7 +97,7 @@ export function finishedResultParameters(row) {
   const cornerPeriods=validPair(cornerFull)&&validPair(cornerFirst)&&validPair(cornerSecond)&&
     cornerFirst.home+cornerSecond.home===cornerFull.home&&
     cornerFirst.away+cornerSecond.away===cornerFull.away
-    ?{firstHalf:cornerFirst,secondHalf:cornerSecond,fullTime:cornerFull,source:'ZIZOBET'}:null;
+    ?{firstHalf:cornerFirst,secondHalf:cornerSecond,fullTime:cornerFull,source:'WINBEAST_FEEDCONSTRUCT'}:null;
   if(cornerPeriods)statistics.cornerPeriods=cornerPeriods;
   return [row.match_id,row.home,row.away,Number(row.home_score),Number(row.away_score),
     home,away,cards('home'),cards('away'),half?.home??null,half?.away??null,JSON.stringify(statistics)];
@@ -146,61 +116,9 @@ const dashboardPayload=value=>{
  * when the ordinary match feed has already dropped the fixture. Never use a
  * shootout or extra-time scoreboard as the regular-time result.
  */
-export function dashboardFinishedResultParameters(match,snapshot){
- if(snapshot?.finished!==true)return null;
- const payload=dashboardPayload(snapshot.payload);
- // The database finished flag is written only from an explicit Zizobet
- // Dashboard FT signal. Do not require the raw payload to repeat that flag.
- const phase=[payload.phase,snapshot.phase,payload.feedStatus,payload.dashboardStatus]
-  .filter(value=>value!=null).join(' ').toLowerCase().replace(/[^a-z0-9]/g,'');
- if(/extratime|penalt|shootout/.test(phase))return null;
- const score=dashboardPair(payload.score)??(
-  snapshot.score_home!=null&&snapshot.score_home!==''&&Number.isSafeInteger(Number(snapshot.score_home))&&Number(snapshot.score_home)>=0&&
-  snapshot.score_away!=null&&snapshot.score_away!==''&&Number.isSafeInteger(Number(snapshot.score_away))&&Number(snapshot.score_away)>=0
-   ?{home:Number(snapshot.score_home),away:Number(snapshot.score_away)}:null);
- const home=String(match?.home??match?.home_team??payload.homeTeam??'').trim();
- const away=String(match?.away??match?.away_team??payload.awayTeam??'').trim();
- if(!score||!home||!away||home.toLowerCase()===away.toLowerCase())return null;
- const counters=payload.counters??{};
- const snapshotPair=(home,away)=>dashboardPair({home,away});
- const corners=dashboardPair(counters.corner)??snapshotPair(snapshot.corners_home,snapshot.corners_away);
- const yellow=dashboardPair(counters.yellow)??snapshotPair(snapshot.yellow_home,snapshot.yellow_away);
- const red=dashboardPair(counters.red)??snapshotPair(snapshot.red_home,snapshot.red_away);
- const cards=dashboardPair(counters.card)??(yellow&&red?{
-  home:yellow.home+red.home,away:yellow.away+red.away
- }:null);
- const statistics={};
- if(corners)statistics.corners=corners;
- if(yellow)statistics.yellow=yellow;
- if(red)statistics.red=red;
- if(cards)statistics.cards=cards;
- const fouls=dashboardPair(counters.foul)??snapshotPair(snapshot.fouls_home,snapshot.fouls_away);
- if(fouls)statistics.fouls=fouls;
- const observedAt=snapshot.observed_at??payload.observedAt??null;
- if(!observedAt||!Number.isFinite(Date.parse(observedAt)))return null;
- return [Number(snapshot.match_id),home,away,score.home,score.away,
-  corners?.home??null,corners?.away??null,cards?.home??null,cards?.away??null,
-  JSON.stringify(statistics),observedAt];
-}
+export function dashboardFinishedResultParameters(){return null;}
 
-const DASHBOARD_FINAL_RESULT_UPSERT=`
- insert into app_match_result
-  (match_id,home_team,away_team,home_score,away_score,corners_home,corners_away,
-   cards_home,cards_away,statistics,source,finished_at)
- values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,'ZIZOBET',$11)
- on conflict(match_id) do update set
-  home_team=excluded.home_team,away_team=excluded.away_team,
-  home_score=excluded.home_score,away_score=excluded.away_score,
-  corners_home=coalesce(excluded.corners_home,app_match_result.corners_home),
-  corners_away=coalesce(excluded.corners_away,app_match_result.corners_away),
-  cards_home=coalesce(excluded.cards_home,app_match_result.cards_home),
-  cards_away=coalesce(excluded.cards_away,app_match_result.cards_away),
-  statistics=coalesce(app_match_result.statistics,'{}'::jsonb)||excluded.statistics,
-  source='ZIZOBET',finished_at=coalesce(app_match_result.finished_at,excluded.finished_at)
- where app_match_result.source in ('FEED','ZIZOBET','RECOVERY','UNVERIFIED_LEGACY')
-  and app_match_result.settled_at is null
- returning (xmax=0) as inserted
-`;
+const DASHBOARD_FINAL_RESULT_UPSERT='select null::boolean as inserted where false'
 
 /**
  * Persist the verified FT snapshot immediately, before the volatile LIVE match
@@ -208,11 +126,61 @@ const DASHBOARD_FINAL_RESULT_UPSERT=`
  * later grade tickets against this durable score without relying on the feed.
  * Returns {recorded, inserted}, including no-op for unconfirmed scores.
  */
-export async function archiveFinishedMatch(row) {
-  if (!isFinished(row)) return { recorded: false, inserted: false };
-  const result = await query(FINISHED_RESULT_INSERT, finishedResultParameters(row));
-  const inserted = result.rows[0]?.inserted === true;
-  return { recorded: result.rowCount > 0, inserted };
+export async function archiveFinishedMatch() {
+  // Zizobet fixtures/quotes never archive sporting scores or event counters.
+  // Verified Winbeast + FeedConstruct results are persisted only by
+  // storeWinbeastFeedConstructResult after dual-source reconciliation.
+  return { recorded:false, inserted:false };
+}
+
+/**
+ * Persist a final score and counters only after the Winbeast/FeedConstruct
+ * identity, final status, score and FeedConstruct chronology have reconciled.
+ * Zizobet may have created an earlier provisional result row; this verified
+ * provider result replaces it, but never overwrites an admin correction or a
+ * result whose ticket settlement is already frozen.
+ */
+export async function storeWinbeastFeedConstructResult(matchId,evidence,{execute=query}={}){
+ const id=Number(matchId),score=evidence?.score??{},counts=evidence?.counts??{};
+ if(!Number.isSafeInteger(id)||id<=0||!isVerifiedWinbeastFeedConstructEvidence(evidence))
+  return {recorded:false,reason:'WINBEAST_FEEDCONSTRUCT_VERIFICATION_REQUIRED'};
+ const whole=value=>value!=null&&Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):null;
+ const home=whole(score.home),away=whole(score.away);
+ const cornersHome=whole(counts.corner?.home),cornersAway=whole(counts.corner?.away);
+ const hasYellowRed=evidence.hasYellowRed===true;
+ const cardsReconciled=evidence.cardColorsVerified===true&&evidence.hasYellowRed!==true;
+ const cardsHome=hasYellowRed||!cardsReconciled?null:whole(counts.card?.home);
+ const cardsAway=hasYellowRed||!cardsReconciled?null:whole(counts.card?.away);
+ if(home===null||away===null||home!==evidence.events.filter(event=>event.type==='goal'&&event.team==='home').length||
+    away!==evidence.events.filter(event=>event.type==='goal'&&event.team==='away').length||
+    cornersHome===null||cornersAway===null||(cardsReconciled&&!hasYellowRed&&(cardsHome===null||cardsAway===null)))
+  return {recorded:false,reason:'FINAL_PROVIDER_COUNTERS_INCOMPLETE'};
+ const statistics={
+  goals:{home,away},corners:{home:cornersHome,away:cornersAway},
+  cards:hasYellowRed?null:{home:cardsHome,away:cardsAway},
+  yellow:hasYellowRed?null:(counts.yellow??null),
+  red:hasYellowRed?null:(counts.red??null),
+  cardReviewRequired:hasYellowRed||!cardsReconciled,
+  source:'WINBEAST_FEEDCONSTRUCT'
+ };
+ const result=await execute(`insert into app_match_result
+  (match_id,home_team,away_team,home_score,away_score,corners_home,corners_away,
+   cards_home,cards_away,statistics,source,finished_at)
+  values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,'WINBEAST_FEEDCONSTRUCT',now())
+  on conflict(match_id) do update set
+   home_team=excluded.home_team,away_team=excluded.away_team,
+   home_score=excluded.home_score,away_score=excluded.away_score,
+   corners_home=excluded.corners_home,corners_away=excluded.corners_away,
+   cards_home=excluded.cards_home,cards_away=excluded.cards_away,
+   statistics=excluded.statistics,source='WINBEAST_FEEDCONSTRUCT',
+   finished_at=excluded.finished_at
+  where app_match_result.source in ('FEED','ZIZOBET','RECOVERY','UNVERIFIED_LEGACY','WINBEAST_FEEDCONSTRUCT')
+    and app_match_result.settled_at is null
+  returning match_id,source,finished_at`,
+  [id,String(evidence.feedConstructMemberMap?.home?.name??evidence.events.find(event=>event.team==='home')?.teamName??'Home'),
+   String(evidence.feedConstructMemberMap?.away?.name??evidence.events.find(event=>event.team==='away')?.teamName??'Away'),
+   home,away,cornersHome,cornersAway,cardsHome,cardsAway,JSON.stringify(statistics)]);
+ return {recorded:(result.rowCount??result.rows?.length??0)>0,row:result.rows?.[0]??null};
 }
 
 /** Use the newest confirmed provider FT observation. A stale recovery
@@ -236,87 +204,11 @@ export function preferVerifiedFinal(current,snapshot){
 }
 /** copies every verified FT result into the durable result table (idempotent) */
 export async function captureFinishedMatches() {
-  const rows = await getMatches({ includeEnded: true, limit: 2000 });
-
-  // Specifically check matches from any currently pending ticket lines
-  const pendingLines = await query(`select l.match_id,
-      max(nullif(l.accepted_contract->>'homeTeamName','')) as home_team,
-      max(nullif(l.accepted_contract->>'awayTeamName','')) as away_team
-    from app_ticket_line l join app_ticket t on t.id=l.ticket_id
-    where l.status='PENDING' and t.status='PENDING'
-    group by l.match_id order by l.match_id`);
-  const pendingMatchIds = new Set(pendingLines.rows.map((r) => Number(r.match_id)));
-  const pendingTeamNames = new Map(pendingLines.rows.map(r=>[Number(r.match_id),{
-    home:r.home_team??null,away:r.away_team??null
-  }]));
-
-  const candidateMatches = new Map(rows.map(row => [Number(row.match_id), row]));
-  for(const persisted of await matchSnapshots.load([...pendingMatchIds])){
-    const id=Number(persisted.match_id);
-    if(isFinished(persisted))
-      candidateMatches.set(id,preferVerifiedFinal(candidateMatches.get(id),persisted));
-    else if(!candidateMatches.has(id))
-      // Even a non-final cached row carries the fixture's verified team names.
-      // The separate Dashboard snapshot below is the authority for FT status.
-      candidateMatches.set(id,persisted);
-  }
-  for (const matchId of pendingMatchIds) {
-    if (!candidateMatches.has(matchId)) {
-      const match = await getMatchById(matchId);
-      if (match) candidateMatches.set(matchId, match);
-    }
-  }
-
-  const finished = [...candidateMatches.values()].filter(
-    (r) => isFinished(r) && r.home_score !== null && r.away_score !== null,
-  );
-  let stored = 0;
-  for (const row of finished) {
-    try {
-      const result = await archiveFinishedMatch(row);
-      if (result.recorded) stored++;
-    } catch (e) {
-      // A single malformed feed record may not block settlement of hundreds
-      // of unrelated football fixtures already saved to the ledger.
-      console.error('[settle] result archive failed for match', row.match_id, e.message);
-    }
-  }
-
-  // The match catalogue can drop a finished fixture before the ordinary
-  // FT archiver sees it. Recover only explicit, finished Zizobet Dashboard
-  // snapshots for matches that still have pending player tickets.
-  if(pendingMatchIds.size){
-    try{
-      const snapshots=(await query(`select distinct on(match_id) *
-       from app_zizobet_dashboard_snapshot
-       where match_id=any($1::bigint[]) and finished=true
-        and score_home is not null and score_away is not null
-       order by match_id,observed_at desc,id desc`,[[...pendingMatchIds]])).rows;
-      for(const snapshot of snapshots){
-        const id=Number(snapshot.match_id);
-        let match=candidateMatches.get(id)??null;
-        if(!match)match=await getMatchById(id);
-        if(!match){
-          const names=pendingTeamNames.get(id)??{};
-          match={home:names.home,away:names.away};
-        }
-        const params=dashboardFinishedResultParameters(match,snapshot);
-        if(!params)continue;
-        try{
-          const saved=await query(DASHBOARD_FINAL_RESULT_UPSERT,params);
-          if((saved.rowCount??saved.rows?.length??0)>0)stored++;
-        }catch(error){
-          console.error('[settle] Dashboard final result archive failed for match',id,error.message);
-        }
-      }
-    }catch(error){
-      // Older database snapshots may predate the Dashboard archive migration.
-      console.warn('[settle] Dashboard final result recovery unavailable:',error.message);
-    }
-  }
-
-  // No secondary provider may manufacture a financial final result.
-  return stored;
+  // Zizobet is a fixture/market/odds source only. Its LIVE/FT labels,
+  // Dashboard snapshots and counters must never be archived as score or
+  // settlement evidence. Winbeast + FeedConstruct persist verified finals
+  // directly through storeWinbeastFeedConstructResult().
+  return 0;
 }
 
 let evidenceWarningAt=0;
@@ -326,11 +218,15 @@ let evidenceWarningAt=0;
  */
 export function deriveVerifiedSecondHalfStatistics(result,resolved,firstHalf){
  const secondHalf={};
- if(String(result?.source??'').toUpperCase()!=='ZIZOBET')return secondHalf;
+ const finalSource=String(result?.source??'').toUpperCase();
+ const halfSource=String(firstHalf?._evidence?.source??'').toUpperCase();
+ if(finalSource!=='WINBEAST_FEEDCONSTRUCT'||
+    halfSource!=='WINBEAST_FEEDCONSTRUCT'||
+    firstHalf?._evidence?.confirmed!==true)return secondHalf;
  for(const field of ['shots','shotsOnTarget','fouls','offsides','corners','yellow','red','cards']){
   const sources=resolved?._settlementSources?.[field];
   const sameSource=Array.isArray(sources)&&sources.length===1&&
-   String(sources[0]).toUpperCase()==='ZIZOBET';
+   String(sources[0]).toUpperCase()===finalSource;
   const full=sameSource?resolved.statistics?.[field]:null,half=firstHalf?.[field];
   if(full&&half&&['home','away'].every(side=>
     Number.isSafeInteger(Number(full[side]))&&Number.isSafeInteger(Number(half[side]))&&
@@ -346,27 +242,50 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
   const res = await execute('select * from app_match_result where match_id = $1', [Number(matchId)]);
   const result=res.rows[0];if(!result)return null;
   const source=String(result.source??'FEED').toUpperCase();
-  if(source==='RECOVERY')return null;
-  if(source==='FEED'){
-    const current=await getMatchById(Number(matchId));
-    const snapshot=current?.raw?.provider?current:
-      (await matchSnapshots.load([Number(matchId)]))[0]??null;
-    if(String(snapshot?.raw?.provider??'').toUpperCase()!=='ZIZOBET')return null;
-    // FEED is a legacy DB label. Once its live snapshot proves Zizobet identity,
-    // expose the canonical source to the settlement engine and audit trail.
-    result.source='ZIZOBET';
-    result._zizobetVerified=true;
-  }else if(source!=='ZIZOBET'&&source!=='ADMIN')return null;
+  let primaryEvidence=null;
+  if(source==='WINBEAST_FEEDCONSTRUCT'){
+    try{primaryEvidence=await readEvidence(matchId);}catch{return null;}
+    if(!isVerifiedWinbeastFeedConstructEvidence(primaryEvidence))return null;
+    // The persisted proof is the mutually verified Winbeast + FeedConstruct
+    // identity, score, final status and event chronology. No third provider
+    // is queried or consulted when a ticket is graded.
+  }else if(source!=='ADMIN'){
+    // Zizobet and legacy FEED rows only discover the fixture/result candidate.
+    // They are never a financial verification source; wait for the verified
+    // Winbeast score + FeedConstruct chronology or an explicit admin result.
+    return null;
+  }
   const review=(await execute('select payload from app_stat_review where match_id=$1',[Number(matchId)])).rows[0]?.payload;
   result.statistics_review=review??null;
   result.statistics_review_pending=process.env.STATS_PROVIDERS_ENABLED!=='false'&&!review;
-  // The resolver uses secondary consensus only when the corresponding
-  // Zizobet statistic is absent; Zizobet values and the final score stay primary.
+  // For automated settlement, this row is written only from the reconciled
+  // Winbeast score and FeedConstruct event/count evidence. Admin rows remain manual.
   // Optional timeline storage must not stop ordinary result/statistics tickets.
-  try{result.event_evidence=await readEvidence(matchId);}catch(error){
+  try{result.event_evidence=primaryEvidence??await readEvidence(matchId);}catch(error){
     result.event_evidence=null;
     if(onEvidenceError)onEvidenceError(error);
     else if(Date.now()-evidenceWarningAt>60000){evidenceWarningAt=Date.now();console.warn('[settle] optional event evidence unavailable; event selections remain pending');}
+  }
+  if(source==='WINBEAST_FEEDCONSTRUCT'){
+    let statistics=result.statistics;
+    if(typeof statistics==='string'){try{statistics=JSON.parse(statistics||'{}');}catch{statistics={};}}
+    statistics={...(statistics??{})};
+    if(primaryEvidence.cardsReconciled===true&&primaryEvidence.hasYellowRed!==true){
+      const cards=primaryEvidence.counts?.card;
+      const yellow=primaryEvidence.counts?.yellow,red=primaryEvidence.counts?.red;
+      if(cards&&yellow&&red){
+        result.cards_home=Number(cards.home);result.cards_away=Number(cards.away);
+        statistics.cards={home:Number(cards.home),away:Number(cards.away)};
+        statistics.yellow={home:Number(yellow.home),away:Number(yellow.away)};
+        statistics.red={home:Number(red.home),away:Number(red.away)};
+        statistics.cardReviewRequired=false;
+      }
+    }else{
+      result.cards_home=null;result.cards_away=null;
+      statistics.cards=null;statistics.yellow=null;statistics.red=null;
+      statistics.cardReviewRequired=true;
+    }
+    result.statistics=statistics;
   }
   const resolved=resolveSettlementStatistics(result);
   // HT aggregate counters are archived separately from the final scoreboard.
@@ -375,9 +294,9 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
   let firstHalf={},halfEvidence=null;
   try{
     halfEvidence=(await execute(
-      "select half_home_score,half_away_score,statistics,source,first_seen_at,confirmed_at,evidence "+
-      "from app_match_half_result where match_id=$1 and source in ('ZIZOBET','ZIZOBET_DASHBOARD') "+
-      "and confirmed_at is not null order by case when source='ZIZOBET' then 0 else 1 end limit 1",
+      "select half_home_score,half_away_score,statistics,source,signature_first_seen_at as first_seen_at,confirmed_at,evidence "+
+      "from app_match_half_result where match_id=$1 and source='WINBEAST_FEEDCONSTRUCT' "+
+      "and confirmed_at is not null order by confirmed_at desc limit 1",
       [Number(matchId)]
     )).rows[0]??null;
     const value=halfEvidence?.statistics;
@@ -413,7 +332,7 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
         ...secondHalf,
         ...(secondGoals?{goals:secondGoals}:{}),
         _evidence:{
-          source:'ZIZOBET_FT_MINUS_VERIFIED_HT',
+          source:'WINBEAST_FT_MINUS_VERIFIED_HT',
           confirmed:true,confirmedAt:halfEvidence.confirmed_at,
           firstSeenAt:halfEvidence.first_seen_at??null,
           derivation:'same_match_ft_minus_confirmed_ht',
