@@ -46,7 +46,7 @@ assert.equal(isCardSettlementMarket({market_name:'Total Goals'}),false);
 assert.equal(isCardSettlementMarket({live_contract:{kind:'over',event:'card'}}),true);
 assert.equal(hasYellowRedCardManualReview({event_evidence:{events:[{yellowRedCard:true}]}}),true);
 
-const result={source:'ZIZOBET',home_score:1,away_score:0,home_team:'Home',away_team:'Away',_yellowRedCardManualReview:true};
+const result={source:'ADMIN',home_score:1,away_score:0,home_team:'Home',away_team:'Away',_yellowRedCardManualReview:true};
 const cardLine={market_name:'Total Cards',outcome_name:'Over 2.5',line:'2.5',
   live_contract:{kind:'over',event:'card',threshold:2.5}};
 const goalLine={market_name:'Full Time Result',outcome_name:'Home',outcome_key:'1'};
