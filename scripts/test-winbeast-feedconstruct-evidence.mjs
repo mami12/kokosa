@@ -386,5 +386,7 @@ assert.equal(finishedFeedOnlyEvidence.status, 'MATCH');
 assert.equal(finishedFeedOnlyEvidence.settlementEligible, true);
 assert.equal(finishedFeedOnlyEvidence.timelineSource, 'FEEDCONSTRUCT');
 assert.equal(finishedFeedOnlyEvidence.scoreVerificationSource, 'WINBEAST+FEEDCONSTRUCT');
+assert.equal(finishedFeedOnlyEvidence.reconciliation.status, 'MATCH');
+assert.equal(finishedFeedOnlyEvidence.reconciliation.mode, 'FEEDCONSTRUCT_TIMELINE_WINBEAST_SCORE');
 
 console.log('Winbeast + FeedConstruct evidence adapter tests passed');
