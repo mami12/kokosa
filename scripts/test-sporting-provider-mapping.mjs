@@ -67,7 +67,12 @@ const request=async url=>{
   requests++;
   let data;
   if(url==='https://sports.winbeast.com/api/v2/matches')data=[winbeast];
-  else if(url.startsWith('https://stats-web-api.feedconstruct.com/api/v1/matches?'))data=[feedConstruct];
+  else if(url.startsWith('https://stats-web-api.feedconstruct.com/api/v1/matches?')){
+    const parsed=new URL(url);
+    assert.equal(parsed.searchParams.get('externalId'),'998877',
+      'FeedConstruct match discovery must be scoped by the Winbeast shared external ID');
+    data=[feedConstruct];
+  }
   else if(url==='https://sports.winbeast.com/api/v2/matches/123')data=winbeast;
   else if(url.startsWith('https://stats-web-api.feedconstruct.com/api/v1/matches/456?'))data=feedConstruct;
   else if(url.startsWith('https://stats-web-api.feedconstruct.com/api/v1/matches/457?'))data=wrongOrientation;
@@ -123,5 +128,5 @@ assert.equal(automatic.mappingMethod,'AUTOMATIC_SHARED_MATCH_URN');
 assert.equal(automatic.commonMatchUrnId,'bc:match:998877');
 assert.equal(automatic.winbeastMatchId,'123');
 assert.equal(automatic.feedConstructMatchId,'456');
-assert.equal(requests,8,'automatic mapping performs two cached list requests and two verified detail requests');
+assert.equal(requests,8,'automatic mapping performs one Winbeast list request, a filtered FeedConstruct match lookup and two verified detail requests');
 console.log('Sporting provider mapping tests passed');
