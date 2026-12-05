@@ -36,6 +36,7 @@ try{
  const data=(await database.query('select payload from app_stat_review where match_id=$1',[101])).rows[0]?.payload;
  assert.equal(data?.status,'VERIFIED');
  assert.deepEqual(data?.attempted,[]);
- assert.deepEqual(data?.sources.map(x=>x.provider),['ZIZOBET']);
+ assert.deepEqual(data?.sources.map(x=>x.provider),[],
+   'Zizobet final counters are not sporting evidence and no supplemental source is called when disabled');
 }finally{await database.close();}
-console.log('PASS no secondary statistics request when Zizobet final stats are complete');
+console.log('PASS no Zizobet financial statistics and no disabled secondary provider requests');
