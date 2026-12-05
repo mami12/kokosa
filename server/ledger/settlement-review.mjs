@@ -90,7 +90,7 @@ export function resolveSettlementStatistics(result){
   let primary=primaryValues(result,field);
   // Full-time total cards can be reconstructed only from both verified Zizobet
   // color counts; an aggregate-only count cannot identify yellow vs red.
-  if(field==='cards'&&primary.home===null&&primary.away===null){
+  if(field==='cards'&&result?.statistics?.cardReviewRequired!==true&&primary.home===null&&primary.away===null){
    const yellow=primaryPair(result,'yellow'),red=primaryPair(result,'red');
    if(yellow&&red)primary={home:yellow.home+red.home,away:yellow.away+red.away};
   }
@@ -120,7 +120,7 @@ export function statisticsNeedReview(line,result){
  for(const field of fields){
   if(review?.conflicts?.[field])return true;
   let primary=primaryValues(result,field);
-  if(field==='cards'&&primary.home===null&&primary.away===null){
+  if(field==='cards'&&result?.statistics?.cardReviewRequired!==true&&primary.home===null&&primary.away===null){
    const yellow=primaryPair(result,'yellow'),red=primaryPair(result,'red');
    if(yellow&&red)primary={home:yellow.home+red.home,away:yellow.away+red.away};
   }
