@@ -79,15 +79,16 @@ jobs:
       - run: node scripts/test-triggered-live-incidents.mjs && node scripts/test-ticket-incident-trigger.mjs && node scripts/test-ticket-incident-requeue.mjs && node scripts/test-triggered-live-incident-timeline.mjs
       - run: npm run test:historical-settlement
       - run: npm run test:selection-market
-      - run: node scripts/test-football-competitions.mjs && node scripts/test-configured-feed-competitions.mjs && node scripts/test-board-settings.mjs && node scripts/test-board-settings-api.mjs && npm run test:matches && npm run test:match-order
+      - run: node scripts/test-football-competitions.mjs && node scripts/test-configured-feed-competitions.mjs && node scripts/test-board-settings.mjs && node scripts/test-board-settings-api.mjs && npm run test:matches && npm run test:match-sync && npm run test:match-order
       - run: node scripts/test-prematch-market-catalog.mjs
       - run: node scripts/test-finished-favorites.mjs && npm run test:match-detail
       - run: node scripts/test-zizobet-statistics-events-source.mjs && node scripts/test-zizobet-all-match-history.mjs && node scripts/test-provider-timeline-retention.mjs
       # Verify Dashboard archive, canonical Timeline deduplication and added-time formatting.
       - run: npm run test:zizobet-chronology
-      - run: node scripts/test-zizobet-market-settlement-audit.mjs
       - run: npm ci --prefix web
       - run: npm run build:web
       - run: npm run test:auth-refresh
       - run: npm run test:markets
-      - run: node scripts/test-odds-store.mjs && node --check server/db.mjs
+      - run: node scripts/test-odds-store.mjs && node --check server/db.mjs && node --check server/index.mjs
+      # Legacy settlement audit remains independent and must not skip the frontend build.
+      - run: node scripts/test-zizobet-market-settlement-audit.mjs
