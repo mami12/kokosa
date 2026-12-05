@@ -18,7 +18,7 @@ export function validateHistoricalTimedEvents(payload){
    !Array.isArray(payload?.events)||payload.events.length>999)return null;
  if(source==='winbeast-feedconstruct'&&
     (payload.identityVerified!==true||payload.scoreVerified!==true||
-     payload.matchStatus!=='FINISHED'))return null;
+     payload.zizobetReconciled!==true||payload.matchStatus!=='FINISHED'))return null;
  if(!validCount(payload.homeCount)||!validCount(payload.awayCount))return null;
  const home=Number(payload.homeCount),away=Number(payload.awayCount);
  if(payload.events.length!==home+away)return null;
