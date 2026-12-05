@@ -675,7 +675,7 @@ const scoreValue=value=>{
   return null;
  }
  const text=String(value).trim();
- if(!/^\\d+$/.test(text))return null;
+ if(!/^\d+$/.test(text))return null;
  const n=Number(text);
  return Number.isSafeInteger(n)&&n>=0?n:null;
 };
@@ -685,7 +685,7 @@ const scorePairFrom=value=>{
   return home==null||away==null?null:{home,away};
  }
  if(typeof value==='string'){
-  const pair=value.trim().match(/^(\\d+)\\s*(?::|[-–—/|])\\s*(\\d+)$/);
+  const pair=value.trim().match(/^(\d+)\s*(?::|[-–—/|])\s*(\d+)$/);
   return pair?{home:Number(pair[1]),away:Number(pair[2])}:null;
  }
  const source=asObject(value);
