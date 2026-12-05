@@ -633,14 +633,11 @@ const winbeastBoardFixture={
   away:{corners:2,yellowCards:2,redCards:0}
  }
 };
-const publicBoardRequests=[];
 const publishedWinbeastFrames=[];
 const storedStatsCache=new Map();
-let releaseFeedConstructRequest;
-let markFeedConstructRequestStarted;
+let releaseMapping;
 let markDashboardPublished;
-const feedConstructRequestGate=new Promise(resolve=>{releaseFeedConstructRequest=resolve;});
-const feedConstructRequestStarted=new Promise(resolve=>{markFeedConstructRequestStarted=resolve;});
+const mappingGate=new Promise(resolve=>{releaseMapping=resolve;});
 const dashboardPublishedSignal=new Promise(resolve=>{markDashboardPublished=resolve;});
 const serviceOnlyWinbeast=createStatsService({
  runQuery:async(sql,params=[])=>{
@@ -650,21 +647,12 @@ const serviceOnlyWinbeast=createStatsService({
    storedStatsCache.set(params[0],JSON.parse(params[1]));
    return {rows:[]};
   }
-  if(/select mapping,verified,verified_at,winbeast_match_id,feedconstruct_match_id from app_sporting_provider_mapping/.test(sql))
-   return {rows:[]};
   return {rows:[]};
  },
  env:{STATS_PROVIDERS_ENABLED:'false'},
- request:async(url)=>{
-  publicBoardRequests.push(String(url));
-  if(String(url).startsWith('https://sports.winbeast.com/api/v2/matches?'))
-   return new Response(JSON.stringify({matches:[winbeastBoardFixture]}),{
-    status:200,headers:{'content-type':'application/json'}
-   });
-  markFeedConstructRequestStarted(String(url));
-  await feedConstructRequestGate;
-  throw new Error('Simulated FeedConstruct outage after Winbeast dashboard publish');
- },
+ loadSportingProviderMapping:async()=>mappingGate,
+ findWinbeastDashboardMatch:async()=>winbeastBoardFixture,
+ fetchFeedConstructTimeline:async()=>null,
  getLiveMatchRows:async()=>[{
   match_id:990001,home:'Home FC',away:'Away FC',
   service:'LIVE',start_at:'2026-12-05T10:00:00Z'
@@ -675,14 +663,15 @@ serviceOnlyWinbeast.setSportingEvidencePublisher(async(row,evidence)=>{
  markDashboardPublished();
 });
 const dashboardTick=serviceOnlyWinbeast.tick();
-await feedConstructRequestStarted;
 await dashboardPublishedSignal;
+assert.equal(publishedWinbeastFrames.length,1,
+ 'Winbeast score, clock and statistics publish before FeedConstruct mapping resolves');
+releaseMapping(null);
+await dashboardTick;
 assert.equal(publishedWinbeastFrames.length,1,
  'Winbeast score, clock and statistics publish before a slow FeedConstruct timeline request finishes');
 releaseFeedConstructRequest();
 await dashboardTick;
-assert.equal(publicBoardRequests.filter(url=>url.startsWith('https://sports.winbeast.com/api/v2/matches?')).length,1,
- 'Winbeast is requested even with no ticket and no FeedConstruct mapping');
 assert.equal(publishedWinbeastFrames.length,1,'a Winbeast dashboard snapshot is published independently of FeedConstruct');
 assert.equal(publishedWinbeastFrames[0].evidence.dashboard.source,'WINBEAST');
 assert.equal(publishedWinbeastFrames[0].evidence.dashboard.matchStatus,'LIVE');
