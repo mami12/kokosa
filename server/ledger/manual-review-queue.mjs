@@ -181,7 +181,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     from app_ticket_line l
     join app_ticket t on t.id=l.ticket_id
     left join app_user u on u.id=t.user_id
-    left join app_match_result r on r.match_id=l.match_id
+    left join app_match_result r on r.match_id=l.match_id and upper(r.source) in ('WINBEAST_FEEDCONSTRUCT','ADMIN')
     left join app_stat_review sr on sr.match_id=l.match_id
     left join matches m on m.match_id=l.match_id
     left join app_settlement_override o on o.line_id=l.id
@@ -248,180 +248,85 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
  const matchIds=[...new Set(items.map(item=>Number(item.matchId)).filter(id=>Number.isSafeInteger(id)&&id>0))];
  const eventsByMatch=new Map(),coverageByMatch=new Map(),dashboardByMatch=new Map(),penaltyByMatch=new Map(),halfTimeByMatch=new Map();
  if(matchIds.length){
+  // Only reconciled Winbeast + FeedConstruct facts are authoritative.
   const eventRows=(await runQuery(`with confirmed as (
-    select c.match_id,c.provider as coverage_provider,c.kind as coverage_kind,c.through_minute,c.complete,
-      c.confirmed_at,c.count_home,c.count_away,c.card_colors_verified,
-      c.dashboard_count_home,c.dashboard_count_away,
-      c.dashboard_yellow_home,c.dashboard_yellow_away,
-      c.dashboard_red_home,c.dashboard_red_away,
-      c.dashboard_count_complete,c.dashboard_count_confirmed_at,
-      f.provider_event_id,f.kind as event_kind,f.team,f.minute,f.seconds,
-      case when f.supplemental_verified then f.supplemental_player_name
-        when f.aiscore_verified then f.aiscore_player_name
-        else f.player_name end as player_name,
+    select c.match_id,c.provider as coverage_provider,c.kind as coverage_kind,
+      c.through_minute,c.complete,c.confirmed_at,c.count_home,c.count_away,c.card_colors_verified,
+      f.provider_event_id,f.kind as event_kind,f.team,f.minute,f.seconds,f.player_name,
       f.card_color,f.own_goal,f.phase,f.canonical_event_id,
       row_number() over(partition by c.match_id,c.provider,c.kind
         order by f.minute,f.seconds nulls last,f.provider_event_id) as event_index
     from app_match_event_coverage c
-    left join app_match_event_fact f
-      on f.match_id=c.match_id and f.provider=c.provider
-      and f.kind=c.kind and f.active=true
-    where c.match_id=any($1::bigint[]) and c.provider=any($2::text[])
-      and c.kind in ('goal','corner','card','foul')
-
+    left join app_match_event_fact f on f.match_id=c.match_id
+      and f.provider=c.provider and f.kind=c.kind and f.active=true
+    where c.match_id=any($1::bigint[])
+      and c.provider='winbeast-feedconstruct'
+      and c.kind in ('goal','corner','card')
   )
   select * from confirmed where event_index<=250
-  order by match_id,coverage_provider,minute,seconds nulls last,provider_event_id`,[matchIds,['zizobet','zizobet-dashboard','bsd','apifootball','sportapi','goalapi','livescore','cloudbet','worldcup26']])).rows;
+  order by match_id,minute,seconds nulls last,provider_event_id`,[matchIds])).rows;
   for(const row of eventRows){
-   const id=String(row.match_id),kind=String(row.coverage_kind??''),provider=String(row.coverage_provider??'zizobet');
+   const id=String(row.match_id),kind=String(row.coverage_kind??'');
    if(!coverageByMatch.has(id))coverageByMatch.set(id,new Map());
-   const coverageKey=provider+':'+kind;
-   if(kind&&!coverageByMatch.get(id).has(coverageKey)){
-    coverageByMatch.get(id).set(coverageKey,{
-     provider,kind,throughMinute:Number(row.through_minute),complete:row.complete===true,
+   if(kind&&!coverageByMatch.get(id).has(kind)){
+    coverageByMatch.get(id).set(kind,{
+     provider:'winbeast-feedconstruct',kind,
+     throughMinute:Number(row.through_minute),complete:row.complete===true,
      confirmed:row.confirmed_at!=null,confirmedAt:row.confirmed_at,
      countHome:Number(row.count_home),countAway:Number(row.count_away),
-     cardColorsVerified:row.card_colors_verified===true,
-     dashboardCountHome:row.dashboard_count_home==null?null:Number(row.dashboard_count_home),
-     dashboardCountAway:row.dashboard_count_away==null?null:Number(row.dashboard_count_away),
-     dashboardYellowHome:row.dashboard_yellow_home==null?null:Number(row.dashboard_yellow_home),
-     dashboardYellowAway:row.dashboard_yellow_away==null?null:Number(row.dashboard_yellow_away),
-     dashboardRedHome:row.dashboard_red_home==null?null:Number(row.dashboard_red_home),
-     dashboardRedAway:row.dashboard_red_away==null?null:Number(row.dashboard_red_away),
-     dashboardCountComplete:row.dashboard_count_complete===true,
-     dashboardCountConfirmedAt:row.dashboard_count_confirmed_at??null
+     cardColorsVerified:row.card_colors_verified===true
     });
    }
    if(row.event_kind&&row.provider_event_id!=null){
     if(!eventsByMatch.has(id))eventsByMatch.set(id,[]);
     eventsByMatch.get(id).push({
-     id:String(row.provider_event_id),provider:String(row.coverage_provider??'zizobet'),kind:String(row.event_kind),team:String(row.team),
+     id:String(row.provider_event_id),provider:'winbeast-feedconstruct',
+     kind:String(row.event_kind),team:String(row.team),
      minute:Number(row.minute),seconds:row.seconds==null?null:Number(row.seconds),
      playerName:row.player_name??null,cardColor:row.card_color??null,
      ownGoal:row.own_goal??null,phase:row.phase??null,
-      canonicalEventId:row.canonical_event_id??null,verified:row.confirmed_at!=null
+     canonicalEventId:row.canonical_event_id??null,verified:row.confirmed_at!=null
     });
    }
   }
- }
- if(matchIds.length){
-  // The raw Zizobet archive is deliberately separate from financial facts.
-  // If a timeline fails reconciliation, keep its native incidents visible in
-  // Admin as unconfirmed instead of making them disappear from the audit.
-  const archivedRows=(await runQuery(`with archived as (
-    select z.match_id,z.provider_event_id,z.kind,z.team,z.minute,z.detail,
-      row_number() over(partition by z.match_id order by z.minute,
-        nullif(z.detail->>'seconds','')::numeric nulls last,z.provider_event_id) as event_index
-    from app_zizobet_match_incident z
-    where z.match_id=any($1::bigint[]) and z.active=true
-      and not exists(
-       select 1 from app_match_event_fact f
-       join app_match_event_coverage c
-        on c.match_id=f.match_id and c.provider=f.provider and c.kind=f.kind
-       where f.match_id=z.match_id and f.provider='zizobet'
-         and f.provider_event_id=z.provider_event_id and f.kind=z.kind and f.active=true)
-   )
-   select match_id,provider_event_id,kind,team,minute,detail
-   from archived where event_index<=250
-   order by match_id,minute,nullif(detail->>'seconds','')::numeric nulls last,provider_event_id`,[matchIds])).rows;
-  for(const row of archivedRows){
-   const id=String(row.match_id);
-   let detail=row.detail??{};
-   if(typeof detail==='string'){try{detail=JSON.parse(detail);}catch{detail={};}}
+  // Live frames remain visible in Admin before final reconciliation, clearly
+  // marked unverified. They never become settlement facts by being displayed.
+  const liveFrameRows=(await runQuery(`select distinct on(match_id) match_id,payload,observed_at
+    from app_live_event_frame where match_id=any($1::bigint[])
+    order by match_id,observed_at desc`,[matchIds])).rows;
+  for(const row of liveFrameRows){
+   const id=String(row.match_id);let payload=row.payload??{};
+   if(typeof payload==='string'){try{payload=JSON.parse(payload);}catch{payload={};}}
+   const liveEvents=Array.isArray(payload.events)?payload.events:[];
    if(!eventsByMatch.has(id))eventsByMatch.set(id,[]);
-   eventsByMatch.get(id).push({
-    id:String(row.provider_event_id),provider:'zizobet',kind:String(row.kind),team:String(row.team),
-    minute:Number(row.minute),
-    seconds:detail.seconds==null?null:Number(detail.seconds),
-    minuteLabel:detail.minuteLabel??null,
-    playerName:detail.playerName??detail.player??null,
-    cardColor:detail.cardColor??null,ownGoal:detail.ownGoal??null,
-    phase:detail.phase??null,
-    canonicalEventId:detail.canonicalEventId??detail.canonical_event_id??null,verified:false
-   });
-  }
-   // Supplemental provider incidents remain explicitly display-only here;
-   // only reconciled complete timelines are promoted into financial facts.
-   const supplementalRows=(await runQuery(`select match_id,provider,provider_event_id,kind,team,minute,added_minute,seconds,
-       player_name,card_color,raw
-      from app_supplemental_match_incident
-     where match_id=any($1::bigint[]) and provider=any($2::text[]) and active=true
-       and kind=any($3::text[]) and team in ('home','away') and minute is not null
-     order by match_id,minute,added_minute nulls first,seconds nulls first,source_order`,
-     [matchIds,['livescore','cloudbet','worldcup26','bsd','apifootball','sportapi','goalapi'],['goal','corner','card']])).rows;
-   for(const row of supplementalRows){
-    const id=String(row.match_id),eventId=String(row.provider_event_id);
-    if(!eventsByMatch.has(id))eventsByMatch.set(id,[]);
-    const events=eventsByMatch.get(id);
-    const provider=String(row.provider??'supplemental');
-    if(events.some(event=>event.provider===provider&&event.id===eventId))continue;
-    const added=Number(row.added_minute)||0;
-    let raw=row.raw??{};
-    if(typeof raw==='string'){try{raw=JSON.parse(raw);}catch{raw={};}}
-    events.push({id:eventId,provider,kind:String(row.kind),team:String(row.team),
-     minute:Number(row.minute),addedMinute:added,
-     minuteLabel:added>0?`${Number(row.minute)}+${added}`:String(row.minute),
-     seconds:row.seconds==null?null:Number(row.seconds),playerName:row.player_name??null,
-     cardColor:row.card_color??null,ownGoal:raw?.ownGoal===true||raw?.isOwnGoal===true,
-     verified:false,displayOnly:true});
+   const events=eventsByMatch.get(id);
+   for(const event of liveEvents){
+    const eventId=String(event.id??'');if(!eventId)continue;
+    if(events.some(existing=>existing.provider==='winbeast-feedconstruct'&&existing.id===eventId))continue;
+    const minute=Number(event.minute);
+    const injury=Math.max(0,Number(event.injury??0));
+    events.push({
+     id:eventId,provider:'winbeast-feedconstruct',kind:String(event.type??''),
+     team:String(event.team??''),minute,addedMinute:injury,
+     minuteLabel:injury>0?`${minute}+${injury}`:String(minute),
+     seconds:event.seconds==null?null:Number(event.seconds),
+     playerName:event.player??null,cardColor:event.cardColor??null,
+     phase:event.phase??null,verified:false,displayOnly:false,
+     observedAt:row.observed_at
+    });
    }
-   for(const [id,events] of eventsByMatch)
-    eventsByMatch.set(id,dedupeSupplementalTimelineAgainstPrimary(events));
-
-  // Match-level Dashboard evidence is shared by every ticket on the fixture.
-  // The all-ticket endpoint already returns these rows; this queue must do the
-  // same or individual ticket evidence misleadingly displays "0 observations".
-  const dashboardRows=(await runQuery(`select o.match_id,o.id,o.observation_type,o.kind,o.team,o.card_color,o.observed_at,
-      o.observed_clock_minute,o.observed_clock_second,o.before_count,o.after_count,o.counter_ordinal,
-      o.phase,o.display_minute,o.minute_source,o.event_minute,o.event_seconds,o.retracted_at,o.retraction_reason,
-      o.provider_event_id,o.player_name,o.status,o.confirmation_source,o.primary_source,o.canonical_event_id,
-      o.final_confirmation,o.final_confirmed_at,
-      f.supplemental_player_name,f.supplemental_actor_provider,f.supplemental_verified,
-      f.supplemental_own_goal,f.supplemental_penalty,f.supplemental_method_provider,
-      f.supplemental_method_verified,f.supplemental_method_conflict
-    from app_zizobet_dashboard_observation o
-    left join app_match_event_fact f on f.match_id=o.match_id
-      and f.provider='zizobet-dashboard' and f.dashboard_observation_id=o.id
-      and f.kind=o.kind and f.active=true
-    where o.match_id=any($1::bigint[])
-    order by o.match_id,o.observed_at,o.id`,[matchIds])).rows;
-  for(const row of dashboardRows){
-   const id=String(row.match_id);
-   if(!dashboardByMatch.has(id))dashboardByMatch.set(id,[]);
-   dashboardByMatch.get(id).push({
-    id:Number(row.id),observationType:String(row.observation_type??'event'),
-    kind:String(row.kind),team:String(row.team),cardColor:row.card_color??null,
-    observedAt:row.observed_at,
-    observedClockMinute:row.observed_clock_minute==null?null:Number(row.observed_clock_minute),
-    observedClockSecond:row.observed_clock_second==null?null:Number(row.observed_clock_second),
-    beforeCount:row.before_count==null?undefined:Number(row.before_count),
-    afterCount:row.after_count==null?undefined:Number(row.after_count),
-    counterOrdinal:Number(row.counter_ordinal),phase:row.phase??null,
-    displayMinute:row.display_minute==null?null:Number(row.display_minute),
-    minuteSource:row.minute_source??'zizobet_dashboard',
-    retractedAt:row.retracted_at??null,retractionReason:row.retraction_reason??null,
-    eventMinute:row.event_minute==null?null:Number(row.event_minute),
-    eventSeconds:row.event_seconds==null?null:Number(row.event_seconds),
-    providerEventId:row.provider_event_id??null,playerName:row.player_name??null,
-    supplementalPlayerName:row.supplemental_player_name??null,
-    supplementalActorProvider:row.supplemental_actor_provider??null,
-    supplementalVerified:row.supplemental_verified===true,
-    supplementalOwnGoal:typeof row.supplemental_own_goal==='boolean'?row.supplemental_own_goal:null,
-    supplementalPenalty:typeof row.supplemental_penalty==='boolean'?row.supplemental_penalty:null,
-    supplementalMethodProvider:row.supplemental_method_provider??null,
-    supplementalMethodVerified:row.supplemental_method_verified===true,
-    supplementalMethodConflict:row.supplemental_method_conflict===true,
-    status:String(row.status),confirmationSource:row.confirmation_source??null,
-    primarySource:row.primary_source??null,canonicalEventId:row.canonical_event_id??null,
-    finalConfirmation:row.final_confirmation??null,finalConfirmedAt:row.final_confirmed_at??null
-   });
+  }
+  for(const [id,events] of eventsByMatch){
+   eventsByMatch.set(id,events.sort((a,b)=>
+    Number(a.minute)+Number(a.addedMinute??0)-Number(b.minute)-Number(b.addedMinute??0)||
+    (a.seconds==null?Infinity:Number(a.seconds))-(b.seconds==null?Infinity:Number(b.seconds))));
   }
   const halfRows=(await runQuery(`select match_id,home_team,away_team,half_home_score,half_away_score,
       source,first_seen_at,confirmed_at,statistics,evidence
-     from app_match_half_result where match_id=any($1::bigint[])`,[matchIds])).rows;
+     from app_match_half_result where match_id=any($1::bigint[]) and upper(source) in ('WINBEAST_FEEDCONSTRUCT','ADMIN')`,[matchIds])).rows;
   for(const row of halfRows)halfTimeByMatch.set(String(row.match_id),row);
   const penaltyRows=(await runQuery(`select match_id,home_team,away_team,home_score,away_score,base_home_score,base_away_score,source,recorded_at
-    from app_match_penalty_result where match_id=any($1::bigint[])`,[matchIds])).rows;
+    from app_match_penalty_result where match_id=any($1::bigint[]) and upper(source) in ('WINBEAST_FEEDCONSTRUCT','ADMIN')`,[matchIds])).rows;
   for(const row of penaltyRows)penaltyByMatch.set(String(row.match_id),{
    homeTeam:row.home_team,awayTeam:row.away_team,
    homeScore:Number(row.home_score),awayScore:Number(row.away_score),
@@ -445,10 +350,8 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
    dashboardObservations:item.dashboardObservations
   });
   item.eventTimelineSource=!item.eventTimeline.length?'UNAVAILABLE':
-    item.eventTimeline.some(event=>!['zizobet','zizobet-dashboard'].includes(String(event.provider??'').toLowerCase())||
-     (event.alsoReportedBy??[]).some(provider=>!['zizobet','zizobet-dashboard'].includes(String(provider).toLowerCase())))||
-     item.eventCoverage.some(event=>!['zizobet','zizobet-dashboard'].includes(String(event.provider??'').toLowerCase()))?'MULTI_PROVIDER':
-    item.eventTimeline.every(event=>event.verified)?'ZIZOBET_CONFIRMED':'ZIZOBET_ARCHIVED';
+    item.eventTimeline.every(event=>event.verified)?'WINBEAST_FEEDCONSTRUCT_VERIFIED':
+    'WINBEAST_FEEDCONSTRUCT_LIVE';
  }
  return {items,count:items.length,notificationCount:items.filter(item=>item.notificationActive).length,
   hasMore:rows.length===scanLimit,nextOffset:start+rows.length,offset:start,reviewOnly};
