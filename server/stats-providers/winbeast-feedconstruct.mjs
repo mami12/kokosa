@@ -17,7 +17,7 @@ const parseJson = async response => {
   return body;
 };
 const fetchJson = async (url, { request = fetch, signal, headers = {} } = {}) =>
-  parseJson(await request(url, { method: 'GET', signal, headers: { accept: 'application/json', ...headers } }));
+  parseJson(await request(url, { method: 'GET', signal: signal ?? AbortSignal.timeout(12000), headers: { accept: 'application/json', ...headers } }));
 
 const normalizeText = value => String(value ?? '').normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -45,6 +45,19 @@ export function hasProviderEventList(payload) {
   }
   return false;
 }
+export function providerMatchRows(payload) {
+  if (Array.isArray(payload)) return payload;
+  const keys = ['matches','data','results','items','response','fixtures','events'];
+  for (const key of keys) {
+    const value = payload?.[key];
+    if (Array.isArray(value)) return value;
+    if (value && typeof value === 'object') {
+      for (const nested of keys) if (Array.isArray(value[nested])) return value[nested];
+    }
+  }
+  return [];
+}
+
 export function providerEventRows(payload) {
   if (Array.isArray(payload)) return payload;
   for (const key of ['events','incidents','timeline','matchEvents','currentMatch','match','data','results','items']) {
