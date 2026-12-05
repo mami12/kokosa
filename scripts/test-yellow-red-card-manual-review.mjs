@@ -66,6 +66,13 @@ assert.equal(verifiedSecondLiveDecision({
 const db=new PGlite();
 try{
   await db.exec(LEDGER_SQL);
+  // The event-evidence store creates this table lazily in production. Include
+  // it in this isolated DB fixture so a missing table is not mistaken for a
+  // real yellow-red marker by the fail-closed manual-review query.
+  await db.exec(`create table app_match_event_evidence(
+    match_id bigint primary key,payload jsonb not null,
+    observed_at timestamptz not null default now()
+  )`);
   const q=(sql,values=[])=>db.query(sql,values);
   await q(`insert into app_live_event_frame(match_id,fingerprint,payload,observed_at)
     values($1,'yellow-red', $2::jsonb, now())`,[
