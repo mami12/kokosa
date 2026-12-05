@@ -814,6 +814,36 @@ async function applyInfoFromFeed(info) {
   return updated;
 }
 
+// The bookmaker feed contributes fixture identity and prices only. Live score,
+// clock and event chronology are published from the verified sporting pair.
+statsProviders.setSportingEvidencePublisher?.(async(row,evidence)=>{
+ const matchId=Number(row?.match_id??row?.id);
+ if(!Number.isSafeInteger(matchId)||matchId<=0)return;
+ const events=(evidence.events??[]).map(event=>({
+  id:String(event.id??''),type:event.type==='card'
+   ?(event.cardColor==='yellow'?'yellow_card':event.cardColor==='red'?'red_card':'card')
+   :event.type==='yellow_red'?'yellow_red_card':event.type,
+  team:event.team,minute:event.minute,injury:Number(event.injury??0),
+  seconds:event.seconds==null?null:Number(event.seconds),
+  phase:event.phase??null,player:event.player??null,
+  cardColor:event.cardColor??null,source:'winbeast-feedconstruct'
+ }));
+ const info={
+  matchId,source:'WINBEAST_FEEDCONSTRUCT',
+  homeScore:Number(evidence.score.home),awayScore:Number(evidence.score.away),
+  ...(Number.isFinite(evidence.clock)?{matchTimeMs:Math.round(Number(evidence.clock)*60000),
+    matchTimeHasSeconds:true,providerClockAt:evidence.observedAt}:{}),
+  feedStatus:evidence.matchStatus==='FINISHED'?'FT':'LIVE',
+  events
+ };
+ const updated=await applyMatchInfo(info);
+ if(updated&&!isSyntheticFootballMatch(updated)&&!overrides.isMatchHidden(updated)){
+  emitScopedMatchInfo(io,matchId,{...info,...updated,events,
+   at:new Date().toISOString(),stats:statsFromRow(updated),
+   syncStream:feedStreamId,syncSequence:++matchInfoSequence});
+ }
+});
+
 /**
  * The feed sends the clock and the score only in `match-info-snapshot` frames; the
  * periodic `match-info` deltas that follow carry neither. Coalescing a burst by
@@ -1287,13 +1317,17 @@ async function boot() {
     collector=startZizoFeed({
       pollMs:config.pollIntervalMs,
       onMatch:row=>{
-        // Lightweight registration only. External info refresh runs in its
-        // own bounded loop, not inside the odds/feed callback.
-        if(config.sportsProvider==='zizobet'){
-          statsProviders.observeMatch(row);
-          footballInformation.observeMatch(row);
-        }
-        return upsertMatches([row]);
+        // Keep only fixture/market identity from the bookmaker feed. Score,
+        // clock and sporting statistics are supplied by Winbeast + FeedConstruct.
+        const fixture={...row,home_score:null,away_score:null,score_at:null,
+          match_time_ms:null,clock_at:null,periods_score:[],stats:{},
+          raw:{...(row.raw??{})}};
+        for(const key of ['homeScore','awayScore','score','clock','matchTimeMs',
+          'match_time_ms','periodsScore','TimeLines','timeline','eventTimeline','stats','statistics'])
+          delete fixture.raw[key];
+        statsProviders.observeMatch(fixture);
+        footballInformation.observeMatch(fixture);
+        return upsertMatches([fixture]);
       },
       onOdds:rows=>{oddsBuffer.push(...rows);},
       onFixtureDiscovered:row=>{
@@ -1353,21 +1387,16 @@ async function boot() {
         });
       },
       onInfo:info=>{
-        // The browser must receive the provider frame without waiting for the
-        // observational DB archive. Persist the exact Timeline asynchronously;
-        // the financial path still requires independently reconciled evidence.
-        if(Array.isArray(info.events)&&info.events.length){
-          scheduleTimelineArchive(info.matchId,async()=>{
-            try{await archiveObservedZizobetTimeline(info.matchId,info.events);}
-            catch(error){console.warn('[zizobet] live frontend timeline archive:',info.matchId,error?.message);}
-          });
-        }
-        if(info.homeScore==null&&info.matchTimeMs==null){
-          trackBackground(Promise.resolve().then(()=>applyMatchInfo(info))
-            .catch(error=>console.warn('[zizobet] clock/stat frame apply:',info.matchId,error?.message)));
-          return;
-        }
-        infoBuffer.set(info.matchId,mergeInfo(infoBuffer.get(info.matchId),info));
+        // Zizobet may update bookmaker availability and broadcast metadata,
+        // but never score, clock, statistics or event chronology.
+        const oddsInfo={
+          matchId:info.matchId,
+          hasOpenOdds:info.hasOpenOdds,
+          broadcastUrl:info.broadcastUrl,
+          enabledOddsCount:info.enabledOddsCount
+        };
+        trackBackground(Promise.resolve().then(()=>applyMatchInfo(oddsInfo))
+          .catch(error=>console.warn('[zizobet] odds metadata apply:',info.matchId,error?.message)));
       },
       onStatus:s=>{oddsStatus={...oddsStatus,...s,provider:config.sportsProvider.toUpperCase()};io.emit('odds:socket',oddsStatus);},
       onCycle:async()=>{
