@@ -479,6 +479,153 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  })().catch(e=>{initFlight=null;throw e;});
  const read=async key=>(await runQuery('select payload from app_stats_cache where cache_key=$1',[key])).rows[0]?.payload;
  const write=async(key,payload)=>runQuery('insert into app_stats_cache(cache_key,payload) values($1,$2::jsonb) on conflict(cache_key) do update set payload=excluded.payload,updated_at=now()',[key,JSON.stringify(payload)]);
+ const sportingFlights=new Map();
+ const sportingRefreshMs=()=>Math.max(5000,Math.min(120000,Number(env.WINBEAST_FEEDCONSTRUCT_REFRESH_MS)||15000));
+ const sportingFinalWaitMs=()=>Math.max(300000,Number(env.WINBEAST_FEEDCONSTRUCT_FINAL_WAIT_MS)||300000);
+ const sportingSignature=evidence=>JSON.stringify({
+  score:evidence.score,counts:evidence.counts,
+  events:(evidence.events??[]).map(event=>[
+   event.id,event.type,event.team,event.minute,event.injury??0,event.seconds??null,event.cardColor??null
+  ])
+ });
+ async function pollWinbeastFeedConstructEvidence(row,{force=false}={}){
+  if(!enabled()||!row)return {skipped:'DISABLED'};
+  const id=String(row.match_id??row.id??'');
+  if(!/^\\d+$/.test(id)||!(await activeTicketForMatch(id)))return {skipped:'NO_ACTIVE_TICKET'};
+  if(sportingFlights.has(id))return sportingFlights.get(id);
+  const flight=(async()=>{
+   await init();
+   const key='winbeast-feedconstruct:'+id;
+   const previous=await read(key)??{};
+   const currentTime=now();
+   if(!force&&Number(previous.nextPollAt)>currentTime)
+    return {cached:true,status:previous.evidence?.status??'NO_SNAPSHOT'};
+   const mapping=await loadWinbeastFeedConstructMapping(id,{
+    execute:runQuery,loadMatch:async()=>row
+   });
+   if(!mapping){
+    health.providers.winbeastFeedConstruct={...(health.providers.winbeastFeedConstruct??{}),
+     lastError:'SPORTING_PROVIDER_MAPPING_REQUIRED',lastMatchId:id};
+    await write(key,{...previous,nextPollAt:currentTime+60000,mappingConfigured:false});
+    return {skipped:'SPORTING_PROVIDER_MAPPING_REQUIRED'};
+   }
+   const wbHeaders=env.WINBEAST_API_KEY
+    ?{Authorization:'Bearer '+String(env.WINBEAST_API_KEY)}:{};
+   const fcHeaders=env.FEEDCONSTRUCT_API_KEY
+    ?{'X-API-Key':String(env.FEEDCONSTRUCT_API_KEY)}:{};
+   const [winbeast,feedConstruct]=await Promise.all([
+    fetchWinbeastMatch(mapping.winbeastMatchId,{request,headers:wbHeaders}),
+    fetchFeedConstructEvidence(mapping.feedConstructMatchId,{request,headers:fcHeaders})
+   ]);
+   const evidence=buildDualSourceEvidence({mappingVerified:true,winbeast,feedConstruct});
+   evidence.kokosaMatchId=Number(id);
+   evidence.providerMatchIds={
+    winbeast:String(mapping.winbeastMatchId),
+    feedConstruct:String(mapping.feedConstructMatchId)
+   };
+   evidence.mappingVerified=true;
+   evidence.mapping=mapping;
+   evidence.observedAt=new Date(currentTime).toISOString();
+   const signature=sportingSignature(evidence);
+   const isFinal=evidence.matchStatus==='FINISHED'&&
+    evidence.status==='MATCH'&&evidence.settlementEligible===true;
+   const sameFinal=isFinal&&previous.finalSignature===signature;
+   const firstFinalAt=isFinal
+    ?(sameFinal?Number(previous.finalFirstSeenAt)||currentTime:currentTime):null;
+   const cache={
+    mappingConfigured:true,
+    mappingVerified:true,
+    evidence,
+    status:evidence.status,
+    matchStatus:evidence.matchStatus,
+    observedAt:evidence.observedAt,
+    lastPollAt:currentTime,
+    nextPollAt:currentTime+(isFinal?60000:sportingRefreshMs()),
+    finalSignature:isFinal?signature:null,
+    finalFirstSeenAt:firstFinalAt,
+    committedSignature:previous.committedSignature??null,
+    committedAt:previous.committedAt??null
+   };
+   await write(key,cache);
+   health.providers.winbeastFeedConstruct={
+    ...(health.providers.winbeastFeedConstruct??{}),
+    lastRequestAt:evidence.observedAt,lastSuccessAt:evidence.observedAt,
+    lastError:null,lastMatchId:id,status:evidence.status,
+    timelineSource:evidence.timelineSource??'FEEDCONSTRUCT',
+    eventCount:Array.isArray(evidence.events)?evidence.events.length:0,
+    mappingVerified:true
+   };
+   if(!isFinal||currentTime-firstFinalAt<sportingFinalWaitMs()||
+      previous.committedSignature===signature)return {status:evidence.status,events:evidence.events?.length??0,finalReady:false};
+   if(typeof saveEvidence!=='function'||typeof storeVerifiedResult!=='function')
+    return {status:evidence.status,finalReady:false,reason:'FINAL_WRITERS_UNAVAILABLE'};
+   // The same exact final score and timeline must survive the five-minute
+   // wait and a fresh provider request before it can enter the ledger.
+   const savedEvidence=await saveEvidence(Number(id),evidence);
+   if(!savedEvidence)return {status:evidence.status,finalReady:false,reason:'EVIDENCE_NOT_STORED'};
+   const storedResult=await storeVerifiedResult(Number(id),evidence);
+   if(!storedResult?.recorded)return {status:evidence.status,finalReady:false,reason:storedResult?.reason??'FINAL_RESULT_NOT_STORED'};
+   const sourcePayload={
+    source:'winbeast-feedconstruct',complete:true,final:true,
+    identityVerified:true,scoreVerified:true,matchStatus:'FINISHED',
+    homeScore:evidence.score.home,awayScore:evidence.score.away,
+    events:(evidence.events??[]).filter(event=>event.type==='goal').map(event=>({
+     id:event.id,type:'goal',team:event.team,minute:event.minute,
+     injury:event.injury??0,seconds:event.seconds==null?null:
+      Number(event.minute)*60+Number(event.seconds),phase:event.phase,
+     player:event.player??null,own:event.ownGoal??null
+    })),
+    goalsAvailable:true
+   };
+   if(typeof persistGoalFacts==='function')
+    await persistGoalFacts(Number(id),sourcePayload);
+   if(typeof persistTimedFacts==='function'){
+    const throughMinute=Math.max(91,...(evidence.events??[]).map(event=>
+     Number(event.minute??0)+Number(event.injury??0)));
+    const base={
+     source:'winbeast-feedconstruct',final:true,complete:true,
+     timelineAvailable:true,identityVerified:true,scoreVerified:true,
+     matchStatus:'FINISHED',homeScore:evidence.score.home,awayScore:evidence.score.away,
+     throughMinute,events:[]
+    };
+    for(const kind of ['corner','card']){
+     if(kind==='card'&&evidence.hasYellowRed)continue;
+     const pair=kind==='corner'?evidence.counts?.corner:evidence.counts?.card;
+     if(!pair)continue;
+     const events=(evidence.events??[]).filter(event=>event.type===kind).map(event=>({
+      id:event.id,type:kind,team:event.team,minute:event.minute,
+      injury:event.injury??0,seconds:event.seconds==null?null:
+       Number(event.minute)*60+Number(event.seconds),
+      phase:event.phase,cardColor:event.cardColor??null,
+      playerName:event.player??null,
+      detail:event.manualReviewReason??null
+     }));
+     await persistTimedFacts(Number(id),{
+      ...base,kind,homeCount:pair.home,awayCount:pair.away,events
+     });
+    }
+   }
+   cache.committedSignature=signature;
+   cache.committedAt=currentTime;
+   await write(key,cache);
+   health.providers.winbeastFeedConstruct={
+    ...(health.providers.winbeastFeedConstruct??{}),
+    lastFinalVerifiedAt:new Date(currentTime).toISOString(),
+    lastFinalEventCount:evidence.events?.length??0
+   };
+   return {status:'MATCH',events:evidence.events?.length??0,finalReady:true};
+  })().catch(error=>{
+   health.providers.winbeastFeedConstruct={
+    ...(health.providers.winbeastFeedConstruct??{}),
+    lastError:/^(?:SPORTING|WINBEAST|FEEDCONSTRUCT)_[A-Z0-9_]+$/.test(String(error?.message??''))
+     ?String(error.message):'WINBEAST_FEEDCONSTRUCT_POLL_FAILED',
+    lastFailedMatchId:id
+   };
+   return {status:'ERROR',error:health.providers.winbeastFeedConstruct.lastError};
+  }).finally(()=>sportingFlights.delete(id));
+  sportingFlights.set(id,flight);
+  return flight;
+ }
  const providerOrder=async kind=>{
   const providers=Object.keys(specs).filter(key=>!specs[key].incidentOnly&&(!specs[key].env||env[specs[key].env]));
   const r=await runQuery(`insert into app_stats_cache(cache_key,payload) values($1,'{"cursor":1}'::jsonb)
