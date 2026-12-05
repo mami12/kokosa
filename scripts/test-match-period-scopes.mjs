@@ -65,8 +65,8 @@ assert.deepEqual(regular.statistics.periods.penalties.cards,{home:0,away:0});
 const regularGoals={market_name:'Total Goals',outcome_name:'Under 3.5',line:'3.5'};
 const regularGoalContract=parsePeriodGoalTotal(regularGoals,regular);
 assert.equal(regularGoalContract.half,0);
-assert.equal(gradePeriodGoalTotal(regularGoalContract,regular),'WON',
- 'ordinary full-time goal totals use only the 90-minute score');
+assert.equal(gradePeriodGoalTotal(regularGoalContract,regular),null,
+ 'legacy Zizobet period snapshots cannot authorize even ordinary goal-total settlement');
 const extraGoals={market_name:'Extra Time Total Goals',outcome_name:'Over 1.5',line:'1.5'};
 const extraGoalContract=parsePeriodGoalTotal(extraGoals,regular);
 assert.equal(extraGoalContract.half,3);
