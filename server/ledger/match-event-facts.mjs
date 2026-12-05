@@ -1489,6 +1489,10 @@ function freezeRelativeNextGoal(line){
  */
 export async function gradeStoredEventContract(line,result,{execute,canonicalState=null}={}){
  line=freezeRelativeNextGoal(line);
+ const contractSource=String(result?.source??'').toUpperCase();
+ const frozenContract=line?.live_contract;
+ if(frozenContract&&['goal','corner','card'].includes(frozenContract.event)&&
+    ['ZIZOBET','FEED','RECOVERY'].includes(contractSource))return null;
  const market=String(line?.market_name??'').trim();
  if(/^full[\s.-]*time[\s:.-]*(?:1up|2up|3up)$/i.test(market)){
   const home=Number(result?.home_score),away=Number(result?.away_score);
