@@ -666,30 +666,30 @@ assert.deepEqual([aggregateCardCoverage?.dashboard_count_home,aggregateCardCover
 assert.equal(aggregateCardCoverage?.complete,false,
  'A final aggregate card-count proof must not claim that its individual chronology is complete');
 
-// A two-card Timeline may remain incomplete while the independent Dashboard
-// counter and Zizobet final card totals prove all three cards. Aggregate markets
-// settle from the confirmed count; color-qualified markets use the verified split.
+// A two-card event Timeline may remain incomplete while the independently
+// verified Winbeast + FeedConstruct final counter proves the full card count.
+// Aggregate markets use the confirmed count; color-qualified markets need the split.
 const dashboardCardProofState={
  periodScopes:{extraTimeDetected:false},
- evidence:{eventCoverage:{'zizobet-dashboard:card':{
+ evidence:{eventCoverage:{'winbeast-feedconstruct:card':{
   dashboardCountHome:3,dashboardCountAway:1,
   dashboardYellowHome:2,dashboardYellowAway:0,
   dashboardRedHome:1,dashboardRedAway:1,
   dashboardCountComplete:true,dashboardCountConfirmedAt:at(3600)
  }}}
 };
-const dashboardCardResult={source:'ZIZOBET',cards_home:3,cards_away:1,
+const dashboardCardResult={source:'WINBEAST_FEEDCONSTRUCT',cards_home:3,cards_away:1,
  statistics:{yellow:{home:2,away:0},red:{home:1,away:1}}};
 assert.equal(await gradeDashboardFinalCount({
  market_name:'Total Cards',period:0,
  live_contract:{version:1,kind:'under',event:'card',threshold:2.5}
 },dashboardCardResult,{canonicalState:dashboardCardProofState}),'LOST',
- 'Total Cards Under 2.5 loses from the confirmed 3-1 count despite an incomplete Timeline');
+ 'Total Cards Under 2.5 loses from the verified primary-provider 3-1 count despite incomplete event chronology');
 assert.equal(await gradeDashboardFinalCount({
  market_name:'Total Cards',period:0,
  live_contract:{version:1,kind:'over',event:'card',threshold:2.5}
 },dashboardCardResult,{canonicalState:dashboardCardProofState}),'WON',
- 'Total Cards Over 2.5 wins from the same independent final count proof');
+ 'Total Cards Over 2.5 wins from the same verified primary-provider final count');
 assert.equal(await gradeDashboardFinalCount({
  market_name:'Total Yellow Cards',period:0,
  live_contract:{version:1,kind:'under',event:'card',cardColor:'yellow',threshold:2.5}
