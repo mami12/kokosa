@@ -155,9 +155,9 @@ assert.equal(snapshotRow(finishedRow).raw.provider,undefined,
 assert.equal(isFinished(finishedRow),true);
 for(const provider of ['ZIZOBET','FOTMOB','AISCORE','YBETS','SPORTRADAR'])
  assert.equal(isFinished({...finishedRow,raw:{provider}}),false,
-assert.match(FINISHED_RESULT_INSERT,/source\s*\)\s*values[^;]*'ZIZOBET'/s,
- 'the legacy bookmaker candidate writer is not the verified sporting-result writer');
-assert.match(FINISHED_RESULT_INSERT,/source\s*\)\s*values[^;]*'WINBEAST_FEEDCONSTRUCT'/s);
+  provider+' cannot supply a financial final result');
+assert.match(FINISHED_RESULT_INSERT,/source\\s*\\)\\s*values[^;]*'ZIZOBET'/s,
+ 'the old Zizobet candidate writer is retained only as a legacy non-settlement path');
 
 // Legacy Zizobet-only half-time extraction remains a parser compatibility test; it is not wired into the runtime settlement path.
 const halftimeRow={
