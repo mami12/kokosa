@@ -34,6 +34,17 @@ const isCancelled = row => row.cancelled === true || row.canceled === true ||
   row.isCancelled === true || row.isCanceled === true || row.isOverturned === true ||
   row.isDisallowed === true || row.disallowed === true ||
   /cancel|overturn|disallow|void|ruled.?out/i.test(String(row.status ?? row.resultStatus ?? ''));
+export function hasProviderEventList(payload) {
+  if (Array.isArray(payload)) return true;
+  for (const key of ['events','incidents','timeline','matchEvents','currentMatch','match','data','results','items']) {
+    const value = payload?.[key];
+    if (Array.isArray(value)) return true;
+    if (value && typeof value === 'object' &&
+        ['events','incidents','timeline','matchEvents','items','results'].some(nested => Array.isArray(value[nested])))
+      return true;
+  }
+  return false;
+}
 export function providerEventRows(payload) {
   if (Array.isArray(payload)) return payload;
   for (const key of ['events','incidents','timeline','matchEvents','currentMatch','match','data','results','items']) {
@@ -422,9 +433,9 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     && String(scoreA.away ?? scoreA.awayScore) === String(scoreB.away ?? scoreB.awayScore);
   if (!scoreMatches) return { status: 'FINAL_SCORE_MISMATCH', settlementEligible: false, scoreA, scoreB };
   const winbeastEvents = providerEventRows(winbeast.events ?? winbeast.timeline ?? winbeastMatch?.matchEvents ?? []);
-  const feedConstructEventListAvailable =
-    Array.isArray(feedConstruct.events)||Array.isArray(feedConstruct.timeline)||
-    Array.isArray(feedConstructMatch?.matchEvents);
+  const feedConstructEventListAvailable = hasProviderEventList(
+    feedConstruct.events ?? feedConstruct.timeline ?? feedConstructMatch?.matchEvents
+  );
   const feedConstructEvents = providerEventRows(feedConstruct.events ?? feedConstruct.timeline ?? feedConstructMatch?.matchEvents ?? []);
   if (!memberMap?.verified) return { status: 'FIXTURE_IDENTITY_MISMATCH', settlementEligible: false };
   const winbeastLive = winbeastMatchIsLive(winbeastMatch);
