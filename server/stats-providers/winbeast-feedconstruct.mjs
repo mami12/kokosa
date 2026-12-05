@@ -12,7 +12,8 @@ const asObject = value => value && typeof value === 'object' && !Array.isArray(v
 const parseJson = async response => {
   if (!response.ok) throw new Error(`SPORTING_SOURCE_HTTP_${response.status}`);
   const body = await response.json();
-  return asObject(body);
+  if (!body || typeof body !== 'object') throw new Error('SPORTING_SOURCE_INVALID_JSON');
+  return body;
 };
 const fetchJson = async (url, { request = fetch, signal, headers = {} } = {}) =>
   parseJson(await request(url, { method: 'GET', signal, headers: { accept: 'application/json', ...headers } }));
@@ -149,21 +150,28 @@ export function feedConstructMatchStatistics(payload, memberMap) {
   const rows = providerEventRows(payload);
   const stats = { home: {}, away: {} };
   const aliases = [
-    ['goals', /\bgoal(s)?\b/i],
-    ['corners', /\bcorner(s)?\b/i],
+    ['goals', /\\bgoal(s)?\\b/i],
+    ['corners', /\\bcorner(s)?\\b/i],
     ['shotsOnTarget', /shots? on target/i],
-    ['fouls', /\bfoul(s)?\b/i],
+    ['fouls', /\\bfoul(s)?\\b/i],
     ['yellowCards', /yellow card/i],
     ['redCards', /red card/i]
   ];
+  const byTypeId = new Map([
+    [1, 'goals'],
+    [2, 'corners'],
+    [14, 'shotsOnTarget'],
+    [19, 'fouls']
+  ]);
   for (const row of rows) {
-    const member = memberMap?.byMatchMemberId?.[String(row?.matchMemberId ?? '')];
+    const member = memberMap.byMatchMemberId?.[String(row?.matchMemberId ?? '')];
     if (!member) continue;
     const label = String(row?.matchEventType?.name ?? row?.matchEventType?.description ?? '');
     const alias = aliases.find(([, pattern]) => pattern.test(label));
+    const field = byTypeId.get(Number(row?.matchEventTypeId)) ?? alias?.[0] ?? null;
     const value = Number(row?.value);
-    if (!alias || !Number.isFinite(value) || row?.value == null) continue;
-    stats[member.side][alias[0]] = (stats[member.side][alias[0]] ?? 0) + value;
+    if (!field || !Number.isFinite(value) || row?.value == null) continue;
+    stats[member.side][field] = (stats[member.side][field] ?? 0) + value;
   }
   return stats;
 }
@@ -192,8 +200,10 @@ export function resolveProviderMapping(mapping, zizobetMatchId) {
 
 export function normalizeProviderEvent(raw, source, options = {}) {
   const row = asObject(raw);
+  const eventTypeId = Number(row.matchEventTypeId ?? row.matchEventType?.id);
   const type = String(row.type ?? row.eventType ?? row.event_type ?? row.incidentType ??
-    row.eventName ?? row.name ?? row.matchEventType?.name ?? row.matchEventType?.description ?? '').toLowerCase();
+    row.eventName ?? row.name ?? row.matchEventType?.name ?? row.matchEventType?.description ??
+    (eventTypeId === 1 ? 'goal' : eventTypeId === 2 ? 'corner' : '')).toLowerCase();
   const fcClock = source === 'FEEDCONSTRUCT' ? feedConstructClock(row.time) : null;
   let feedConstructMinute = fcClock?.minute ?? null;
   if (feedConstructMinute != null) {
@@ -211,6 +221,8 @@ export function normalizeProviderEvent(raw, source, options = {}) {
   const event = /yellow.?red|second.?yellow/.test(type) ? 'yellow_red'
     : /red.?card/.test(type) ? 'red'
     : /yellow.?card/.test(type) ? 'yellow'
+    : source === 'FEEDCONSTRUCT' && eventTypeId === 1 ? 'goal'
+    : source === 'FEEDCONSTRUCT' && eventTypeId === 2 ? 'corner'
     : /corner/.test(type) ? 'corner'
     : /goal|score/.test(type) ? 'goal'
     : null;
@@ -220,6 +232,7 @@ export function normalizeProviderEvent(raw, source, options = {}) {
   return {
     source,
     providerEventId: row.id ?? row.eventId ?? row.event_id ?? null,
+    eventTypeId: Number.isFinite(eventTypeId) ? eventTypeId : null,
     event: isCancelled(row) ? null : event,
     team: typeof team === 'string' ? team : team?.name ?? team?.teamName ?? null,
     teamKey: teamKey(team),
