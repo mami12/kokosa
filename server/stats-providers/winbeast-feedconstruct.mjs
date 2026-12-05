@@ -45,16 +45,25 @@ export function providerEventRows(payload) {
   return [];
 }
 export function resolveProviderMapping(mapping, zizobetMatchId) {
-  if (!mapping || mapping.verified !== true ||
+  if (!mapping || mapping.verified !== true || mapping.homeOrientationVerified !== true ||
       String(mapping.zizobetMatchId ?? '') !== String(zizobetMatchId) ||
       !/^\d+$/.test(String(mapping.winbeastMatchId ?? '')) ||
-      !/^\\d+$/.test(String(mapping.feedConstructMatchId ?? ''))) return null;
+      !/^\d+$/.test(String(mapping.feedConstructMatchId ?? ''))) return null;
   const names = [mapping.zizobetHome, mapping.winbeastHome, mapping.feedConstructHome,
-    mapping.zizobetAway, mapping.winbeastAway, mapping.feedConstructAway].map(teamKey);
-  if (names.some(name => !name) ||
-      new Set(names.slice(0,3)).size !== 1 || new Set(names.slice(3,6)).size !== 1) return null;
-  return { winbeastMatchId: String(mapping.winbeastMatchId),
-    feedConstructMatchId: String(mapping.feedConstructMatchId), verified: true };
+    mapping.zizobetAway, mapping.winbeastAway, mapping.feedConstructAway];
+  // Provider labels may legitimately differ (e.g. "Inter Milan" / "Inter").
+  // The explicit, audited mapping and home/away orientation confirmation are
+  // the identity proof; normalized-name equality would reject valid aliases.
+  if (names.some(name => !String(name ?? '').trim())) return null;
+  return {
+    winbeastMatchId: String(mapping.winbeastMatchId),
+    feedConstructMatchId: String(mapping.feedConstructMatchId),
+    home: { zizobet: String(mapping.zizobetHome), winbeast: String(mapping.winbeastHome),
+      feedConstruct: String(mapping.feedConstructHome) },
+    away: { zizobet: String(mapping.zizobetAway), winbeast: String(mapping.winbeastAway),
+      feedConstruct: String(mapping.feedConstructAway) },
+    verified: true
+  };
 }
 
 export function normalizeProviderEvent(raw, source) {
