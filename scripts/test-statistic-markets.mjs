@@ -155,8 +155,10 @@ assert.equal(isStatisticMarket(totalCards),true);
 assert.equal(statisticMarketContract(totalCards).stat,'cards');
 assert.equal(statisticMarketContract(totalYellow).stat,'yellow');
 assert.equal(statisticMarketContract(totalRed).stat,'red');
-assert.equal(hasRequiredSettlementEvidence(totalCorners,fallbackResult),true);
-assert.equal(gradeLine(totalCorners,fallbackResult),'WON', 'the existing total-corner parser uses the resolved final Zizobet/FotMob counters');
+assert.equal(hasRequiredSettlementEvidence(totalCorners,fallbackResult),false,
+ 'Zizobet/FotMob statistics cannot authorize settlement without the WB+FC final result');
+assert.equal(gradeLine(totalCorners,fallbackResult),'WON',
+ 'the statistic parser still computes the line, but its non-primary source cannot authorize payout');
 const authoritativeCornerResult={
  source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:0,corners_home:13,corners_away:0,
  statistics:{corners:{home:13,away:0}},
@@ -183,9 +185,10 @@ assert.equal(gradeLine({...settledCornerOver,market_name:'Next Corner',line:'',l
 assert.equal(gradeStatisticLine(totalCards,fallbackResult),'WON');
 assert.equal(gradeStatisticLine(totalYellow,fallbackResult),'WON');
 assert.equal(gradeStatisticLine(totalRed,fallbackResult),'WON');
-assert.equal(hasRequiredSettlementEvidence(totalCards,fallbackResult),true);
-assert.equal(hasRequiredSettlementEvidence(totalYellow,fallbackResult),true);
-assert.equal(hasRequiredSettlementEvidence(totalRed,fallbackResult),true);
+assert.equal(hasRequiredSettlementEvidence(totalCards,fallbackResult),false);
+assert.equal(hasRequiredSettlementEvidence(totalYellow,fallbackResult),false);
+assert.equal(hasRequiredSettlementEvidence(totalRed,fallbackResult),false,
+ 'supplemental-only card statistics cannot authorize a payout');
 assert.equal(gradeLine(totalCards,fallbackResult),'WON');
 assert.equal(gradeLine(totalYellow,fallbackResult),'WON');
 assert.equal(gradeLine(totalRed,fallbackResult),'WON',
