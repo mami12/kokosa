@@ -159,8 +159,8 @@ export function isVerifiedWinbeastFeedConstructEvidence(evidence){
  return evidence?.source==='winbeast-feedconstruct' &&
   evidence.dualSourceVerified===true && evidence.mappingVerified===true &&
   evidence.complete===true && evidence.reconciliation?.status==='MATCH' &&
-  evidence.matchStatus==='FINISHED' && Array.isArray(evidence.events) &&
-  evidence.events.length>0;
+  evidence.matchStatus==='FINISHED' && evidence.timelineComplete===true &&
+  Array.isArray(evidence.events);
 }
 // undefined = unsupported contract; null = incomplete evidence. Neither means loss.
 export function gradeEventLine(line,result){
