@@ -1315,7 +1315,6 @@ async function boot() {
         // Timeline-to-ledger reconciliation is an all-match archive operation.
         // Only the financial follow-up remains ticket-scoped.
         if(info?.needsTicketEvidence&&(newlyConfirmed.length||timelineChanged)){
-          scheduleLiveMilestoneSettlement(info?.matchId);
           const kinds=Array.isArray(info?.kinds)?info.kinds.join(','):'event';
           trackBackground(runSettlement(`confirmed Zizobet ${kinds} history for ${info?.matchId??'match'}`));
         }
@@ -1351,7 +1350,6 @@ async function boot() {
           // OS notifications are sent by the always-on server, independently of browser tabs.
           trackBackground(sendDashboardPushNotifications(effectivePayload)
             .catch(error=>console.warn('[web-push] Dashboard notification:',payload?.matchId,error?.message)));
-          scheduleLiveMilestoneSettlement(payload?.matchId);
         });
       },
       onInfo:info=>{
@@ -1362,7 +1360,6 @@ async function boot() {
           scheduleTimelineArchive(info.matchId,async()=>{
             try{await archiveObservedZizobetTimeline(info.matchId,info.events);}
             catch(error){console.warn('[zizobet] live frontend timeline archive:',info.matchId,error?.message);}
-            scheduleLiveMilestoneSettlement(info.matchId);
           });
         }
         if(info.homeScore==null&&info.matchTimeMs==null){
