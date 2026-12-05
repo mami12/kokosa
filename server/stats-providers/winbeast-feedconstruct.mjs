@@ -757,7 +757,7 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
   const canonicalSourceRows = winbeastHasTimeline && comparison?.status === 'MATCH'
     ? comparison.canonicalTimeline
     : feedRows;
-  const canonicalTimeline = canonicalSourceRows?.map(event => {
+  const canonicalTimeline = canonicalSourceRows?.map((event, index) => {
     const added = String(event.minute ?? '').match(/^(\d{1,3})\+(\d{1,2})$/);
     const minute = event.minute == null ? null : added ? Number(added[1]) : Number(event.minute);
     const side = event.teamSide ?? (event.team === 'home' || event.team === 'away' ? event.team : null);
@@ -774,7 +774,8 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
       yellowRedCard: event.event === 'yellow_red',
       manualReviewReason: event.manualReviewReason ?? null,
       team: side,
-      id: String(providerIds.feedConstruct ?? event.providerEventId ?? providerIds.winbeast ?? ''),
+      id: String(providerIds.feedConstruct ?? event.providerEventId ?? providerIds.winbeast ??
+        `feedconstruct:${event.event ?? event.type}:${side ?? 'unknown'}:${event.minute ?? 'unclocked'}:${event.seconds ?? 'na'}:${index}`),
       player: event.player ?? null
     };
   }) ?? [];
