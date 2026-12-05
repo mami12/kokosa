@@ -20,7 +20,7 @@ export function validateHistoricalGoals(payload){
     payload?.goalsAvailable!==true||!Array.isArray(payload.events))return null;
  if(provider==='winbeast-feedconstruct'&&
     (payload.identityVerified!==true||payload.scoreVerified!==true||
-     payload.matchStatus!=='FINISHED'))return null;
+     payload.zizobetReconciled!==true||payload.matchStatus!=='FINISHED'))return null;
  const score=value=>value!=null&&value!==''&&Number.isSafeInteger(Number(value))&&
     Number(value)>=0&&Number(value)<=99?Number(value):null;
  const home=score(payload.homeScore),away=score(payload.awayScore);
