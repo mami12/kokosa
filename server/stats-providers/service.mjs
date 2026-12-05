@@ -1173,9 +1173,9 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      if(!final&&matchStatsReady(entry))break;
     }catch(e){unavailable[provider]=/^STATS_[A-Z_0-9]+$/.test(e.message)?e.message:'STATS_UNAVAILABLE';health.providers[provider]={...(health.providers[provider]??{}),lastError:unavailable[provider]};}
    }
-    // Timeline gaps are recovered from configured alternative providers only.
-    // If Zizobet/triggered-provider evidence is incomplete, try the
-   // configured historical event providers. Each source remains separate;
+    // Historical APIs may enrich display-only football information. They are
+   // not a fallback for the Winbeast + FeedConstruct settlement chronology.
+   // Only the mapped primary provider pair may publish financial event facts.
    // persistHistoricalTimedEvents rejects partial lists and any conflict with
    // Zizobet's published FT counters or score.
    const stillMissingTimelineKinds=finalTimelineNeeds.filter(kind=>!persistedHistoricalKinds.has(kind));
@@ -1494,12 +1494,9 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   const after=Number(cursorState?.matchId??0);
   const fetchBatch=async cursor=>(await runQuery(
    "select distinct l.match_id from app_ticket_line l join app_ticket t on t.id=l.ticket_id "+
-   "join app_match_result r on r.match_id=l.match_id "+
-   "where l.status='PENDING' and t.status='PENDING' "+
-   "and (r.source in ('ZIZOBET','ADMIN') or (r.source='FEED' and exists "+
-   "(select 1 from app_match_snapshot s where s.match_id=r.match_id and upper(coalesce(s.snapshot->'raw'->>'provider',''))='ZIZOBET'))) "+
-   "and r.home_score is not null and r.away_score is not null "+
-   "and l.match_id>$1 order by l.match_id limit $2",[cursor,batchSize])).rows;
+   "join app_sporting_provider_mapping m on m.match_id=l.match_id and m.verified=true "+
+   "where l.status='PENDING' and t.status='PENDING' and l.match_id>$1 "+
+   "order by l.match_id limit $2",[cursor,batchSize])).rows;
   // Round-robin by the last processed fixture. If the tail is exhausted,
   // wrap to the oldest pending IDs; the whole queue is never loaded at once.
   let selected=await fetchBatch(Number.isSafeInteger(after)&&after>0?after:0);
