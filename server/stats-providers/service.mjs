@@ -460,6 +460,26 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  const read=async key=>(await runQuery('select payload from app_stats_cache where cache_key=$1',[key])).rows[0]?.payload;
  const write=async(key,payload)=>runQuery('insert into app_stats_cache(cache_key,payload) values($1,$2::jsonb) on conflict(cache_key) do update set payload=excluded.payload,updated_at=now()',[key,JSON.stringify(payload)]);
  const sportingFlights=new Map();
+ const winbeastDetailCache=new Map();
+ const fetchWinbeastDetailCached=async id=>{
+  const key=String(id);
+  const cached=winbeastDetailCache.get(key);
+  if(cached&&cached.expiresAt>now()){
+   if(cached.error)throw cached.error;
+   return cached.promise;
+  }
+  const entry={expiresAt:0,promise:null,error:null};
+  entry.promise=fetchWinbeastMatch(key,{request}).then(match=>{
+   entry.expiresAt=now()+8000;
+   return match;
+  }).catch(error=>{
+   entry.error=error;
+   entry.expiresAt=now()+15000;
+   throw error;
+  });
+  winbeastDetailCache.set(key,entry);
+  return entry.promise;
+ };
  const sportingRefreshMs=()=>Math.max(5000,Math.min(120000,Number(env.WINBEAST_FEEDCONSTRUCT_REFRESH_MS)||15000));
  const sportingFinalWaitMs=()=>Math.max(300000,Number(env.WINBEAST_FEEDCONSTRUCT_FINAL_WAIT_MS)||300000);
  const sportingSignature=evidence=>JSON.stringify({
@@ -501,14 +521,34 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    let boardSnapshot=buildWinbeastDashboardSnapshot(winbeast);
    // Use /matches/{id} only if the live list omits the actual Winbeast clock
    // or score. A timeout here must not discard a good live-board snapshot.
-   if(!winbeast||boardSnapshot.clock==null||!boardSnapshot.score){
+   if(!winbeast||boardSnapshot.clock==null||!boardSnapshot.score||!boardSnapshot.stats){
     try{
-     const detail=await fetchWinbeastMatch(mapping.winbeastMatchId,{request});
+     const detail=await fetchWinbeastDetailCached(mapping.winbeastMatchId);
      const detailSnapshot=buildWinbeastDashboardSnapshot(detail);
-     if(!winbeast||boardSnapshot.clock==null&&detailSnapshot.clock!=null||
-        !boardSnapshot.score&&detailSnapshot.score) {
-      winbeast=detail;
-      boardSnapshot=detailSnapshot;
+     const improvesDashboard=!winbeast||
+      boardSnapshot.clock==null&&detailSnapshot.clock!=null||
+      !boardSnapshot.score&&detailSnapshot.score||
+      !boardSnapshot.stats&&detailSnapshot.stats;
+     if(improvesDashboard){
+      if(!winbeast){
+       winbeast=detail;
+      }else{
+       // Keep the freshest live-list values, and fill only missing Winbeast
+       // fields from its own detail endpoint. Never borrow FeedConstruct time.
+       const detailStats=jsonObject(detail?.statistics);
+       const boardStats=jsonObject(winbeast?.statistics);
+       winbeast={
+        ...detail,...winbeast,
+        statistics:{
+         ...detailStats,...boardStats,
+         clock:boardStats.clock??detailStats.clock,
+         total_score:boardStats.total_score??detailStats.total_score,
+         home:boardStats.home??detailStats.home,
+         away:boardStats.away??detailStats.away
+        }
+       };
+      }
+      boardSnapshot=buildWinbeastDashboardSnapshot(winbeast);
      }
     }catch(error){
      if(!winbeast)throw error;
