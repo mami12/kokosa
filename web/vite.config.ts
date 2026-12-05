@@ -16,8 +16,8 @@ export default defineConfig({
     port: 5173,
     // dev only: forward to the running backend
     proxy: {
-      '/app/api': { target: 'http://localhost:3000', changeOrigin: true },
-      '/socket.io': { target: 'http://localhost:3000', ws: true, changeOrigin: true },
+      '/app/api': { target: 'http://localhost:3001', changeOrigin: true },
+      '/socket.io': { target: 'http://localhost:3001', ws: true, changeOrigin: true },
     },
   },
 });
