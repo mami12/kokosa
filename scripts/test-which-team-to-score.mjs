@@ -5,7 +5,7 @@ import {eventMarketRequirement} from '../server/ledger/event-market-policy.mjs';
 
 const quote=outcome_name=>({market_name:'Which team to score',outcome_name,line:'',period:0});
 const result=(home_score,away_score)=>({
- home_team:'Denmark',away_team:'Norway',
+ source:'WINBEAST_FEEDCONSTRUCT',home_team:'Denmark',away_team:'Norway',
  home_score,away_score,
  half_home_score:home_score,half_away_score:away_score
 });
