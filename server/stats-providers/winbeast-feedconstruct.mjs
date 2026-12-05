@@ -191,8 +191,8 @@ export function normalizeProviderEvent(raw, source, options = {}) {
     row.matchMinute ?? row.clock ?? row.periodTime ?? (fcClock?.minute ?? row.time ?? null);
   const minute = normalizeMinute(minuteRaw);
   const member = options.memberMap?.byMatchMemberId?.[String(row.matchMemberId ?? '')] ?? null;
-  const team = row.team ?? row.teamName ?? row.participant ?? row.side ??
-    (member ? { name: member.name } : null);
+  const team = row.team ?? row.teamName ?? row.participant ??
+    (source === 'FEEDCONSTRUCT' && member ? { name: member.name } : row.side ?? null);
   const event = /yellow.?red|second.?yellow|red.?card/.test(type) ? 'yellow_red'
     : /yellow.?card/.test(type) ? 'yellow'
     : /red.?card/.test(type) ? 'red'
