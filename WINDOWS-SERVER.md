@@ -75,8 +75,7 @@ Git, bashkë me `.runtime/`, ku ruhet gjendja private e start/stop. Fjalëkalimi
 i databazës nuk përfshihet në skedarët publikë. Vlerat e `.env` kanë përparësi
 mbi variablat e trashëguara nga terminali; ato nuk ekzekutohen si komanda Windows.
 
-Nëse ndryshon `PORT`, p.sh. `PORT=3002`, launcher-i hap automatikisht adresën e
-re. Nëse porta është e zënë nga një program tjetër, raporton gabimin dhe nuk e
+Nëse ndryshon `PORT`, launcher-i hap automatikisht adresën përkatëse. Nëse porta është e zënë nga një program tjetër, raporton gabimin dhe nuk e
 mbyll atë program. Nëse databaza ende po lidhet, kjo shfaqet në dritaren e
 serverit; hyrja dhe veprimet me bilancin kërkojnë databazë funksionale.
 
