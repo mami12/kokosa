@@ -149,6 +149,17 @@ export async function findWinbeastLiveBoardMatch(providerMatchId,options={}){
  return providerMatchRows(payload).find(match=>
   String(match?.id??match?.matchId??match?.match_id??'')===id)??null;
 }
+/** Find the unique Winbeast fixture independently of FeedConstruct mapping.
+ * This is the dashboard path: both teams, their home/away order and kickoff
+ * must match. FeedConstruct identity is not required to display Winbeast facts.
+ */
+export async function findWinbeastMatchForFixture(row,options={}){
+ if(!row?.home||!row?.away||!Number.isFinite(Date.parse(row.start_at??row.startAt??'')))return null;
+ const payload=await winbeastMatchList(options);
+ const candidates=providerMatchRows(payload).map(normalizeWinbeastCandidate)
+  .filter(candidate=>validId(candidate.id)&&candidate.home&&candidate.away&&candidate.start);
+ return uniqueFixture(row,candidates,{maxKickoffDifferenceMs:6*60*60*1000})?.raw??null;
+}
 async function discoverAndPersist(matchId,row,{
  execute=query,request=fetch,winbeastHeaders={},feedConstructHeaders={},now=Date.now
 }={}){
