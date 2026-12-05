@@ -6,7 +6,7 @@ import {
 } from '../server/ledger/sporting-provider-mapping.mjs';
 
 const kickoff='2026-12-05T12:00:00.000Z';
-const zizobet={match_id:900,home:'Home FC',away:'Away FC',start_at:kickoff};
+const zizobet={match_id:900,home:'Home FC',away:'Away FC',start_at:'2026-12-05T11:00:00.000Z'};
 const winbeast={
   id:123,
   urn_id:'bc:match:998877',
@@ -66,11 +66,19 @@ let requests=0;
 const request=async url=>{
   requests++;
   let data;
-  if(url==='https://sports.winbeast.com/api/v2/matches')data=[winbeast];
+  if(url.startsWith('https://sports.winbeast.com/api/v2/matches?')){
+    const parsed=new URL(url);
+    assert.equal(parsed.searchParams.get('bettable'),'true');
+    assert.equal(parsed.searchParams.get('limit'),'500');
+    assert.equal(parsed.searchParams.get('match_status'),'1');
+    assert.equal(parsed.searchParams.get('sport_key'),'soccer');
+    assert.equal(parsed.searchParams.get('type'),'match');
+    data=[winbeast];
+  }
   else if(url.startsWith('https://stats-web-api.feedconstruct.com/api/v1/matches?')){
     const parsed=new URL(url);
-    assert.equal(parsed.searchParams.get('externalId'),'998877',
-      'FeedConstruct match discovery must be scoped by the Winbeast shared external ID');
+    assert.equal(parsed.searchParams.get('externalIds'),'998877',
+      'FeedConstruct match discovery must use the shared external match ID filter');
     data=[feedConstruct];
   }
   else if(url==='https://sports.winbeast.com/api/v2/matches/123')data=winbeast;
@@ -128,5 +136,5 @@ assert.equal(automatic.mappingMethod,'AUTOMATIC_SHARED_MATCH_URN');
 assert.equal(automatic.commonMatchUrnId,'bc:match:998877');
 assert.equal(automatic.winbeastMatchId,'123');
 assert.equal(automatic.feedConstructMatchId,'456');
-assert.equal(requests,8,'automatic mapping performs one Winbeast list request, a filtered FeedConstruct match lookup and two verified detail requests');
+assert.equal(requests,6,'automatic mapping reuses verified Winbeast and FeedConstruct list records without unnecessary detail requests');
 console.log('Sporting provider mapping tests passed');
