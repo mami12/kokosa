@@ -343,10 +343,11 @@ export default function MatchDetail() {
   }) : null, [liveMarketMatch,pushedTimelineEvents]);
   const scoreboardMatch = useMemo(() => liveMarketMatch ? ({
     ...liveMarketMatch,
-    currentMinute: patch?.currentMinute ?? liveMarketMatch.currentMinute,
+    currentMinute: patch?.currentMinute !== undefined
+      ? patch.currentMinute : liveMarketMatch.currentMinute,
     currentSecond: patch?.currentSecond !== undefined
       ? patch.currentSecond : liveMarketMatch.currentSecond,
-    period: patch?.period ?? liveMarketMatch.period,
+    period: patch?.period !== undefined ? patch.period : liveMarketMatch.period,
   }) : null, [liveMarketMatch,patch?.currentMinute,patch?.currentSecond,patch?.period]);
 
   useEffect(() => {
