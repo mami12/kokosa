@@ -54,14 +54,21 @@ const competitorUrnId = value => {
   return match?.[1] ?? null;
 };
 const matchUrn = value => String(value ?? '').trim();
+const matchUrnId = value => {
+  const match = String(value ?? '').trim().match(/^(?:bc:match:)?(\\d+)$/);
+  return match?.[1] ?? null;
+};
 
 export function resolveFeedConstructMemberMap({ winbeastMatch, feedConstructMatch, commonMatchUrnId } = {}) {
   const winbeastUrn = matchUrn(winbeastMatch?.urn_id ?? winbeastMatch?.urnId);
   const feedConstructUrn = matchUrn(feedConstructMatch?.externalId ?? feedConstructMatch?.urn_id ?? feedConstructMatch?.urnId);
   const expectedUrn = matchUrn(commonMatchUrnId);
   const knownUrns = [winbeastUrn, feedConstructUrn].filter(Boolean);
+  const knownIds = knownUrns.map(matchUrnId);
+  const expectedId = expectedUrn ? matchUrnId(expectedUrn) : null;
   if (!winbeastMatch || !feedConstructMatch || knownUrns.length !== 2 ||
-      knownUrns[0] !== knownUrns[1] || (expectedUrn && knownUrns.some(value => value !== expectedUrn))) {
+      knownIds.some(value => !value) || knownIds[0] !== knownIds[1] ||
+      (expectedUrn && (!expectedId || knownIds.some(value => value !== expectedId)))) {
     return { verified: false, reason: 'COMMON_MATCH_URN_MISMATCH' };
   }
   if (feedConstructMatch?.competition?.matchMemberReversed !== false) {
@@ -93,7 +100,7 @@ export function resolveFeedConstructMemberMap({ winbeastMatch, feedConstructMatc
   }
   return {
     verified: true,
-    commonMatchUrnId: knownUrns[0],
+    commonMatchUrnId: expectedUrn || winbeastUrn,
     home: homeEntry,
     away: awayEntry,
     byMatchMemberId: {
