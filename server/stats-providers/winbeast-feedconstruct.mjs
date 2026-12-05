@@ -447,6 +447,15 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     : !goalCountsMatch ? 'TIMELINE_SCORE_MISMATCH' : 'MATCH';
   const verified = status === 'MATCH' && scoreMatches &&
     memberMap.verified === true && timeline.status === 'MATCH';
+  const countFor = (kind, side, color = null) => (canonicalTimeline ?? []).filter(event =>
+    event.type === kind && event.team === side && (color == null || event.cardColor === color)).length;
+  const counts = {
+    corner: { home: countFor('corner', 'home'), away: countFor('corner', 'away') },
+    card: { home: countFor('card', 'home'), away: countFor('card', 'away') },
+    yellow: { home: countFor('card', 'home', 'yellow'), away: countFor('card', 'away', 'yellow') },
+    red: { home: countFor('card', 'home', 'red'), away: countFor('card', 'away', 'red') }
+  };
+  const hasYellowRed = (canonicalTimeline ?? []).some(event => event.type === 'yellow_red');
   return {
     source: 'winbeast-feedconstruct',
     status,
@@ -456,6 +465,9 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     dualSourceVerified: verified,
     mappingVerified: memberMap.verified === true,
     score: { home: Number(scoreA.home ?? scoreA.homeScore), away: Number(scoreA.away ?? scoreA.awayScore) },
+    counts,
+    coverage: verified ? { cornersThrough: 91, cardsThrough: 91, goalsThrough: 91 } : {},
+    hasYellowRed,
     timeline: { ...timeline, canonicalTimeline },
     reconciliation: timeline,
     events: canonicalTimeline ?? [],
