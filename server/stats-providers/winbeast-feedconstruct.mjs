@@ -540,7 +540,7 @@ export function reconcileProviderTimelines(winbeastEvents = [], feedConstructEve
   };
 }
 
-/** Fetch Winbeast match JSON only for a ticket-scoped, externally mapped fixture. */
+/** Fetch Winbeast match JSON for an externally mapped live or ticketed fixture. */
 export async function fetchWinbeastMatchList(options = {}) {
   // Public frontend endpoint: scope discovery to live, bettable football fixtures.
   // An unfiltered /matches request is rejected by the provider.
