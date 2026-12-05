@@ -12,6 +12,7 @@ import {matchSnapshots} from './match-snapshots.mjs';
 import {eventMarketRequirement} from './event-market-policy.mjs';
 import {teamStatisticsFromRow,verifiedFinalStatistics} from '../match-statistics.mjs';
 import {isStatisticMarket,hasStatisticEvidence} from './statistic-markets.mjs';
+import {reconcileFinalWinbeastFeedConstructWithZizobet} from './winbeast-feedconstruct-zizobet-reconciliation.mjs';
 import {resolveSettlementStatistics,statisticsNeedReview,settlementStatisticFields} from './settlement-review.mjs';
 
 /**
@@ -401,8 +402,19 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
   let primaryEvidence=null;
   if(source==='WINBEAST_FEEDCONSTRUCT'){
     try{primaryEvidence=await readEvidence(matchId);}catch{return null;}
-    if(!isVerifiedWinbeastFeedConstructEvidence(primaryEvidence)||
-       primaryEvidence.zizobetReconciled!==true)return null;
+    if(!isVerifiedWinbeastFeedConstructEvidence(primaryEvidence))return null;
+    // Re-run the cross-check against the latest confirmed Zizobet Timeline on
+    // every financial read. A previously matched snapshot cannot outlive a
+    // newer correction or an invalidated/incomplete Zizobet event archive.
+    const reconciliation=await reconcileFinalWinbeastFeedConstructWithZizobet(
+      Number(matchId),primaryEvidence,{execute});
+    if(reconciliation.status!=='MATCH')return null;
+    primaryEvidence={
+      ...primaryEvidence,
+      zizobetReconciliation:reconciliation,
+      zizobetReconciled:true,
+      cardsReconciled:reconciliation.kinds?.card?.status==='MATCH'
+    };
   }else if(source!=='ADMIN'){
     // Zizobet and legacy FEED rows only discover the fixture/result candidate.
     // They are never a financial verification source; wait for the verified
@@ -419,6 +431,27 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
     result.event_evidence=null;
     if(onEvidenceError)onEvidenceError(error);
     else if(Date.now()-evidenceWarningAt>60000){evidenceWarningAt=Date.now();console.warn('[settle] optional event evidence unavailable; event selections remain pending');}
+  }
+  if(source==='WINBEAST_FEEDCONSTRUCT'){
+    let statistics=result.statistics;
+    if(typeof statistics==='string'){try{statistics=JSON.parse(statistics||'{}');}catch{statistics={};}}
+    statistics={...(statistics??{})};
+    if(primaryEvidence.cardsReconciled===true&&primaryEvidence.hasYellowRed!==true){
+      const cards=primaryEvidence.counts?.card;
+      const yellow=primaryEvidence.counts?.yellow,red=primaryEvidence.counts?.red;
+      if(cards&&yellow&&red){
+        result.cards_home=Number(cards.home);result.cards_away=Number(cards.away);
+        statistics.cards={home:Number(cards.home),away:Number(cards.away)};
+        statistics.yellow={home:Number(yellow.home),away:Number(yellow.away)};
+        statistics.red={home:Number(red.home),away:Number(red.away)};
+        statistics.cardReviewRequired=false;
+      }
+    }else{
+      result.cards_home=null;result.cards_away=null;
+      statistics.cards=null;statistics.yellow=null;statistics.red=null;
+      statistics.cardReviewRequired=true;
+    }
+    result.statistics=statistics;
   }
   const resolved=resolveSettlementStatistics(result);
   // HT aggregate counters are archived separately from the final scoreboard.
