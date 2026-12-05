@@ -53,6 +53,11 @@ assert.equal(memberMap.home.matchMemberId, '7293738');
 assert.equal(memberMap.home.name, 'Persijap Jepara');
 assert.equal(memberMap.away.matchMemberId, '7293737');
 assert.equal(memberMap.away.name, 'Arema FC');
+assert.equal(resolveFeedConstructMemberMap({
+  winbeastMatch,
+  feedConstructMatch: { ...feedConstructMatch, externalId: '31688824' },
+  commonMatchUrnId: 'bc:match:31688824'
+}).verified, true);
 assert.deepEqual(feedConstructScore(feedConstructMatch, memberMap), {
   home: 2, away: 1, source: 'FEEDCONSTRUCT_MATCH_RESULTS'
 });
