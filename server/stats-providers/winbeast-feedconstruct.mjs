@@ -745,7 +745,7 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
   const feedConstructIdentityVerified = memberMap?.verified === true;
   const feedConstructUsable = Boolean(feedConstruct) && feedConstructIdentityVerified;
   const dashboard = buildWinbeastDashboardSnapshot(winbeastMatch);
-  const scoreA = winbeast.score ?? winbeast.result ?? winbeastScorePair(winbeastMatch) ?? null;
+  const scoreA = dashboard.score ?? winbeastScorePair(winbeast) ?? null;
   const scoreB = feedConstructUsable
     ? feedConstruct?.score ?? feedConstruct?.matchResult ?? feedConstructScore(feedConstructMatch, memberMap)
     : null;
