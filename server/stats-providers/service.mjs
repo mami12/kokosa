@@ -477,10 +477,10 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const currentTime=now();
    if(!force&&Number(previous.nextPollAt)>currentTime)
     return {cached:true,status:previous.evidence?.status??'NO_SNAPSHOT'};
+   // These Winbeast and FeedConstruct REST endpoints are public; do not
+   // attach widget, websocket or stale API credentials to ordinary HTTP GETs.
    const mapping=await loadWinbeastFeedConstructMapping(id,{
-    execute:runQuery,loadMatch:async()=>row,request,autoDiscover:request===fetch,
-    winbeastHeaders:env.WINBEAST_API_KEY?{Authorization:'Bearer '+String(env.WINBEAST_API_KEY)}:{},
-    feedConstructHeaders:env.FEEDCONSTRUCT_API_KEY?{'X-API-Key':String(env.FEEDCONSTRUCT_API_KEY)}:{}
+    execute:runQuery,loadMatch:async()=>row,request,autoDiscover:request===fetch
    });
    if(!mapping){
     health.providers.winbeastFeedConstruct={...(health.providers.winbeastFeedConstruct??{}),
@@ -488,13 +488,9 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     await write(key,{...previous,nextPollAt:currentTime+60000,mappingConfigured:false});
     return {skipped:'SPORTING_PROVIDER_MAPPING_REQUIRED'};
    }
-   const wbHeaders=env.WINBEAST_API_KEY
-    ?{Authorization:'Bearer '+String(env.WINBEAST_API_KEY)}:{};
-   const fcHeaders=env.FEEDCONSTRUCT_API_KEY
-    ?{'X-API-Key':String(env.FEEDCONSTRUCT_API_KEY)}:{};
    const [winbeast,feedConstruct]=await Promise.all([
-    fetchWinbeastMatch(mapping.winbeastMatchId,{request,headers:wbHeaders}),
-    fetchFeedConstructEvidence(mapping.feedConstructMatchId,{request,headers:fcHeaders})
+    fetchWinbeastMatch(mapping.winbeastMatchId,{request}),
+    fetchFeedConstructEvidence(mapping.feedConstructMatchId,{request})
    ]);
    const evidence=buildDualSourceEvidence({mappingVerified:true,winbeast,feedConstruct});
    evidence.kokosaMatchId=Number(id);
