@@ -68,6 +68,11 @@ const normalizedFcGoal = normalizeProviderEvent(fcGoalWithoutClock, 'FEEDCONSTRU
 assert.equal(normalizedFcGoal.event, 'goal');
 assert.equal(normalizedFcGoal.team, 'Persijap Jepara');
 assert.equal(normalizedFcGoal.minute, null);
+
+assert.equal(normalizedFcGoal.seconds, null);
+assert.equal(normalizeProviderEvent({ type: 'red_card', minute: 62, team: 'Away FC' }, 'FEEDCONSTRUCT').event, 'red');
+assert.equal(normalizeProviderEvent({ type: 'yellow_red_card', minute: 62, team: 'Away FC' }, 'FEEDCONSTRUCT').event, 'yellow_red');
+
 const feedStats = feedConstructMatchStatistics([
   { matchMemberId: 7293738, matchEventType: { name: 'Shots On Target' }, value: 4 },
   { matchMemberId: 7293737, matchEventType: { name: 'Foul' }, value: 7 },
