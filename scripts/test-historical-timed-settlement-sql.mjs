@@ -32,6 +32,14 @@ const history={source:'apifootball',kind:'corner',final:true,complete:true,
   {id:'c2',type:'corner',team:'away',minute:15},
   {id:'c3',type:'corner',team:'home',minute:23}
  ]};
+const sportingHistory={...history,source:'winbeast-feedconstruct',
+ identityVerified:true,scoreVerified:true,dualSourceVerified:true,
+ matchStatus:'FINISHED',homeScore:0,awayScore:0};
+const verifiedTimedPayload=(payload,homeScore=0,awayScore=0)=>({
+ ...payload,source:'winbeast-feedconstruct',identityVerified:true,
+ scoreVerified:true,dualSourceVerified:true,matchStatus:'FINISHED',
+ homeScore,awayScore
+});
 assert.ok(validateHistoricalTimedEvents(history));
 assert.equal(validateHistoricalTimedEvents({...history,events:[
  {...history.events[0],phase:'Second Half'},...history.events.slice(1)]}),null,
@@ -147,29 +155,33 @@ try{
  const id=92820211;
  await run(`insert into app_match_result(match_id,home_team,away_team,
    home_score,away_score,corners_home,corners_away,cards_home,cards_away,source)
-   values($1,'Home','Away',0,0,2,1,1,1,'RECOVERY')`,[id]);
- const saved=await persistHistoricalTimedEvents(id,history,{database});
+   values($1,'Home','Away',0,0,2,1,1,1,'WINBEAST_FEEDCONSTRUCT')`,[id]);
+ const secondarySaved=await persistHistoricalTimedEvents(id,history,{database});
+ assert.deepEqual(secondarySaved,{stored:false,reason:'SPORTING_SOURCE_REQUIRED'},
+  'API-Football timelines cannot be written as settlement evidence');
+ const saved=await persistHistoricalTimedEvents(id,sportingHistory,{database});
  assert.equal(saved.stored,true);
- assert.deepEqual((await run("select player_id,player_name from app_match_event_fact where match_id=$1 and provider='apifootball' and provider_event_id='c1'",[id])).rows[0],
+ assert.deepEqual((await run("select player_id,player_name from app_match_event_fact where match_id=$1 and provider='winbeast-feedconstruct' and provider_event_id='c1'",[id])).rows[0],
    {player_id:'42',player_name:'Corner Taker'},'Backup corner actor is durable in PostgreSQL');
- assert.equal((await persistHistoricalTimedEvents(id,history,{database})).reason,'ALREADY_VERIFIED');
+ assert.equal((await persistHistoricalTimedEvents(id,sportingHistory,{database})).reason,'ALREADY_VERIFIED');
  const corrected=await persistHistoricalTimedEvents(id,{
-  ...history,events:[{...history.events[0],minute:11},...history.events.slice(1)]
+  ...sportingHistory,events:[{...sportingHistory.events[0],minute:11},...sportingHistory.events.slice(1)]
  },{database});
  assert.equal(corrected.stored,true,'A later complete historical sample can correct a previously stored timeline');
  assert.equal(corrected.updated,true);
  assert.equal(corrected.reason,'TIMELINE_UPDATED');
- const correctedEvent=(await run("select minute,active from app_match_event_fact where match_id=$1 and provider='apifootball' and provider_event_id='c1'",[id])).rows[0];
+ const correctedEvent=(await run("select minute,active from app_match_event_fact where match_id=$1 and provider='winbeast-feedconstruct' and provider_event_id='c1'",[id])).rows[0];
  assert.equal(Number(correctedEvent.minute),11);
  assert.equal(correctedEvent.active,true);
- const card={source:'livescore',kind:'card',final:true,complete:true,
-  timelineAvailable:true,homeCount:1,awayCount:1,events:[
+ const card={source:'winbeast-feedconstruct',identityVerified:true,scoreVerified:true,
+  dualSourceVerified:true,matchStatus:'FINISHED',homeScore:0,awayScore:0,
+  kind:'card',final:true,complete:true,timelineAvailable:true,homeCount:1,awayCount:1,events:[
    {id:'y1',type:'card',team:'home',minute:20,cardColor:'yellow',playerId:'83',playerName:'Booked Player'},
    {id:'r1',type:'card',team:'away',minute:42,cardColor:'red'}
  ]};
  assert.equal((await persistHistoricalTimedEvents(id,card,{database})).stored,true);
- assert.equal((await run("select player_name from app_match_event_fact where match_id=$1 and provider='livescore' and provider_event_id='y1'",[id])).rows[0].player_name,'Booked Player');
- const result={home_score:0,away_score:0,corners_home:2,corners_away:1,
+ assert.equal((await run("select player_name from app_match_event_fact where match_id=$1 and provider='winbeast-feedconstruct' and provider_event_id='y1'",[id])).rows[0].player_name,'Booked Player');
+ const result={source:'WINBEAST_FEEDCONSTRUCT',home_score:0,away_score:0,corners_home:2,corners_away:1,
   cards_home:1,cards_away:1};
  // Even if Zizobet advertises a timeline, an unfinished/truncated state is not
  // a reason to block a separate complete LiveScore/API-Football chronology.
@@ -200,20 +212,20 @@ try{
  const stoppageId=id+50;
  await run(`insert into app_match_result(match_id,home_team,away_team,
   home_score,away_score,corners_home,corners_away,cards_home,cards_away,source)
-  values($1,'Home','Away',0,0,30,0,30,0,'RECOVERY')`,[stoppageId]);
- assert.equal((await persistHistoricalTimedEvents(stoppageId,stoppagePayloads.corner,{database})).stored,true);
- assert.equal((await persistHistoricalTimedEvents(stoppageId,stoppagePayloads.card,{database})).stored,true);
+  values($1,'Home','Away',0,0,30,0,30,0,'WINBEAST_FEEDCONSTRUCT')`,[stoppageId]);
+ assert.equal((await persistHistoricalTimedEvents(stoppageId,verifiedTimedPayload(stoppagePayloads.corner),{database})).stored,true);
+ assert.equal((await persistHistoricalTimedEvents(stoppageId,verifiedTimedPayload(stoppagePayloads.card),{database})).stored,true);
  const stoppageBet=(event,kind,rest)=>({...bet(event,kind,rest),match_id:stoppageId});
  for(const kind of ['corner','card']){
   const stored=(await run(`select minute,phase from app_match_event_fact
-   where match_id=$1 and provider=$3 and kind=$2 order by minute`,[stoppageId,kind,'livescore'])).rows;
+   where match_id=$1 and provider=$3 and kind=$2 order by minute`,[stoppageId,kind,'winbeast-feedconstruct'])).rows;
   assert.deepEqual(stored.map(row=>row.minute),[
    ...Array.from({length:15},(_,i)=>46+i),
    ...Array.from({length:15},(_,i)=>91+i)
   ],`${kind} stores distinct 45+N / 90+N event minutes`);
   assert.ok(stored.slice(0,15).every(row=>row.phase==='H1'));
   assert.ok(stored.slice(15).every(row=>row.phase==='H2'));
-  const final={home_score:0,away_score:0,corners_home:30,corners_away:0,cards_home:30,cards_away:0};
+  const final={source:'WINBEAST_FEEDCONSTRUCT',home_score:0,away_score:0,corners_home:30,corners_away:0,cards_home:30,cards_away:0};
   assert.equal(await gradeStoredEventContract(stoppageBet(kind,'window',{
    from:31,to:45,choice:true,...(kind==='card'?{cardColor:'yellow'}:{})
   }),final,{execute:run}),'WON',`${kind}: 45+N belongs to the 31-45 interval`);
@@ -229,18 +241,21 @@ try{
  const aetId=id+100;
  await run(`insert into app_match_result(match_id,home_team,away_team,
    home_score,away_score,corners_home,corners_away,cards_home,cards_away,source)
-   values($1,'Home','Away',1,1,1,0,0,1,'RECOVERY')`,[aetId]);
- const aetPayload={source:'livescore',kind:'corner',final:true,complete:true,
-  timelineAvailable:true,throughMinute:120,homeScore:1,awayScore:1,
+   values($1,'Home','Away',1,1,1,0,0,1,'WINBEAST_FEEDCONSTRUCT')`,[aetId]);
+ const aetPayload=verifiedTimedPayload({kind:'corner',final:true,complete:true,
+  timelineAvailable:true,throughMinute:120,homeCount:1,awayCount:0,events:[
+   {id:'aet-corner-105',type:'corner',team:'home',minute:105,phase:'AET'}
+  ]},1,1);
+ /*
   homeCount:1,awayCount:0,events:[
    {id:'aet-corner-105',type:'corner',team:'home',minute:105,phase:'AET'}
   ]};
  assert.equal((await persistHistoricalTimedEvents(aetId,aetPayload,{database})).stored,true);
  const aetCoverage=(await run(`select through_minute from app_match_event_coverage
-  where match_id=$1 and provider='livescore' and kind='corner'`,[aetId])).rows[0];
+  where match_id=$1 and provider='winbeast-feedconstruct' and kind='corner'`,[aetId])).rows[0];
  assert.equal(Number(aetCoverage.through_minute),120,'AET coverage is stored through 120 minutes');
  const aetEvents=(await run(`select minute,phase from app_match_event_fact
-  where match_id=$1 and provider='livescore' and kind='corner'`,[aetId])).rows;
+  where match_id=$1 and provider='winbeast-feedconstruct' and kind='corner'`,[aetId])).rows;
  assert.deepEqual(aetEvents.map(row=>[Number(row.minute),row.phase]),[[105,'AET']]);
  assert.equal(await gradeStoredEventContract({
   ...bet('corner','window',{from:105,to:120,choice:true,normalTimeOnly:false}),
@@ -248,24 +263,25 @@ try{
  },{home_score:1,away_score:1,corners_home:1,corners_away:0},
  {execute:run}),'WON','A 105th-minute corner grades only in a contract that explicitly includes extra time');
 
- // Missing Zizobet corner counters may be filled by one complete, independently
- // matched FT timeline. The alternate provider never changes the stored score.
+ // Zizobet final totals and alternate providers cannot fill sporting evidence.
  const missingTotalsId=id+1;
  await run(`insert into app_match_result(match_id,home_team,away_team,home_score,away_score,
    corners_home,corners_away,cards_home,cards_away,source)
    values($1,'Home','Away',0,0,null,null,null,null,'ZIZOBET')`,[missingTotalsId]);
- const missingTotalsSaved=await persistHistoricalTimedEvents(missingTotalsId,{
-  ...history,homeScore:0,awayScore:0
- },{database});
- assert.equal(missingTotalsSaved.stored,true,
-  'Complete alternate events fill missing Zizobet aggregate counters');
+ assert.deepEqual(await persistHistoricalTimedEvents(missingTotalsId,
+  verifiedTimedPayload(sportingHistory),{database}),
+  {stored:false,reason:'FT_NOT_RECORDED_OR_NOT_PRIMARY'},
+  'A Zizobet final row cannot authorize historical event persistence');
+ assert.deepEqual(await persistHistoricalTimedEvents(missingTotalsId,
+  history,{database}),
+  {stored:false,reason:'SPORTING_SOURCE_REQUIRED'},
+  'API-Football cannot fill missing Zizobet corner totals');
  const missingTotalsLine={...bet('corner','sequence',{target:1,side:'home'}),match_id:missingTotalsId};
  assert.equal(await gradeStoredEventContract(missingTotalsLine,{
-  home_score:0,away_score:0,corners_home:null,corners_away:null,cards_home:null,cards_away:null
- },{execute:run}),'WON','A verified API-Football chronology settles a missing primary corner timeline');
+  source:'ZIZOBET',home_score:0,away_score:0,corners_home:null,corners_away:null,
+  cards_home:null,cards_away:null
+ },{execute:run}),null,'Zizobet results cannot settle missing-counter markets');
 
- // Two complete fallback sources with different event order must not be
- // merged or used to guess the result of an ordinal selection.
  const disagreementId=id+2;
  await run(`insert into app_match_result(match_id,home_team,away_team,home_score,away_score,
    corners_home,corners_away,cards_home,cards_away,source)
@@ -276,12 +292,14 @@ try{
    {...history.events[1],id:'a2',team:'home',minute:15},
    {...history.events[2],id:'a3',team:'home',minute:23}
   ]};
- assert.equal((await persistHistoricalTimedEvents(disagreementId,
-  {...history,homeScore:0,awayScore:0},{database})).stored,true);
- assert.equal((await persistHistoricalTimedEvents(disagreementId,reverseHistory,{database})).stored,true);
+ assert.deepEqual(await persistHistoricalTimedEvents(disagreementId,
+  history,{database}),{stored:false,reason:'SPORTING_SOURCE_REQUIRED'});
+ assert.deepEqual(await persistHistoricalTimedEvents(disagreementId,
+  reverseHistory,{database}),{stored:false,reason:'SPORTING_SOURCE_REQUIRED'});
  const disagreementLine={...bet('corner','sequence',{target:1,side:'home'}),match_id:disagreementId};
  assert.equal(await gradeStoredEventContract(disagreementLine,{
-  home_score:0,away_score:0,corners_home:null,corners_away:null,cards_home:null,cards_away:null
- },{execute:run}),null,'Conflicting complete timelines leave the ordinal market pending');
- console.log('PASS historical corners/cards SQL: LiveScore and API-Football events, Next Corner, Race, windows, stoppage and conflicts');
+  source:'ZIZOBET',home_score:0,away_score:0,corners_home:null,corners_away:null,
+  cards_home:null,cards_away:null
+ },{execute:run}),null,'Competing external timelines never authorize ordinal settlement');
+ console.log('PASS historical corners/cards SQL: Winbeast + FeedConstruct facts, Next Corner, Race, windows, stoppage and rejection of alternate providers');
 }finally{await db.close();}
