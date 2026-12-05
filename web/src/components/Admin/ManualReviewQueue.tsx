@@ -436,23 +436,10 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
                 {sourceCoverage.map(entry => (
                   <span key={provider + ':' + entry.kind} className="inline-flex items-center gap-1.5 rounded-md border border-tertiary bg-primary/70 px-2 py-1 text-[10px] text-text-secondary">
                     <span className="font-semibold text-white">{coverageLabels[entry.kind] ?? entry.kind}</span>
-                    <span>{provider === 'zizobet-dashboard' &&
-                      entry.dashboardCountHome != null && entry.dashboardCountAway != null
-                        ? entry.dashboardCountHome + '–' + entry.dashboardCountAway
-                        : entry.countHome + '–' + entry.countAway}</span>
+                    <span>{entry.countHome}–{entry.countAway}</span>
                     {entry.throughMinute != null && <span>deri në {entry.throughMinute}′</span>}
-                    {provider === 'zizobet-dashboard' ? (
-                      <span className={entry.dashboardCountComplete && entry.dashboardCountConfirmedAt
-                        ? 'text-emerald-300' : 'text-amber-300'}>
-                        {entry.dashboardCountComplete && entry.dashboardCountConfirmedAt
-                          ? 'Numëruesi final i konfirmuar' : 'Numëruesi final i pakonfirmuar'}
-                      </span>
-                    ) : (
-                      <>
-                        <span className={entry.complete ? 'text-emerald-300' : 'text-amber-300'}>{entry.complete ? 'Kronologjia e plotë' : 'Kronologjia pjesore'}</span>
-                        <span className={entry.confirmed ? 'text-emerald-300' : 'text-amber-300'}>{entry.confirmed ? 'Konfirmuar' : 'Pakonfirmuar'}</span>
-                      </>
-                    )}
+                    <span className={entry.complete ? 'text-emerald-300' : 'text-amber-300'}>{entry.complete ? 'Kronologjia e plotë' : 'Kronologjia pjesore'}</span>
+                    <span className={entry.confirmed ? 'text-emerald-300' : 'text-amber-300'}>{entry.confirmed ? 'Konfirmuar' : 'Pakonfirmuar'}</span>
                     {entry.cardColorsVerified !== undefined && (
                       <span className={entry.cardColorsVerified ? 'text-emerald-300' : 'text-amber-300'}>
                         {entry.cardColorsVerified ? 'Ngjyra të verifikuara' : 'Ngjyra të paverifikuara'}
@@ -531,7 +518,7 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
         <section className="rounded-lg border border-sky-500/25 bg-sky-500/5 p-3 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-bold text-white">Statistikat e raportuara nga burimet alternative</div>
-            <span className="text-[10px] text-amber-200">Nuk zëvendësojnë statistikat Zizobet dhe nuk shlyejnë bileta</span>
+            <span className="text-[10px] text-amber-200">Janë ndihmëse dhe nuk zëvendësojnë kronologjinë e verifikuar Winbeast + FeedConstruct</span>
           </div>
           {supplementalStatistics.map((source: any) => {
             const labels: Record<string, string> = {
@@ -876,27 +863,20 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                 { kind: 'card', label: 'Kartona' },
               ].map(({ kind, label }) => {
                 const rows = uniqueCoverage.filter((entry: any) => entry.kind === kind);
-                const dashboardCount = rows.find((entry: any) =>
-                  entry.provider === 'zizobet-dashboard' &&
-                  entry.dashboardCountComplete === true &&
-                  Boolean(entry.dashboardCountConfirmedAt));
                 const chronology = rows.find((entry: any) =>
+                  entry.provider === 'winbeast-feedconstruct' &&
                   entry.complete === true && entry.confirmed === true);
-                const countHome = dashboardCount?.dashboardCountHome
-                  ?? chronology?.countHome ?? null;
-                const countAway = dashboardCount?.dashboardCountAway
-                  ?? chronology?.countAway ?? null;
+                const countHome = chronology?.countHome ?? null;
+                const countAway = chronology?.countAway ?? null;
                 const counts = countHome != null && countAway != null
                   ? String(countHome) + '–' + String(countAway) : null;
-                const countStatus = dashboardCount
-                  ? 'Numëruesi final: konfirmuar nga Dashboard + rezultati Zizobet'
-                  : chronology
-                    ? 'Numëruesi: konfirmuar nga kronologjia'
-                    : rows.length > 0 ? 'Numëruesi: ende i pakonfirmuar' : 'Numëruesi: pa të dhëna';
+                const countStatus = chronology
+                  ? 'Numëruesi: konfirmuar nga Winbeast + FeedConstruct'
+                  : rows.length > 0 ? 'Numëruesi: ende i pakonfirmuar' : 'Numëruesi: pa të dhëna';
                 const chronologyStatus = chronology
                   ? 'Kronologjia: e plotë dhe e konfirmuar'
                   : rows.length > 0 ? 'Kronologjia: e paplotë' : 'Kronologjia: pa të dhëna';
-                const preferred = dashboardCount ?? chronology ?? rows[0];
+                const preferred = chronology ?? rows[0];
                 return {
                   kind, label, counts,
                   throughMinute: preferred?.throughMinute ?? null,
