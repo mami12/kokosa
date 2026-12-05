@@ -33,7 +33,7 @@ const makeQuote=(matchId,marketId,nativeMarketName,nativeParameters,line,outcome
 const addMatch=async(matchId,{goals=[],corners=[],cards=[],score=[0,0],cornerTotal=[0,0],cardTotal=[0,0]})=>{
  await run(`insert into app_match_result(match_id,home_team,away_team,home_score,away_score,
    corners_home,corners_away,cards_home,cards_away,source,finished_at)
-   values($1,'Home','Away',$2,$3,$4,$5,$6,$7,'ZIZOBET',$8)`,
+   values($1,'Home','Away',$2,$3,$4,$5,$6,$7,'WINBEAST_FEEDCONSTRUCT',$8)`,
   [matchId,score[0],score[1],cornerTotal[0],cornerTotal[1],cardTotal[0],cardTotal[1],observed]);
  await run('insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)',[matchId,observed]);
  for(const [kind,events,counts,colorVerified] of [
@@ -43,13 +43,13 @@ const addMatch=async(matchId,{goals=[],corners=[],cards=[],score=[0,0],cornerTot
   for(const e of events)await run(`insert into app_match_event_fact
     (match_id,provider,provider_event_id,kind,team,minute,seconds,sequence,
      card_color,phase,active)
-    values($1,'zizobet',$2,$3,$4,$5,$6,$7,$8,$9,true)`,
+    values($1,'winbeast-feedconstruct',$2,$3,$4,$5,$6,$7,$8,$9,true)`,
    [matchId,e.id,kind,e.team,e.minute,e.minute*60+(e.second??10),e.sequence??null,
     e.color??null,e.phase??null]);
   await run(`insert into app_match_event_coverage
     (match_id,provider,kind,through_minute,count_home,count_away,complete,
      observed_at,confirmed_at,card_colors_verified)
-    values($1,'zizobet',$2,90,$3,$4,true,$5,$5,$6)`,
+    values($1,'winbeast-feedconstruct',$2,90,$3,$4,true,$5,$5,$6)`,
    [matchId,kind,counts[0],counts[1],observed,colorVerified]);
  }
 };
@@ -78,7 +78,7 @@ try{
  oneMinute.accepted_contract.acceptedLiveSnapshot={isLive:true,
   clockMilliseconds:15*60000,capturedAt:observed.toISOString(),
   counters:{goal:{home:0,away:0}}};
- const goalResult={home_score:1,away_score:1,source:'ZIZOBET'};
+ const goalResult={home_score:1,away_score:1,source:'WINBEAST_FEEDCONSTRUCT'};
  const goal=await grade(oneMinute,goalResult);
  assert.deepEqual(
   {kind:goal.contract.kind,event:goal.contract.event,from:goal.contract.from,to:goal.contract.to},
@@ -98,7 +98,7 @@ try{
    {id:'c4',team:'away',minute:77,second:13,sequence:4}
   ]
  });
- const cornerResult={home_score:0,away_score:0,corners_home:2,corners_away:2,source:'ZIZOBET'};
+ const cornerResult={home_score:0,away_score:0,corners_home:2,corners_away:2,source:'WINBEAST_FEEDCONSTRUCT'};
  const nthCorner=makeQuote(cornerMatch,9025,'Who takes the [corner!] corner',
   {p3:3},'','1','NATIVE_PARAMETERS_UNMAPPED');
  assert.deepEqual(pendingHistoricalEventRows([nthCorner]).map(row=>[
@@ -161,7 +161,7 @@ try{
   row.event,row.contract_kind,row.live_contract?.from,row.live_contract?.to
  ]),[['corner','window-total',21,30]],
  'Historical recovery must identify legacy corner-window chronology');
- const interval=await grade(intervalQuote,{home_score:0,away_score:0,corners_home:2,corners_away:1,source:'ZIZOBET'});
+ const interval=await grade(intervalQuote,{home_score:0,away_score:0,corners_home:2,corners_away:1,source:'WINBEAST_FEEDCONSTRUCT'});
  assert.deepEqual({kind:interval.contract.kind,event:interval.contract.event,
   from:interval.contract.from,to:interval.contract.to},
   {kind:'window-total',event:'corner',from:21,to:30});
@@ -178,7 +178,7 @@ try{
    {id:'r77',team:'away',minute:77,second:12,color:'red'}
   ]
  });
- const cardResult={home_score:0,away_score:0,cards_home:1,cards_away:2,source:'ZIZOBET'};
+ const cardResult={home_score:0,away_score:0,cards_home:1,cards_away:2,source:'WINBEAST_FEEDCONSTRUCT'};
  const cardIntervalQuote=makeQuote(cardMatch,9020,
   'Total 0.5 bookings in 10 minutes interval 21-30',{},'0.5','Over',
   'NATIVE_STATISTIC_UNMAPPED');
@@ -380,7 +380,7 @@ try{
  const cornerSettled=await gradeStoredEventContract({
   id:'00000000-0000-4000-8000-000000000106',match_id:cornerHtFtMatch,
   market_name:'Corners Halftime/Fulltime',outcome_name:'1/1',live_contract:cornerHtFt
- },{home_score:0,away_score:0,corners_home:3,corners_away:2,source:'ZIZOBET'},
+ },{home_score:0,away_score:0,corners_home:3,corners_away:2,source:'WINBEAST_FEEDCONSTRUCT'},
  {execute:run});
  assert.equal(cornerSettled,'WON','The stored complete primary corner timeline settles HT/FT corners');
 
