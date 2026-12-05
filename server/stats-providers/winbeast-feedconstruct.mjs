@@ -13,7 +13,7 @@ const asObject = value => value && typeof value === 'object' && !Array.isArray(v
 const parseJson = async (response, context = {}) => {
   if (!response.ok) {
     let providerMessage = null;
-    try { providerMessage = String(await response.text()).replace(/\\s+/g, ' ').slice(0, 240) || null; } catch {}
+    try { providerMessage = String(await response.text()).replace(/\s+/g, ' ').slice(0, 240) || null; } catch {}
     const error = new Error(`SPORTING_SOURCE_HTTP_${response.status}`);
     Object.assign(error, {
       ...context,
@@ -475,23 +475,23 @@ export function reconcileProviderTimelines(winbeastEvents = [], feedConstructEve
 
 /** Fetch Winbeast match JSON only for a ticket-scoped, externally mapped fixture. */
 export async function fetchWinbeastMatchList(options = {}) {
-  return fetchJson(`${WINBEAST}/matches`, options);
+  return fetchJson(`${WINBEAST}/matches`, { ...options, providerSource: 'WINBEAST_MATCH_LIST' });
 }
 
 export async function fetchWinbeastMatch(providerMatchId, options = {}) {
   const id = String(providerMatchId ?? '').trim();
   if (!/^\d+$/.test(id)) throw new Error('WINBEAST_MATCH_ID_REQUIRED');
-  return fetchJson(`${WINBEAST}/matches/${encodeURIComponent(id)}`, options);
+  return fetchJson(`${WINBEAST}/matches/${encodeURIComponent(id)}`, { ...options, providerSource: 'WINBEAST_MATCH' });
 }
 
 const feedConstructMatchIncludes = 'languageId=1&TeamInclude=true&SportInclude=true&RegionInclude=true&PeriodInclude=true&CompetitionInclude=true&MatchMembersInclude=true&MatchResultsInclude=true&SportDictionaryInclude=true&MatchResultTypeInclude=true&SeasonTreeInclude=true&RefereeInclude=true&MatchRefereesInclude=true';
 export async function fetchFeedConstructMatchList(options = {}) {
-  return fetchJson(`${FEEDCONSTRUCT}/matches?${feedConstructMatchIncludes}`, options);
+  return fetchJson(`${FEEDCONSTRUCT}/matches?${feedConstructMatchIncludes}`, { ...options, providerSource: 'FEEDCONSTRUCT_MATCH_LIST' });
 }
 export async function fetchFeedConstructMatch(providerMatchId, options = {}) {
   const id = String(providerMatchId ?? '').trim();
   if (!/^\d+$/.test(id)) throw new Error('FEEDCONSTRUCT_MATCH_ID_REQUIRED');
-  return fetchJson(`${FEEDCONSTRUCT}/matches/${id}?${feedConstructMatchIncludes}`, options);
+  return fetchJson(`${FEEDCONSTRUCT}/matches/${id}?${feedConstructMatchIncludes}`, { ...options, providerSource: 'FEEDCONSTRUCT_MATCH' });
 }
 
 /** Fetch FeedConstruct match details, event chronology and stats by its mapped ID. */
@@ -500,8 +500,8 @@ export async function fetchFeedConstructEvidence(providerMatchId, options = {}) 
   if (!/^\d+$/.test(id)) throw new Error('FEEDCONSTRUCT_MATCH_ID_REQUIRED');
   const [match, events, stats] = await Promise.all([
     fetchFeedConstructMatch(id, options),
-    fetchJson(`${FEEDCONSTRUCT}/matches/${id}/events?languageId=1`, options),
-    fetchJson(`${FEEDCONSTRUCT}/match/${id}/stats?languageId=1&matchCount=10`, options)
+    fetchJson(`${FEEDCONSTRUCT}/matches/${id}/events?languageId=1`, { ...options, providerSource: 'FEEDCONSTRUCT_EVENTS' }),
+    fetchJson(`${FEEDCONSTRUCT}/match/${id}/stats?languageId=1&matchCount=10`, { ...options, providerSource: 'FEEDCONSTRUCT_STATS' })
   ]);
   return { match, events, stats };
 }
