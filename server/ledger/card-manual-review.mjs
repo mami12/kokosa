@@ -69,13 +69,12 @@ export function yellowRedCardReviewExistsSql(matchIdExpression) {
           where yrc_normalized_event.value->'yellowRedCard'='true'::jsonb
             or yrc_normalized_event.value->>'manualReviewReason'='YELLOW_RED_CARD_MANUAL_REVIEW'
         )
-        or exists (
-          select 1 from app_match_event_evidence yrc_evidence
-          where yrc_evidence.match_id=${matchIdExpression}
-            and yrc_evidence.payload->>'source'='winbeast-feedconstruct'
-            and yrc_evidence.payload->'hasYellowRed'='true'::jsonb
-        )
       )
+  ) or exists (
+    select 1 from app_match_event_evidence yrc_evidence
+    where yrc_evidence.match_id=${matchIdExpression}
+      and yrc_evidence.payload->>'source'='winbeast-feedconstruct'
+      and yrc_evidence.payload->'hasYellowRed'='true'::jsonb
   )`;
 }
 
