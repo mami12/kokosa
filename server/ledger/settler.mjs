@@ -1108,6 +1108,8 @@ export function gradeVerifiedHeldNativeFinalRule(line,result){
 }
 
 export function gradeLine(line, result) {
+  const finalSource=String(result?.source??'').toUpperCase();
+  if(finalSource&&!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(finalSource))return null;
   if(isCardSettlementMarket(line)&&(line?.yellow_red_card_manual_review===true||line?.yellowRedCardManualReview===true||hasYellowRedCardManualReview(result)))return null;
   if(String(result?.source??'').toUpperCase()==='FEED'&&settlementStatisticFields(line).length&&!result?._zizobetVerified)return null;
   if(line?.accepted_contract?.settlementHold)
