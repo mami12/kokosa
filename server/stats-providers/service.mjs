@@ -18,6 +18,7 @@ import {
 } from './winbeast-feedconstruct.mjs';
 import {loadWinbeastFeedConstructMapping} from '../ledger/sporting-provider-mapping.mjs';
 import {persistHalfTimeCandidate} from '../ledger/halftime-results.mjs';
+import {reconcileFinalWinbeastFeedConstructWithZizobet} from '../ledger/winbeast-feedconstruct-zizobet-reconciliation.mjs';
 const query=async(...a)=>(await import('../db.mjs')).query(...a);
 const specs={bsd:{base:'https://sports.bzzoiro.com/api/v2',env:'BSD_API_KEY',header:'Authorization',prefix:'Token ',day:1000,month:14000},worldcup26:{base:'https://worldcup26.ir',day:500,month:10000,incidentOnly:true},livescore:{base:'https://prod-cdn-public-api.lsmedia1.com',day:500,month:6000,incidentOnly:true},cloudbet:{base:'https://www.cloudbet.com/sports-api/c/v6/sports',env:'CLOUDBET_API_KEY',header:'X-API-Key',optionalEnv:true,day:500,month:6000,incidentOnly:true},sportapi:{base:'https://sportapi.ai/api',env:'SPORTAPI_API_KEY',header:'X-Api-Key',day:2000,month:14000},goalapi:{base:'https://api.goal-api.com/v1',env:'GOALAPI_API_KEY',header:'Authorization',prefix:'Bearer ',day:1000,month:31000},apifootball:{base:'https://v3.football.api-sports.io',env:'APIFOOTBALL_API_KEY',header:'x-apisports-key',day:100,month:3100}};
 const refreshMs=10*60*1000;
@@ -672,15 +673,35 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
       previous.committedSignature===signature)return {status:evidence.status,events:evidence.events?.length??0,finalReady:false};
    if(typeof saveEvidence!=='function'||typeof storeVerifiedResult!=='function')
     return {status:evidence.status,finalReady:false,reason:'FINAL_WRITERS_UNAVAILABLE'};
-   // The same exact final score and timeline must survive the five-minute
-   // wait and a fresh provider request before it can enter the ledger.
+   // Before any financial write, the complete WB+FC event chronology must
+   // match the independently confirmed Zizobet Timeline for goals and corners.
+   // Cards are checked independently; yellow-red remains manual review only.
+   const zizobetReconciliation=await reconcileFinalWinbeastFeedConstructWithZizobet(
+    Number(id),evidence,{execute:runQuery});
+   evidence.zizobetReconciliation=zizobetReconciliation;
+   evidence.zizobetReconciled=zizobetReconciliation.status==='MATCH';
+   evidence.cardsReconciled=zizobetReconciliation.kinds?.card?.status==='MATCH';
    const savedEvidence=await saveEvidence(Number(id),evidence);
    if(!savedEvidence)return {status:evidence.status,finalReady:false,reason:'EVIDENCE_NOT_STORED'};
+   if(!evidence.zizobetReconciled){
+    health.providers.winbeastFeedConstruct={
+     ...(health.providers.winbeastFeedConstruct??{}),
+     lastReconciliationAt:new Date(currentTime).toISOString(),
+     lastReconciliationStatus:zizobetReconciliation.status,
+     lastReconciliationReason:zizobetReconciliation.reason??null,
+     lastReconciliationMatchId:id
+    };
+    return {
+     status:evidence.status,finalReady:false,
+     reason:zizobetReconciliation.reason??'ZIZOBET_TIMELINE_NOT_MATCHED',
+     reconciliation:zizobetReconciliation
+    };
+   }
    const storedResult=await storeVerifiedResult(Number(id),evidence);
    if(!storedResult?.recorded)return {status:evidence.status,finalReady:false,reason:storedResult?.reason??'FINAL_RESULT_NOT_STORED'};
    const sourcePayload={
     source:'winbeast-feedconstruct',complete:true,final:true,
-    identityVerified:true,scoreVerified:true,matchStatus:'FINISHED',
+    identityVerified:true,scoreVerified:true,zizobetReconciled:true,matchStatus:'FINISHED',
     homeScore:evidence.score.home,awayScore:evidence.score.away,
     events:(evidence.events??[]).filter(event=>event.type==='goal').map(event=>({
      id:event.id,type:'goal',team:event.team,minute:event.minute,
@@ -698,11 +719,12 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     const base={
      source:'winbeast-feedconstruct',final:true,complete:true,
      timelineAvailable:true,identityVerified:true,scoreVerified:true,
-     matchStatus:'FINISHED',homeScore:evidence.score.home,awayScore:evidence.score.away,
+     matchStatus:'FINISHED',zizobetReconciled:true,
+     homeScore:evidence.score.home,awayScore:evidence.score.away,
      throughMinute,events:[]
     };
     for(const kind of ['corner','card']){
-     if(kind==='card'&&evidence.hasYellowRed)continue;
+     if(kind==='card'&&(!evidence.cardsReconciled||evidence.hasYellowRed))continue;
      const pair=kind==='corner'?evidence.counts?.corner:evidence.counts?.card;
      if(!pair)continue;
      const events=(evidence.events??[]).filter(event=>event.type===kind).map(event=>({
@@ -724,7 +746,11 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    health.providers.winbeastFeedConstruct={
     ...(health.providers.winbeastFeedConstruct??{}),
     lastFinalVerifiedAt:new Date(currentTime).toISOString(),
-    lastFinalEventCount:evidence.events?.length??0
+    lastFinalEventCount:evidence.events?.length??0,
+    lastReconciliationAt:new Date(currentTime).toISOString(),
+    lastReconciliationStatus:zizobetReconciliation.status,
+    lastReconciliationMatchId:id,
+    cardsReconciled:evidence.cardsReconciled
    };
    return {status:'MATCH',events:evidence.events?.length??0,finalReady:true};
   })().catch(error=>{
