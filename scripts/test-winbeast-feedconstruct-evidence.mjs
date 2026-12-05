@@ -464,10 +464,8 @@ assert.deepEqual(elcheLiveEvidence.counts, {
   yellow: { home: 2, away: 1 },
   red: { home: 0, away: 0 }
 });
-assert.deepEqual(elcheLiveEvidence.dashboard.stats, {
-  home: {},
-  away: {}
-}, 'FeedConstruct chronology must never be converted into Winbeast dashboard statistics');
+assert.equal(elcheLiveEvidence.dashboard.stats,null,
+ 'FeedConstruct chronology must never be converted into Winbeast dashboard statistics');
 assert.equal(elcheLiveEvidence.dashboard.statsSource,null);
 
 // A final decision requires explicit FT from BOTH providers and matching, clocked timelines.
