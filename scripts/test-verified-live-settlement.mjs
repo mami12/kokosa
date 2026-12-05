@@ -8,7 +8,7 @@ import {
 const now=Date.parse('2026-11-06T17:30:00Z');
 const contract={version:1,kind:'sequence',event:'goal',target:2,side:'away',baseline:{home:1,away:0}};
 const frame={
- source:'zizobet',clock:37,counts:{goal:2,corner:1},
+ source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,clock:37,counts:{goal:2,corner:1},
  teams:{goal:{home:1,away:1},corner:{home:1,away:0}},
  coverage:{goalThrough:37,cornerThrough:37},
  events:[
@@ -19,6 +19,8 @@ const frame={
 assert.equal(primaryLiveDecision(contract,frame),'WON');
 assert.equal(primaryLiveDecision(contract,{...frame,source:'aiscore'}),null,
  'AiScore discovery cannot authorize money movements');
+assert.equal(primaryLiveDecision(contract,{...frame,source:'zizobet'}),null,
+ 'Zizobet snapshots are not financial live evidence');
 const dashboardHalfFrame={source:'zizobet-dashboard',dashboardObservation:true,
  clock:32,phase:'first',counts:{goal:1},teams:{goal:{home:1,away:0}},
  cardColorsVerified:true,events:[],coverage:{},ended:false};
@@ -29,25 +31,25 @@ assert.equal(primaryLiveDecision(halfGoalUnder,dashboardHalfFrame),'LOST',
 assert.equal(primaryLiveDecision(halfGoalOver,dashboardHalfFrame),'WON',
  'A first-half Over 0.5 total wins immediately when the confirmed goal counter reaches one');
 assert.equal(primaryLiveDecision({...halfGoalUnder,kind:'period-goal-total',selection:'under',target:0.5},dashboardHalfFrame),'LOST',
- 'Provider-native first-half goal totals use the same safe Dashboard counter milestone');
+ 'Provider-native first-half goal totals use the same safe Winbeast + FeedConstruct counter milestone');
 assert.equal(primaryLiveDecision({...contract,baseline:null},{...frame,coverage:{}}),null,
  'Without complete PRIMARY evidence or safe delta, no winner may be guessed');
 assert.match(VERIFIED_LIVE_PROPOSALS_SQL,/app_live_event_cursor/);
 assert.match(VERIFIED_LIVE_PROPOSALS_SQL,/app_live_event_recovery/);
 const row={
  line_id:'line-a',ticket_id:'ticket-a',match_id:1,proposed_status:'WON',
- payload:{contract,frame,frameAt:new Date(now-30000).toISOString()},
+ payload:{contract,frame,frameAt:new Date(now-360000).toISOString()},
  live_contract:contract,provider_frame:frame,
- placed_at:new Date(now-60000).toISOString(),
- preview_at:new Date(now-25000).toISOString(),
- frame_at:new Date(now-30000).toISOString(),
+ placed_at:new Date(now-600000).toISOString(),
+ preview_at:new Date(now-330000).toISOString(),
+ frame_at:new Date(now-310000).toISOString(),
  second_seen_at:new Date(now-5000).toISOString(),
  open_recovery_gap:false,
 };
 assert.equal(verifiedSecondLiveDecision(row,{now}),'WON');
 assert.equal(verifiedSecondLiveDecision({...row,open_recovery_gap:true},{now}),null);
 assert.equal(verifiedSecondLiveDecision({...row,second_seen_at:new Date(now-24500)},{now}),null,
- 'A second observation must be at least five seconds after the first proposal');
+ 'A second observation must be at least five minutes after the first proposal');
 assert.equal(verifiedSecondLiveDecision({...row,second_seen_at:new Date(now-120000)},{now}),null,
  'No stale or out-of-order feed observation');
 const delayedReadyRow={...row,
@@ -71,18 +73,18 @@ assert.equal(verifiedSecondLiveDecision({...row,live_contract:{...contract,targe
 assert.equal(verifiedSecondLiveDecision({...row,proposed_status:'LOST'},{now}),null,
  'A stored verdict must agree with both live calculations');
 
-const counted={source:'zizobet',clock:20,counts:{goal:1},teams:{goal:{home:1,away:0}},
+const counted={source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,clock:20,counts:{goal:1},teams:{goal:{home:1,away:0}},
  events:[],coverage:{},ended:false};
 const firstOnly={version:1,kind:'sequence',event:'goal',target:1,side:'home',baseline:{home:0,away:0}};
 const countersRow={...row,proposed_status:'WON',live_contract:firstOnly,
  payload:{contract:firstOnly,frame:counted,frameAt:row.payload.frameAt},
  provider_frame:counted};
 assert.equal(primaryLiveDecision(firstOnly,counted),'WON',
- 'Verified one-goal difference in PRIMARY counters is enough for Next Goal');
+ 'Verified one-goal difference in Winbeast + FeedConstruct counters is enough for Next Goal');
 assert.equal(verifiedSecondLiveDecision(countersRow,{now}),'WON',
- 'The retained PRIMARY per-team counters must survive the second verification');
+ 'The retained Winbeast + FeedConstruct per-team counters must survive the second verification');
 const cornerRace={version:1,kind:'race',event:'corner',target:6,side:'home',baseline:{home:2,away:1}};
-const cornerFrame={source:'zizobet',clock:50,counts:{corner:8},
+const cornerFrame={source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,clock:50,counts:{corner:8},
  teams:{corner:{home:6,away:2}},events:[],coverage:{},ended:false};
 assert.equal(primaryLiveDecision(cornerRace,cornerFrame),'WON',
  'Race to six corners can be proven by PRIMARY team counters without another API');
@@ -94,11 +96,11 @@ const cornerRow={...row,live_contract:cornerRace,proposed_status:'WON',
 assert.equal(verifiedSecondLiveDecision(cornerRow,{now}),'WON',
  'A safely reached Race-to-X corner threshold settles from two polls');
 
-// Zizobet Dashboard counter snapshots may also settle a unique Race-to-X or
+// The mapped Winbeast + FeedConstruct frame can settle a unique Race-to-X or
 // Next Goal outcome. The two snapshots must agree and use the frozen purchase
 // baseline; a tie/dual threshold remains unresolved without a timeline.
 const dashboardCounter=(event,home,away,clock)=>({
- source:'zizobet-dashboard',dashboardObservation:true,correctionRevision:0,
+ source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,correctionRevision:0,
  clock,phase:'second',counts:{[event]:home+away},
  teams:{[event]:{home,away}},cardColorsVerified:false,events:[],coverage:{},ended:false
 });
@@ -111,13 +113,13 @@ const fullMatchUnder05Row={...row,live_contract:fullMatchUnder05,proposed_status
  payload:{contract:fullMatchUnder05,frame:twoVerifiedGoalsA,frameAt:row.payload.frameAt},
  provider_frame:twoVerifiedGoalsB};
 assert.equal(verifiedSecondLiveDecision(fullMatchUnder05Row,{now}),'LOST',
- 'Two agreeing Dashboard reads settle the ordinary full-match Under 0.5 before FT');
+ 'Two agreeing Winbeast + FeedConstruct reads settle the ordinary full-match Under 0.5 before FT');
 
-// Total-card markets use the independent Dashboard card counter even when
-// the native Timeline has only two incident rows and the Dashboard count is 3.
+// Total-card markets use the independent Winbeast + FeedConstruct card counter even when
+// the native Timeline has only two incident rows and the Winbeast + FeedConstruct count is 3.
 // Yellow/red contracts additionally require both color counters in both reads.
 const dashboardCardFrame=(yellowHome,yellowAway,redHome,redAway,clock)=>({
- source:'zizobet-dashboard',dashboardObservation:true,correctionRevision:0,
+ source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,correctionRevision:0,
  clock,phase:'second',
  counts:{card:yellowHome+yellowAway+redHome+redAway},
  teams:{
@@ -134,9 +136,9 @@ const dashboardCardsUnderRow={...row,live_contract:dashboardTotalCardsUnder,prop
  payload:{contract:dashboardTotalCardsUnder,frame:dashboardCardsA,frameAt:row.payload.frameAt},
  provider_frame:dashboardCardsB};
 assert.equal(primaryLiveDecision(dashboardTotalCardsUnder,dashboardCardsA),'LOST',
- 'Three confirmed Dashboard cards make full-time Under 2.5 irreversibly lose without a complete Timeline');
+ 'Three confirmed Winbeast + FeedConstruct cards make full-time Under 2.5 irreversibly lose without a complete Timeline');
 assert.equal(verifiedSecondLiveDecision(dashboardCardsUnderRow,{now}),'LOST',
- 'Two matching Dashboard card-counter reads verify the total-card decision before FT');
+ 'Two matching Winbeast + FeedConstruct card-counter reads verify the total-card decision before FT');
 
 const dashboardYellowUnder={version:1,kind:'under',event:'card',cardColor:'yellow',threshold:1.5};
 const dashboardYellowRow={...row,live_contract:dashboardYellowUnder,proposed_status:'LOST',
@@ -149,7 +151,7 @@ assert.equal(verifiedSecondLiveDecision({
  payload:{...dashboardYellowRow.payload,frame:{...dashboardCardsA,cardColorsVerified:false}},
  provider_frame:{...dashboardCardsB,cardColorsVerified:false}
 },{now}),null,
- 'Yellow/red card markets remain held when the Dashboard color split is not verified');
+ 'Yellow/red card markets remain held when the Winbeast + FeedConstruct color split is not verified');
 const dashboardRace={version:1,kind:'race',event:'corner',target:6,side:'home',
  baseline:{home:4,away:3}};
 const dashboardRaceFrame=dashboardCounter('corner',6,3,50);
@@ -160,14 +162,14 @@ const dashboardRaceRow={...row,live_contract:dashboardRace,proposed_status:'WON'
  frame_at:new Date(now-10000).toISOString(),
  second_seen_at:new Date(now-5000).toISOString()};
 assert.equal(primaryLiveDecision(dashboardRace,dashboardRaceFrame),'WON',
- 'A unique Dashboard corner threshold is a valid proposal from frozen purchase counters');
+ 'A unique Winbeast + FeedConstruct corner threshold is a valid proposal from frozen purchase counters');
 assert.equal(verifiedSecondLiveDecision(dashboardRaceRow,{now}),'WON',
- 'A stable Race-to-X threshold is confirmed by two independent Dashboard snapshots');
+ 'A stable Race-to-X threshold is confirmed by two independent Winbeast + FeedConstruct snapshots');
 const dashboardRaceAmbiguous={...dashboardRaceRow,
  payload:{...dashboardRaceRow.payload,frame:dashboardCounter('corner',6,6,50)},
  provider_frame:dashboardCounter('corner',6,6,51)};
 assert.equal(verifiedSecondLiveDecision(dashboardRaceAmbiguous,{now}),null,
- 'Dashboard counters cannot guess which team reached a race threshold first when both have reached it');
+ 'Provider counters cannot guess which team reached a race threshold first when both have reached it');
 
 const dashboardNext={version:1,kind:'sequence',event:'goal',target:2,side:'away',
  baseline:{home:1,away:0}};
@@ -176,7 +178,7 @@ const dashboardNextRow={...dashboardRaceRow,live_contract:dashboardNext,proposed
  payload:{contract:dashboardNext,frame:dashboardNextFrame,frameAt:new Date(now-30000).toISOString()},
  provider_frame:dashboardCounter('goal',1,1,53)};
 assert.equal(verifiedSecondLiveDecision(dashboardNextRow,{now}),'WON',
- 'Dashboard can settle Next Goal only when exactly one post-purchase goal identifies the scorer');
+ 'Winbeast + FeedConstruct can settle Next Goal only when exactly one post-purchase goal identifies the scorer');
 const ambiguousNext={...firstOnly,kind:'sequence',event:'goal',target:1,side:'home'};
 const twoUnordered={...counted,counts:{goal:2},
  teams:{goal:{home:1,away:1}},events:[
@@ -201,7 +203,7 @@ assert.equal(verifiedSecondLiveDecision(timedRow,{now}),null,
 const goalInBand={version:1,kind:'nth-time',event:'goal',target:1,
  choice:'team-window',side:'home',from:6,to:10,
  entryBaseline:{home:0,away:0},entryClockMinute:6};
-const numberedFrame=(h,a,clock)=>({source:'zizobet',clock,
+const numberedFrame=(h,a,clock)=>({source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,clock,
  teams:{goal:{home:h,away:a}},counts:{goal:h+a},
  events:[],coverage:{},ended:false});
 const numberedRow=(c,first,second,expected='WON')=>({
@@ -234,7 +236,7 @@ assert.equal(verifiedSecondLiveDecision(numberedRow(
 // First-half race/next-goal markets can settle before HT, but the
 // match-wide counters stop being a safe half-only source at minute 45.
 const halfCornerFrame=(h,a,clock)=>({
- source:'zizobet',clock,teams:{corner:{home:h,away:a}},
+ source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,clock,teams:{corner:{home:h,away:a}},
  counts:{corner:h+a},events:[],coverage:{},ended:false
 });
 const halfRace={version:1,kind:'half-race',event:'corner',half:1,target:2,
@@ -269,11 +271,11 @@ assert.equal(verifiedSecondLiveDecision(playerRow,{now}),null,
 // General timed LIVE interval contracts use purchase-time baselines, not
 // events from before the ticket or an unrelated full-time scoreboard.
 // Only an irreversible post-purchase outcome while the interval is still
-// running can be confirmed financially by two Zizobet polls.
+// running can be confirmed financially by two Winbeast + FeedConstruct polls.
 const timeWindow={version:1,kind:'window-total',event:'goal',from:1,to:10,
  choice:'over',threshold:0.5,entryBaseline:{home:0,away:0},entryClockMinute:6};
 const frameFor=(event,home,away,clock=8)=>({
- source:'zizobet',clock,teams:{[event]:{home,away}},
+ source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,clock,teams:{[event]:{home,away}},
  counts:{[event]:home+away},events:[],coverage:{},ended:false
 });
 const timedProof=(contract,first,second,proposed='WON')=>({
@@ -336,7 +338,7 @@ assert.equal(verifiedSecondLiveDecision(timedProof(
  // Full-match totals now settle at the first irreversible milestone.
  // Over wins and Under loses only after the count passes the quoted line.
  const totalsFrame=(event,home,away,clock=64,extra={})=>({
-  source:'zizobet',clock,counts:{[event]:home+away},
+  source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,clock,counts:{[event]:home+away},
   teams:{[event]:{home,away},...(extra.teams??{})},
   cardColorsVerified:extra.cardColorsVerified===true,
   events:[],coverage:{},ended:false
@@ -365,7 +367,7 @@ assert.equal(verifiedSecondLiveDecision(timedProof(
 
  const halfYellow={version:1,kind:'half-total',event:'card',half:1,
   cardColor:'yellow',choice:'over',threshold:1.5};
- const halfYellowFrame={source:'zizobet',clock:38,teams:{
+ const halfYellowFrame={source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,clock:38,teams:{
   card:{home:2,away:0},yellowCard:{home:2,away:0},redCard:{home:0,away:0}},
   counts:{card:2},cardColorsVerified:true,events:[],coverage:{},ended:false};
  assert.equal(verifiedSecondLiveDecision(timedProof(halfYellow,
@@ -410,10 +412,10 @@ assert.equal(verifiedSecondLiveDecision(timedProof(
   teamGoalFrame,'WON'),{now}),'WON',
   'Home team goals over 0.5 wins as soon as the first home goal is confirmed');
 
- // Yellow/red totals require the Zizobet event timeline to reconcile colours.
+ // Yellow/red totals require the FeedConstruct event timeline to reconcile colours.
  const yellowOver={version:1,kind:'over',event:'card',cardColor:'yellow',threshold:1.5};
  const yellowFrame={
-  source:'zizobet',clock:70,counts:{card:3},
+  source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,clock:70,counts:{card:3},
   teams:{card:{home:2,away:1},yellowCard:{home:2,away:0},redCard:{home:0,away:1}},
   cardColorsVerified:true,events:[],coverage:{},ended:false
  };
