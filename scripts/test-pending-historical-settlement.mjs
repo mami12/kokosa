@@ -24,6 +24,12 @@ const db=new PGlite();
 try{
  await db.exec(LEDGER_SQL);
  const query=(sql,params=[])=>db.query(sql,params);
+ // The production event-evidence store creates this table lazily. This
+ // isolated PGlite fixture initializes it before the pending-line audit query.
+ await query(`create table if not exists app_match_event_evidence(
+  match_id bigint primary key,payload jsonb not null,
+  observed_at timestamptz not null default now()
+ )`);
  const player=(await query("insert into app_user(username,password_hash,balance) values('historical-pending-reasons','isolated',1000) returning id")).rows[0].id;
  const ticket=(await query("insert into app_ticket(user_id,stake,total_odds,potential_payout,status) values($1,10,2,20,'PENDING') returning id",[player])).rows[0].id;
  const matchId=89917743;
