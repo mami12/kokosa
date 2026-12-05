@@ -583,7 +583,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     }
    };
    const evidence=buildDualSourceEvidence({
-    mappingVerified:true,winbeast,feedConstruct,feedConstructMemberMap
+    mappingVerified:true,winbeast,feedConstruct,
+    feedConstructMemberMap:feedConstructMemberMap.verified?feedConstructMemberMap:undefined
    });
    evidence.kokosaMatchId=Number(id);
    evidence.providerMatchIds={
@@ -608,9 +609,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    // period IDs; never infer the cutoff from a final score or a minute alone.
    const providerPhaseText=[
     winbeast.stage,winbeast.statusName,winbeast.status?.name,winbeast.status?.description,
-    feedConstruct.match?.statusName,feedConstruct.match?.status?.name,
-    feedConstruct.match?.status?.description,feedConstruct.match?.period?.name,
-    feedConstruct.match?.periodName,feedConstruct.match?.currentPeriod?.name
+    winbeast.statistics?.clock?.period,winbeast.statistics?.clock?.stage
    ].filter(Boolean).join(' ').toLowerCase();
    const explicitHalfTime=/\b(?:half[\s-]*time|halftime|interval|half[\s-]*break)\b/.test(providerPhaseText);
    const secondHalfStarted=evidence.phase==='second'||
