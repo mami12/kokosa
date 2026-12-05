@@ -545,19 +545,22 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      const count=(type,team,color=null)=>firstEvents.filter(event=>
       event.type===type&&event.team===team&&(color==null||event.cardColor===color)).length;
      const hasYellowRed=firstEvents.some(event=>event.type==='yellow_red'||event.yellowRedCard===true);
+     const cardEvents=firstEvents.filter(event=>event.type==='card');
+     const cardsReconciled=!hasYellowRed&&cardEvents.every(event=>
+      ['yellow','red'].includes(String(event.cardColor??'')));
      const yellow={home:count('card','home','yellow'),away:count('card','away','yellow')};
      const red={home:count('card','home','red'),away:count('card','away','red')};
      const statistics={
       corners:{home:count('corner','home'),away:count('corner','away')},
-      ...(hasYellowRed?{}:{
+      ...(cardsReconciled?{
        yellow,red,cards:{home:yellow.home+red.home,away:yellow.away+red.away}
-      })
+      }:{})
      };
      const halfHome=firstGoals.filter(event=>event.team==='home').length;
      const halfAway=firstGoals.filter(event=>event.team==='away').length;
      const halfEvidence={
       source:'winbeast-feedconstruct',identityVerified:true,scoreVerified:true,
-      timelineComplete:true,halfTimeBoundary:explicitHalfTime?'EXPLICIT_PROVIDER_HALFTIME':'SECOND_HALF_STARTED',
+      timelineComplete:true,cardsReconciled,hasYellowRed,halfTimeBoundary:explicitHalfTime?'EXPLICIT_PROVIDER_HALFTIME':'SECOND_HALF_STARTED',
       providerMatchIds:evidence.providerMatchIds,
       commonMatchUrnId:mapping.commonMatchUrnId,
       eventIds:firstGoals.map(event=>String(event.id)),
