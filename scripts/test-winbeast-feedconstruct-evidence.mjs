@@ -200,6 +200,22 @@ assert.equal(reconciledSampleEvent.timeline.canonicalTimeline[0].secondsSource, 
 
 assert.equal(requestedUrls.some(url => url.endsWith('/matches/3653170/events?languageId=1')), true);
 
+await assert.rejects(
+  () => fetchFeedConstructEvidence(3653170, {
+    request: async url => String(url).includes('/events?')
+      ? { ok: false, status: 400, text: async () => '{"error":"bad request"}' }
+      : { ok: true, status: 200, json: async () => ({}) }
+  }),
+  error => {
+    assert.equal(error.message, 'SPORTING_SOURCE_HTTP_400');
+    assert.equal(error.providerSource, 'FEEDCONSTRUCT_EVENTS');
+    assert.equal(error.providerEndpoint, '/api/v1/matches/3653170/events');
+    assert.equal(error.httpStatus, 400);
+    assert.equal(error.providerMessage, '{"error":"bad request"}');
+    return true;
+  }
+);
+
 const normalizedFcGoal = normalizeProviderEvent(fcGoalWithoutClock, 'FEEDCONSTRUCT', { memberMap });
 assert.equal(normalizedFcGoal.event, 'goal');
 assert.equal(normalizedFcGoal.team, 'Persijap Jepara');
