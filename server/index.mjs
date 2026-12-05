@@ -838,7 +838,7 @@ async function applyInfoFromFeed(info) {
 statsProviders.setSportingEvidencePublisher?.(async(row,evidence,meta={})=>{
  const matchId=Number(row?.match_id??row?.id);
  if(!Number.isSafeInteger(matchId)||matchId<=0)return;
- const events=(evidence.events??[]).map(event=>({
+ const events=evidence.feedConstructAvailable===true?(evidence.events??[]).map(event=>({
   id:String(event.id??''),type:event.type==='card'
    ?(event.cardColor==='yellow'?'yellow_card':event.cardColor==='red'?'red_card':'card')
    :event.type==='yellow_red'?'yellow_red_card':event.type,
@@ -846,7 +846,7 @@ statsProviders.setSportingEvidencePublisher?.(async(row,evidence,meta={})=>{
   seconds:event.seconds==null?null:Number(event.seconds),
   phase:event.phase??null,player:event.player??null,
   cardColor:event.cardColor??null,source:'winbeast-feedconstruct'
- }));
+ })):null;
  const dashboard=evidence.dashboard??{};
  const dashboardScore=dashboard.score??evidence.score;
  const info={
@@ -861,12 +861,12 @@ statsProviders.setSportingEvidencePublisher?.(async(row,evidence,meta={})=>{
   }:{}),
   ...(dashboard.stats?{stats:dashboard.stats}:{}),
   feedStatus:(dashboard.matchStatus??evidence.matchStatus)==='FINISHED'?'FT':'LIVE',
-  // Only FeedConstruct event rows enter the chronology.
-  events
+  // Only an available FeedConstruct chronology may update the event timeline.
+  ...(events!==null?{events}:{})
  };
  const updated=await applyMatchInfo(info);
  if(updated&&!isSyntheticFootballMatch(updated)&&!overrides.isMatchHidden(updated)){
-  emitScopedMatchInfo(io,matchId,{...info,...updated,events,
+  emitScopedMatchInfo(io,matchId,{...info,...updated,...(events!==null?{events}:{}),
    at:new Date().toISOString(),stats:statsFromRow(updated),
    syncStream:feedStreamId,syncSequence:++matchInfoSequence});
  }
