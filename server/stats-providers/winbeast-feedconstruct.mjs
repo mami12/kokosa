@@ -682,9 +682,9 @@ export function buildWinbeastDashboardSnapshot(input) {
  const phaseCandidates=[match.stage,match.statusName,match.status?.name,match.status?.description,
   match.statistics?.clock?.period,match.statistics?.clock?.stage]
   .filter(Boolean).map(value=>String(value).trim().toLowerCase());
- const isHalfTime=phaseCandidates.some(value=>/half[\\s-]*time|halftime|interval|break[\\s-]*time/.test(value));
- const phase=phaseCandidates.some(value=>/half\\s*1|1st half|first half/.test(value))?'first':
-  phaseCandidates.some(value=>/half\\s*2|2nd half|second half/.test(value))?'second':null;
+ const isHalfTime=phaseCandidates.some(value=>/half[\s-]*time|halftime|interval|break[\s-]*time/.test(value));
+ const phase=phaseCandidates.some(value=>/half\s*1|1st half|first half/.test(value))?'first':
+  phaseCandidates.some(value=>/half\s*2|2nd half|second half/.test(value))?'second':null;
  const phaseLabel=isHalfTime?'Half Time':phase==='first'?'1st Half':phase==='second'?'2nd Half':null;
  const matchStatus=winbeastMatchIsLive(match)?'LIVE':winbeastMatchIsFinished(match)?'FINISHED':'UNKNOWN';
  return {
