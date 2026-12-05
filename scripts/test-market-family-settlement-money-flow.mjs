@@ -195,14 +195,14 @@ try{
   for(const [id,team,minute,phase,color] of rows){
    await run(
     'insert into app_match_event_fact(match_id,provider,provider_event_id,kind,team,minute,seconds,card_color,phase,active) values($1,$2,$3,$4,$5,$6,$7,$8,$9,true)',
-    [matchId,'zizobet',id,kind,team,minute,minute*60+12,color,phase]
+    [matchId,'winbeast-feedconstruct',id,kind,team,minute,minute*60+12,color,phase]
    );
   }
   const homeCount=rows.filter(row=>row[1]==='home').length;
   const awayCount=rows.filter(row=>row[1]==='away').length;
   await run(
    'insert into app_match_event_coverage(match_id,provider,kind,through_minute,count_home,count_away,complete,observed_at,confirmed_at,card_colors_verified) values($1,$2,$3,90,$4,$5,true,$6,$6,$7)',
-   [matchId,'zizobet',kind,homeCount,awayCount,stamp,kind==='card']
+   [matchId,'winbeast-feedconstruct',kind,homeCount,awayCount,stamp,kind==='card']
   );
  }
 
@@ -253,7 +253,7 @@ try{
  assert.equal(retry.settled,0,'Retry does not settle or pay any ticket twice');
  assert.equal(Number((await run('select balance from app_user where id=$1',[userId])).rows[0].balance),expectedBalance);
  assert.equal((await run("select count(*)::int as n from app_transaction where user_id=$1 and type='BET_WON'",[userId])).rows[0].n,wins);
- console.log('PASS '+expectedResolved+' actual Zizobet quote-to-contract-to-ticket settlement cases across goals, corners, cards, intervals, halves, combos, mixed and other markets; unknown contract stayed PENDING and payouts were idempotent');
+ console.log('PASS '+expectedResolved+' Zizobet market-quote to Winbeast + FeedConstruct settlement cases across goals, corners, cards, intervals, halves, combos and mixed markets; unknown contract stayed PENDING and payouts were idempotent');
 }finally{
  pool.query=original.query;pool.connect=original.connect;
  await db.close();
