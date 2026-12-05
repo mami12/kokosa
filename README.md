@@ -10,7 +10,7 @@ The repository began as a football-board prototype under the older FAQJA name. E
 
 The project subsequently evolved in several stages:
 
-1. **Sports-feed migration.** Zizobet became the default sports provider. Its football header, match-detail cache, metadata dictionaries and MQTT cache invalidations now drive the live and prematch football board. The feed's HTTP detail endpoint remains important because cache invalidations alone do not contain the full event chronology.
+1. **Sports-feed migration.** Zizobet supplies fixture discovery, the match board, bookmaker markets and odds. It is not used as a source of event chronology, live/final score verification or settlement evidence. Winbeast + FeedConstruct supply the sporting evidence described below.
 2. **Application and betting ledger.** The React client, login, users, tickets, bet placement, balance transactions, result recording, automatic settlement, manual review and admin/manager workflows became part of the same application.
 3. **Evidence-led settlement.** Sporting facts, Dashboard observations, provider coverage and financial settlement were separated. An aggregate counter is not treated as an invented list of individual incidents. A final count can prove a full-time total market without proving the time or order of each event.
 4. **Additional information sources.** Configured statistics providers are used to enrich or recover information where their fixtures, quotas and evidence satisfy the application's matching and verification rules. Different provider timelines are not blended into a synthetic chronology.
@@ -24,7 +24,7 @@ The current source of truth is the code on the active Git branch plus the protec
 | Path | Responsibility |
 |---|---|
 | `server/index.mjs` | Express application, Socket.IO delivery, startup/recovery coordination, background jobs and feed callbacks |
-| `server/zizobet-feed.mjs` | Zizobet metadata, live/prematch fixture collection, Dashboard polling, match-detail and Timeline polling |
+| `server/zizobet-feed.mjs` | Zizobet fixture discovery, match-board data, bookmaker markets and odds; its Dashboard/Timeline data is not settlement evidence |
 | `server/zizobet/` | Zizobet transport, normalization, status, event collection, event reconciliation and watchdog policy |
 | `server/match-store.mjs` | In-memory match state, live score/clock/stat updates and match-list reads |
 | `server/odds-store.mjs` | Current in-memory odds state and odds history for the active process |
@@ -49,7 +49,7 @@ The main runtime responsibilities are separated:
 
 - The sports feed collects and normalizes fixtures, scores, clocks, statistics and prices.
 - The match and odds stores serve hot, frequently changing board data.
-- PostgreSQL or the configured local database stores the information that must survive restarts: users, transactions, tickets, accepted ticket lines, results, sporting evidence, event coverage, Dashboard snapshots, push subscriptions and audit records.
+- PostgreSQL or the configured local database stores the information that must survive restarts: users, transactions, tickets, accepted ticket lines, Winbeast + FeedConstruct sporting evidence, event coverage, push subscriptions and audit records.
 - The settlement layer reads accepted contracts and verified evidence. It must not infer a result from an absent event or from a partial provider response.
 
 ### Match and odds storage
@@ -74,20 +74,20 @@ The frontend should not wait for database archiving before it receives a fresh p
 
 ## 4. Sports feed and match policy
 
-### Primary source
+### Primary source and source boundaries
 
-Zizobet is the default sports provider in `server/config.mjs`. The main feed implementation is `server/zizobet-feed.mjs`.
+Zizobet is the bookmaker-board source configured in `server/config.mjs`. It supplies football fixture discovery, match-list state, market catalogues and odds. Its Dashboard counters, `live/gamenew/{id}` Timeline, event rows and aggregate statistics are **not** accepted as chronology, score-verification or settlement evidence. Do not fall back to them when a sporting provider is unavailable.
 
-The feed uses, among other resources:
+Winbeast + FeedConstruct are the sporting-evidence pair:
 
-- the Zizobet football live header for fixture discovery and fast score/stat/clock changes;
-- the Zizobet `live/gamenew/{id}` detail cache for fuller match data and Timeline rows;
-- Zizobet metadata dictionaries for teams, competitions, statuses and market definitions;
-- MQTT cache invalidations to trigger prompt refreshes.
+- FeedConstruct supplies the canonical event chronology, event IDs, `matchMemberId`, event types, minute/seconds and team-side association.
+- Winbeast independently verifies the common match identity, home/away competitors, live/final state and score.
+- If Winbeast supplies an event array for a fixture, compare it with FeedConstruct as an additional independent check. Its absence does not erase the FeedConstruct timeline.
+- Both providers must explicitly report FINISHED and agree on fixture identity and score before final financial evidence is accepted.
 
-The live header is the fast signal; the detailed match snapshot is required for the richer event chronology. A header counter change can therefore trigger a targeted detail refresh without fetching the full odds grid for every match.
+Provider IDs are stored in `app_sporting_provider_mapping`. Mapping is accepted only after the shared match URN, competitor IDs, FeedConstruct member IDs and home/away orientation are verified. Never infer or guess provider IDs.
 
-The current default live-header refresh is approximately five seconds, with a three-second feed flush. These intervals are configuration defaults, not a guarantee that the upstream provider itself publishes every event at that rate.
+The bookmaker board's refresh and the sporting-evidence worker are independent. A lagging Zizobet LIVE/FT label must not start, stop or invalidate the Winbeast + FeedConstruct poller.
 
 ### Fixture and market policy
 
@@ -101,71 +101,32 @@ Market filtering and betslip compatibility are protected behavior. Do not change
 
 Kokosa has multiple sporting evidence paths. They serve different purposes and must not be confused.
 
-### A. Match history archive
+### A. Canonical Winbeast + FeedConstruct chronology
 
-The independent Zizobet match-history archive stores sporting history for all observed live fixtures, not only matches with pending tickets. It retains the provider's event list and match statistics without storing bookmaker odds. Relevant tables include:
+The sporting timeline is sourced from FeedConstruct event rows, joined to the verified home/away members through `matchMemberId`. Preserve the provider event ID, event type, exact `HH:MM:SS` clock, period and team side. Winbeast independently verifies the same fixture, team orientation, score and match state. When Winbeast supplies its own event list, compare it as an additional check; do not require an event list from Winbeast when the endpoint does not provide one.
 
-- `app_zizobet_match_history`
-- `app_zizobet_match_incident`
+Zizobet Timeline and Dashboard rows are not read as event evidence, are not merged into the canonical chronology, and are not required to verify a score, event count, event minute or settlement result. A missing Winbeast or FeedConstruct response is an evidence gap, never a reason to fall back to Zizobet.
 
-The archive is useful for the match timeline and audit, but an archived event is not automatically a financially verified fact.
+### B. Durable and ticket-scoped evidence
 
-### B. Dashboard snapshots and observations
+The Winbeast + FeedConstruct poller is ticket-scoped for financial evidence. `app_live_event_frame`, `app_live_event_cursor`, `app_match_event_evidence`, `app_match_event_fact` and `app_match_event_coverage` retain provider-labelled observations and verified final facts. The worker polls independently of the bookmaker board's LIVE/FT labels. Fixture/market/odds refreshes must not wait for event archiving or database writes.
 
-The fast Dashboard counters are archived separately. Relevant storage includes:
+The evidence rules are:
 
-- `app_zizobet_dashboard_snapshot`: durable snapshots used as the comparison baseline;
-- `app_zizobet_dashboard_observation`: individual provisional events and aggregate correction records.
+- A live provider frame is provisional for financial purposes. It may power live chronology display and shadow previews, but not an irreversible payout.
+- Final score and event facts are accepted only when both providers explicitly report FINISHED, fixture identity and score agree, and the FeedConstruct chronology is complete and timed.
+- A Winbeast event list, when available, is an additional cross-check. If absent, FeedConstruct remains the canonical event list and Winbeast remains the independent identity/score/state verifier.
+- A missing event clock, invalid team mapping, duplicate provider event ID, contradictory provider response or incomplete chronology keeps the affected event-dependent selection pending/manual review.
+- A `yellow_red_card` / second-yellow dismissal remains manual review for card markets.
+- Keep the minimum five-minute stable-final wait and perform a fresh provider recheck before final settlement.
 
-The PostgreSQL snapshot is the durable baseline. The in-memory `headerEventSignals` map is a fast change detector; it is not the only copy of the comparison baseline.
+### C. Exact clock and stoppage time
 
-A single counter increment can produce a provisional individual observation. A counter jump can produce an aggregate correction because several incidents may have occurred between snapshots. That aggregate is an audit delta, **not an additional event** and must never be added to the event rows as though it were a second count.
+Preserve the provider's exact event clock and seconds when supplied. Convert FeedConstruct's `HH:MM:SS` without inventing seconds. Use its period ID to retain first-half and second-half stoppage time, including 45+N and 90+N. Do not infer an event minute from the time the server observed a change.
 
-Current observation states include:
+### D. Supplemental statistics
 
-- `provisional`: Dashboard detected a change, awaiting Timeline or stronger confirmation;
-- `confirmed-by-stable-dashboard`: the value remained unchanged through the configured stable-snapshot confirmation window;
-- `timeline-confirmed`: the full matching Timeline supplied the occurrence time and identity;
-- `confirmed-by-final-result`: final score/statistics confirmed the count, without necessarily supplying the individual occurrence times;
-- `reversed`, `conflict` or `manual-review`: the observation needs correction or manual attention.
-
-A full Timeline can reconcile an aggregate range only when its event counts, teams and ordinals match the Dashboard counters. The system must not invent a missing event minute, player, event ID or order.
-
-### C. Ticket-scoped financial evidence
-
-The ticket recovery pipeline is separate from the all-match sporting archive. `app_live_event_frame`, `app_live_event_cursor` and `app_live_event_recovery` support recovery for matches with pending accepted ticket lines. They exist to collect the evidence needed for active bets; they are not the only archive of match history.
-
-The following distinction is mandatory:
-
-| Proof | What it can establish | What it cannot establish by itself |
-|---|---|---|
-| Final Dashboard count reconciled to Zizobet final statistics | Full-time total / team-count markets that need only the verified count | Exact incident minute, order, player or first/second-half allocation |
-| Complete, reconciled event chronology | Event-time, order, sequence and period-sensitive contracts where the event fields are sufficiently precise | A count that contradicts the authoritative provider counters |
-| Aggregate Dashboard correction | An audit record that explains a count delta or missing baseline | A fabricated list of individual event times |
-
-For this reason, `dashboard_count_complete` and event-chronology `complete` are different evidence states. Do not collapse them into one flag.
-
-### D. Timeline retry and startup behavior
-
-The feed performs bounded round-robin history polling for live fixtures, including matches without tickets. A Dashboard score/stat change triggers a faster targeted Timeline refresh. After a mismatch, live retry intervals are bounded before the feed returns to its normal history interval.
-
-When the server first sees a fixture that is already live, the lightweight header may not contain every counter. The detail snapshot should be fetched promptly so the first archived Dashboard observation contains the fullest available counter pair. The first snapshot can still be non-zero if the monitor started mid-match; a non-zero starting count is an unresolved baseline, not proof of each earlier event.
-
-Dashboard snapshot writes are serialized per match in FIFO order. A latest-only queue is inappropriate for chronology evidence because it would discard intermediate samples. The global concurrency limit prevents a slow fixture from blocking every other fixture.
-
-### E. Exact clock and stoppage time
-
-The provider's event minute is preferred when a Timeline row has reconciled to the Dashboard. Dashboard-observed clock values are retained as observation context; they must not be misrepresented as exact event time when they merely indicate when the server noticed a change.
-
-The clock parser and UI must preserve:
-
-- minute-only updates when the provider changes the minute;
-- seconds when they are still valid for that same minute;
-- explicit first-half and second-half phase labels over rounded clock values;
-- first-half stoppage time such as 45+N and second-half stoppage time such as 90+N;
-- paused behavior at half-time and full-time.
-
-No code should infer that minute 46 automatically means the second half if the provider explicitly reports first-half stoppage time.
+Other configured APIs may enrich non-settlement display fields such as shots on target and fouls, subject to exact fixture matching and quota limits. They do not replace the Winbeast + FeedConstruct chronology or independently authorize event-market settlement.
 
 ## 6. Supplemental statistics and alternate event sources
 
@@ -179,7 +140,7 @@ Key rules:
 - Respect each provider's actual quota and response headers. Rotating to another source does not reset or bypass the first source's quota.
 - Do not average contradictory values.
 - Do not merge event rows from separate providers into a fabricated single timeline.
-- A supplemental count is not automatically authority for a Zizobet settlement.
+- A supplemental count is not automatically authority for a Winbeast + FeedConstruct settlement.
 - A missing statistic is not zero.
 - A complete alternate historical timed-event list is accepted only by the dedicated strict validator and only for its allowed provider set. That writer currently allows `apifootball`, `sportapi`, `goalapi`, `bsd`, `worldcup26`, `livescore` and `cloudbet`. FotMob is not currently in that particular timed-corner/card writer's allowlist; this does not imply that no FotMob adapter or display use exists elsewhere.
 
@@ -205,7 +166,7 @@ Some contracts require only an official full-time score or statistic. Others req
 
 Second-yellow/yellow-red cases remain subject to the protected manual-review policy. A mixed or ambiguous dismissal must not be guessed into a simple red-card count.
 
-The admin manual-review queue receives match facts, coverage and Dashboard observations. It should explain whether the issue is a missing Timeline event, an aggregate Dashboard correction, a count mismatch or an unresolved event field. Admin improvements must preserve the established UI structure and visual styling.
+The admin manual-review queue receives Winbeast + FeedConstruct match facts and coverage. It should explain whether the issue is a missing provider event, a count mismatch, an unresolved event clock/team/card colour or a provider-state disagreement. Admin improvements must preserve the established UI structure and visual styling.
 
 ## 8. Web Push notifications
 
@@ -225,7 +186,7 @@ node scripts/generate-web-push-keys.mjs
 
 Keep the same key pair across deployments. Changing it invalidates existing subscriptions. Users must enable notifications in the app and grant browser permission.
 
-The current Dashboard push path covers live goals, corners, yellow cards and red cards. Delivery records deduplicate the same event for each subscription. See [docs/ANDROID_PUSH_NOTIFICATIONS.md](docs/ANDROID_PUSH_NOTIFICATIONS.md) for the Android setup and limitations.
+The sporting-event push path must use verified Winbeast + FeedConstruct event identities for goals, corners, yellow cards and red cards. Delivery records deduplicate the same event for each subscription; Zizobet Dashboard deltas are not the event source. See [docs/ANDROID_PUSH_NOTIFICATIONS.md](docs/ANDROID_PUSH_NOTIFICATIONS.md) for the Android setup and limitations.
 
 ## 9. Casino and game integrations
 
@@ -333,15 +294,15 @@ A passing unit test does not prove that a live provider published every real-wor
 
 These are explicit operational limitations, not invitations to weaken settlement rules:
 
-1. **Zizobet Timeline publication can lag the Dashboard.** The fast Dashboard may show an updated goal/corner/card count before the detailed Timeline includes the event. Bounded retries improve recovery but cannot force the upstream provider to publish an event.
-2. **Monitoring can begin after kick-off.** If the first durable snapshot already has non-zero counts, the earlier events do not have known individual times from Dashboard deltas. The aggregate record explains the count gap. A complete, counter-matching Timeline may later fill the individual events; otherwise chronology-dependent markets remain unresolved.
-3. **A Timeline/count mismatch is still a genuine evidence gap.** An 11-event Timeline against a 12-count Dashboard is not complete. Do not invent the twelfth minute or treat the aggregate delta as a timed event.
-4. **Final counts and event chronology are independent.** A verified full-time count may resolve a full-time total while a first-half, sequence, race or exact-time market remains pending.
-5. **Seconds are provider-dependent.** Show exact seconds only when an authoritative event row actually supplies them. A Dashboard observation clock can be retained for audit but is not automatically the exact occurrence second.
-6. **Alternate event sources are constrained.** Their fixture identity, completeness, event count and available primary counters must reconcile. Different timelines cannot be combined to manufacture coverage.
-7. **Provider quotas and availability are external.** A disabled key, rate limit, unavailable fixture or provider outage may prevent enrichment. Do not bypass an external quota by rotating beyond the configured limits.
+1. **Provider availability and mapping.** Winbeast and FeedConstruct are external services. A missing key, rate limit, unavailable fixture, invalid mapping or incomplete response leaves evidence unavailable; do not substitute Zizobet Timeline/Dashboard data.
+2. **Monitoring can begin after kick-off.** If the first successful provider poll occurs mid-match and FeedConstruct does not include earlier incidents, the earlier event times are unknown. Do not infer them from a score/counter delta.
+3. **Timeline/count mismatch is an evidence gap.** A FeedConstruct event list that does not reconcile with the Winbeast score or its own verified match data must not be treated as complete. Do not invent a missing event minute or event row.
+4. **Final counts and event chronology are independent.** A verified full-time aggregate statistic may resolve a total market while a first-half, sequence, race or exact-time market remains pending.
+5. **Seconds are provider-dependent.** Show exact seconds only when the FeedConstruct event row actually supplies them. Server observation time is not event occurrence time.
+6. **Winbeast may not publish an event array.** FeedConstruct remains the canonical event list; Winbeast verifies identity, team orientation, score and live/final state. Compare Winbeast events only when the endpoint actually returns them.
+7. **The five-minute final hold is mandatory.** Re-fetch both primary providers after the stable wait before committing final evidence. Corrections reset the stable signature and hold.
 8. **Web Push needs persistent VAPID configuration and a subscribed device.** The server can issue the push, but Android/Chrome controls background delivery and notification-channel sound.
-9. **A successful local test is not a live settlement audit.** Before changing financial behavior, use the dedicated settlement audit workflow and verify the exact evidence records.
+9. **A successful local test is not a live settlement audit.** Before enabling financial writes, verify provider payloads and the exact stored evidence for controlled live fixtures.
 
 ## 13. Contributor rules
 
