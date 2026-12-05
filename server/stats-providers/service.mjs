@@ -500,7 +500,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    if(!force&&Number(previous.nextPollAt)>currentTime)
     return {cached:true,status:previous.evidence?.status??'NO_SNAPSHOT'};
    const mapping=await loadWinbeastFeedConstructMapping(id,{
-    execute:runQuery,loadMatch:async()=>row,request,
+    execute:runQuery,loadMatch:async()=>row,request,autoDiscover:request===fetch,
     winbeastHeaders:env.WINBEAST_API_KEY?{Authorization:'Bearer '+String(env.WINBEAST_API_KEY)}:{},
     feedConstructHeaders:env.FEEDCONSTRUCT_API_KEY?{'X-API-Key':String(env.FEEDCONSTRUCT_API_KEY)}:{}
    });
