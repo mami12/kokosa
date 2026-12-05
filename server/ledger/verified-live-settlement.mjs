@@ -46,7 +46,7 @@ const millis=value=>{
 export function primaryLiveDecision(contract,frame){
  if(!contract||!frame||frame.source!=='winbeast-feedconstruct'||
     frame.mappingVerified!==true||frame.scoreVerified!==true||
-    frame.timelineComplete!==true||frame.hasYellowRed===true)return null;
+    frame.timelineComplete!==true)return null;
  const timeline=gradeLiveContract(contract,frame,{ended:frame.ended===true});
  const delta=gradeFromAcceptedCounters(contract,frame);
  if(timeline&&delta&&timeline!==delta)return null;
