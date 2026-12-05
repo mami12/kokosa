@@ -90,5 +90,6 @@ jobs:
       - run: npm run test:auth-refresh
       - run: npm run test:markets
       - run: node scripts/test-odds-store.mjs && node --check server/db.mjs && node --check server/index.mjs
+      - run: npm run test:windows
       # Legacy settlement audit remains independent and must not skip the frontend build.
       - run: node scripts/test-zizobet-market-settlement-audit.mjs
