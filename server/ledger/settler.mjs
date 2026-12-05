@@ -95,9 +95,9 @@ export function configureAutomaticSettlementDelay(options={}){
 const round = (n) => Number(Number(n).toFixed(2));
 const needsSecondaryStatisticReview=(line,result)=>{
  const source=String(result?.source??'').toUpperCase();
- // Zizobet is the settlement authority. Secondary-feed disagreement or a
- // missing secondary comparison must never veto its recorded final counters.
- if(source==='ZIZOBET'||source==='ADMIN'||(source==='FEED'&&result?._zizobetVerified===true))return false;
+ // Winbeast + FeedConstruct is the settlement authority. Supplemental
+ // provider disagreement must not veto its independently reconciled totals.
+ if(source==='WINBEAST_FEEDCONSTRUCT'||source==='ADMIN')return false;
  return statisticsNeedReview(line,result);
 };
 /**
@@ -2181,10 +2181,9 @@ export async function settleMatch(matchId) {
     // establish the first/last individual goal.
     const coverage=canonicalState?.evidence?.eventCoverage??{};
     const completeGoalProviders=Object.values(coverage)
-      .filter(row=>row.kind==='goal'&&row.complete===true&&row.confirmed===true)
-      .map(row=>String(row.provider??'').toLowerCase())
-      .sort((a,b)=>(['zizobet','zizobet-dashboard','bsd'].indexOf(a)<0?99:['zizobet','zizobet-dashboard','bsd'].indexOf(a))-
-        (['zizobet','zizobet-dashboard','bsd'].indexOf(b)<0?99:['zizobet','zizobet-dashboard','bsd'].indexOf(b)));
+      .filter(row=>row.kind==='goal'&&row.complete===true&&row.confirmed===true&&
+       String(row.provider??'').toLowerCase()==='winbeast-feedconstruct')
+      .map(row=>String(row.provider??'').toLowerCase());
     for(const provider of completeGoalProviders){
       const goals=(canonicalState?.events??[]).filter(event=>{
         const phase=String(event.phase??'').toLowerCase().replace(/[^a-z0-9]/g,'');
