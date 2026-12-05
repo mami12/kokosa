@@ -196,49 +196,6 @@
   .mc-team { font-size: 14px; }
   .mc-mobile-back { display: inline-flex; gap: 8px; align-items: center; border: 0; background: none; color: #9be2c8; padding: 8px 0 15px; min-height: 44px; font-weight: 600 !important; }
 }
-
-.mc-provider-mapping {
-  margin: 14px 0 10px;
-  padding: 14px;
-  border: 1px solid rgba(148, 163, 184, .22);
-  border-radius: 12px;
-  background: rgba(15, 23, 42, .28);
-  display: grid;
-  gap: 10px;
-}
-.mc-provider-mapping-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.mc-provider-mapping-heading strong { font-size: 13px; }
-.mc-provider-mapping-heading span { font-size: 10px; font-weight: 700; }
-.mc-provider-mapped { color: #73d6b4; }
-.mc-provider-unmapped { color: #f0c36d; }
-.mc-provider-mapping > p { margin: 0; color: var(--text-muted, #9ca3af); font-size: 11px; line-height: 1.5; }
-.mc-provider-mapping-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 9px;
-  align-items: end;
-}
-.mc-provider-mapping-fields label { display: grid; gap: 5px; color: var(--text-muted, #9ca3af); font-size: 10px; }
-.mc-provider-mapping-fields input {
-  width: 100%;
-  min-height: 40px;
-  border: 1px solid var(--border, rgba(148,163,184,.25));
-  border-radius: 8px;
-  padding: 8px 10px;
-  background: var(--surface, #111827);
-  color: var(--text, #f9fafb);
-  font: inherit;
-  font-size: 12px;
-}
-.mc-provider-mapping-fields button { grid-column: 1 / -1; justify-content: center; }
-.mc-provider-mapping > small { color: var(--text-muted, #9ca3af); font-size: 10px; overflow-wrap: anywhere; }
-.mc-provider-mapping-error { color: #fca5a5 !important; }
-
 @media (max-width: 600px) {
   .match-control { padding: 16px 12px 28px; }
   .mc-heading { gap: 10px; margin-bottom: 17px; align-items: flex-start; }
@@ -263,8 +220,6 @@
   .mc-bulk-fields label:nth-child(3), .mc-bulk-fields button { grid-column: 1 / -1; }
   .mc-bulk-fields select { font-size: 12px; min-height: 44px; padding-left: 8px; padding-right: 20px; }
   .mc-fixture { padding: 15px; }
-  .mc-provider-mapping-fields { grid-template-columns: minmax(0, 1fr); }
-  .mc-provider-mapping-fields button { grid-column: auto; width: 100%; }
   .mc-fixture-title { gap: 12px; }
   .mc-fixture-title h3 { font-size: 18px; }
   .mc-score { font-size: 23px; padding: 8px 10px; gap: 5px; }
