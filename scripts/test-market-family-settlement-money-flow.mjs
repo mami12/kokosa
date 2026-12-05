@@ -206,6 +206,26 @@ try{
   );
  }
 
+ const verifiedEvidence={
+  source:'winbeast-feedconstruct',
+  dualSourceVerified:true,mappingVerified:true,fixtureIdentityVerified:true,
+  scoreVerified:true,complete:true,settlementEligible:true,
+  reconciliation:{status:'MATCH'},matchStatus:'FINISHED',timelineComplete:true,
+  score:{home:2,away:1},
+  counts:{
+   goal:{home:2,away:1},corner:{home:6,away:4},
+   card:{home:2,away:1},yellow:{home:2,away:1},red:{home:0,away:0}
+  },
+  coverage:{goalsThrough:90,cornersThrough:90,cardsThrough:90},
+  cardsReconciled:true,cardColorsVerified:true,hasYellowRed:false,
+  events:Object.entries(events).flatMap(([type,rows])=>rows.map(([id,team,minute,phase,color])=>({
+   id,type,team,minute,seconds:minute*60+12,phase,
+   ...(color?{cardColor:color}:{})
+  })))
+ };
+ await run('insert into app_match_event_evidence(match_id,payload) values($1,$2::jsonb)',
+  [matchId,JSON.stringify(verifiedEvidence)]);
+
  for(const [index,item] of cases.entries()){
   const ticketId=randomUUID(),lineId=randomUUID();
   const odds=2,stake=10;
