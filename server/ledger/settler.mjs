@@ -1661,7 +1661,7 @@ export async function recalcTicket(ticketId, { database = pool } = {}) {
     // conflicting provider frame because the original match pass was aborted.
     await client.query(`update app_match_result r set settled_at=coalesce(r.settled_at,now())
       where r.match_id in (select match_id from app_ticket_line where ticket_id=$1)
-        and r.source in ('ZIZOBET','ADMIN')
+        and r.source in ('ZIZOBET','ADMIN','WINBEAST_FEEDCONSTRUCT')
         and not exists(select 1 from app_ticket_line l where l.match_id=r.match_id and l.status='PENDING')`, [ticketId]);
     await client.query('commit');
     return { ticketId, status, payout };
@@ -2335,6 +2335,14 @@ export async function settleMatch(matchId) {
           accepted_contract:{...accepted,settlementHold:null}}:line;
     const dashboardHalfHandled=result?._halfTimeEvidenceSource==='ZIZOBET_DASHBOARD'&&
       firstHalfScoreOnly(settlementLine);
+    const settlementSource=String(result?.source??'').toUpperCase();
+    const requiresWinbeastEvidence=['goal','corner','card'].includes(
+      String(settlementLine.live_contract?.event??''));
+    if(requiresWinbeastEvidence&&
+       !['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(settlementSource)){
+      unresolved.push({line:settlementLine,result});
+      continue;
+    }
     if([3,5].includes(extraTimeGoalContract?.half)){
       status=gradePeriodGoalTotal(extraTimeGoalContract,result);
     }else if(extraTimeStatisticContract?.supported===true&&[3,4,5].includes(extraTimeStatisticContract.period)){
@@ -2401,7 +2409,7 @@ export async function settleMatch(matchId) {
   if (graded === lines.length) {
     await query(
       `update app_match_result set settled_at = now()
-        where match_id = $1 and source in ('ZIZOBET','ADMIN') and not exists
+        where match_id = $1 and source in ('ZIZOBET','ADMIN','WINBEAST_FEEDCONSTRUCT') and not exists
           (select 1 from app_ticket_line
             where match_id = $1 and status = 'PENDING')`,
       [Number(matchId)],
@@ -2428,29 +2436,18 @@ export async function settleVerifiedEventFacts({
      and not exists(select 1 from app_settlement_override o where o.line_id=l.id)
      and exists(select 1 from app_match_event_coverage e
        where e.match_id=l.match_id and e.kind=l.live_contract->>'event'
-         and (
-           e.provider='zizobet'
-            or (e.provider='zizobet-dashboard'
-              and (
-                (e.confirmed_at is not null
-                 and l.live_contract->>'event' in ('goal','corner','card','foul')
-                 and coalesce(l.live_contract->>'kind','') not like 'player-%')
-                or (e.dashboard_count_complete=true and e.dashboard_count_confirmed_at is not null
-                 and l.live_contract->>'kind' in ('over','under','exact','atLeast','range','team-total-goals'))
-              ))
-           or (e.provider in ('apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet')
-                          and e.complete=true and e.confirmed_at is not null
-             and exists(select 1 from app_match_result mr where mr.match_id=l.match_id
-               and mr.source in ('ZIZOBET','ADMIN','RECOVERY')
-               and mr.home_score is not null and mr.away_score is not null))
-         ))`;
+         and e.provider='winbeast-feedconstruct'
+         and e.complete=true and e.confirmed_at is not null
+         and exists(select 1 from app_match_result mr where mr.match_id=l.match_id
+           and mr.source in ('WINBEAST_FEEDCONSTRUCT','ADMIN')
+           and mr.home_score is not null and mr.away_score is not null))`;
  const scopedMatchId=matchId==null?null:Number(matchId);
  const rows=scopedMatchId==null
   ?await nextPrimaryEventLines(runQuery,selectSql,cap)
   :(await runQuery(selectSql+` and l.match_id=$1::bigint order by l.id limit $2`,[scopedMatchId,cap])).rows;
  if(!rows.length)return {examined:0,graded:0,closed:[]};
  const ids=[...new Set(rows.map(l=>l.match_id))];
- const finals=(await runQuery("select match_id,home_score,away_score,corners_home,corners_away,cards_home,cards_away,statistics,source from app_match_result where source in ('ZIZOBET','ADMIN','RECOVERY') and home_score is not null and away_score is not null and match_id=any($1::bigint[])",[ids])).rows;
+ const finals=(await runQuery("select match_id,home_score,away_score,corners_home,corners_away,cards_home,cards_away,statistics,source from app_match_result where source in ('WINBEAST_FEEDCONSTRUCT','ADMIN') and home_score is not null and away_score is not null and match_id=any($1::bigint[])",[ids])).rows;
  const results=new Map(finals.map(r=>[String(r.match_id),r]));
  const unresolved=[],proposals=[];
  for(const line of rows){
