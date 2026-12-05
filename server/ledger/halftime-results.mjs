@@ -70,9 +70,14 @@ export function extractConfirmedHalfTimeCandidate(row){
   signature:JSON.stringify([primaryHome,primaryAway,home,away,statistics])};
 }
 export async function persistHalfTimeCandidate(candidate,{execute=query}={}) {
- const acceptedSources=new Set(['ZIZOBET','ZIZOBET_DASHBOARD']);
+ const acceptedSources=new Set(['ZIZOBET','ZIZOBET_DASHBOARD','WINBEAST_FEEDCONSTRUCT']);
  if(!candidate||!acceptedSources.has(String(candidate.source??'')))return {stored:false,confirmed:false};
  const source=String(candidate.source);
+ if(source==='WINBEAST_FEEDCONSTRUCT'&&
+    (candidate.evidence?.source!=='winbeast-feedconstruct'||
+     candidate.evidence?.identityVerified!==true||
+     candidate.evidence?.scoreVerified!==true||
+     candidate.evidence?.timelineComplete!==true))return {stored:false,confirmed:false};
  const firstSeenAt=candidate.firstSeenAt??candidate.observedAt;
  const statement=[
   'insert into app_match_half_result (match_id,home_team,away_team,half_home_score,half_away_score,signature,observed_at,source,first_seen_at,signature_first_seen_at,confirmed_at,statistics,evidence)',
