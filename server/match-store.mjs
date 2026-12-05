@@ -358,7 +358,13 @@ export function applyInfo(info) {
     match.score_at = at;
   }
   if (Array.isArray(info.periodsScore) && info.periodsScore.length) match.periods_score = info.periodsScore;
-  if (acceptProviderPhase && typeof info.period === 'string' && info.period.trim()) match.phase = info.period.trim();
+  if (incomingWinbeastClock && !existingWinbeastClock) {
+    // Drop a kickoff-derived half/full-time label when Winbeast has not
+    // provided its own phase yet. Its own status/phase is the only authority.
+    match.phase = typeof info.period === 'string' && info.period.trim() ? info.period.trim() : null;
+  } else if (acceptProviderPhase && typeof info.period === 'string' && info.period.trim()) {
+    match.phase = info.period.trim();
+  }
   // The board's event list is the verified WBFC chronology. Never store a
   // bookmaker Dashboard/Timeline as a sporting event feed.
   if(info.source==='WINBEAST_FEEDCONSTRUCT'&&Array.isArray(info.events)){
