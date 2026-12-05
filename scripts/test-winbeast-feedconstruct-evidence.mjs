@@ -13,6 +13,26 @@ const goal = { type: 'goal', minute: '90+3', team: 'Home FC', playerName: 'Playe
 const corner = { type: 'corner', minute: '90+5', team: 'Away FC' };
 const card = { type: 'yellow_red_card', minute: '45+2', team: 'Away FC' };
 assert.equal(parseWinbeastClock('50:17').minutes,50+17/60);
+// Winbeast live list is filtered by match_status=1. Verify score parsing
+// when a higher-priority score field is present but empty.
+const napoliLiveSnapshot=buildWinbeastDashboardSnapshot({
+ status:'LIVE',stage:'1',
+ score:{home:'',away:''},
+ statistics:{
+  clock:{match_time:'18:24',period:'1'},
+  total_score:{home:0,away:1},
+  home:{corners:2,yellowCards:0,redCards:0},
+  away:{corners:1,yellowCards:1,redCards:0}
+ }
+});
+assert.equal(napoliLiveSnapshot.matchStatus,'LIVE');
+assert.deepEqual(napoliLiveSnapshot.score,{home:0,away:1});
+assert.deepEqual(napoliLiveSnapshot.stats,{
+ home:{corners:2,yellow:0,red:0},away:{corners:1,yellow:1,red:0}
+});
+assert.deepEqual(buildWinbeastDashboardSnapshot({
+ status:'LIVE',stage:'1',score:'0-1'
+}).score,{home:0,away:1});
 assert.equal(parseWinbeastClock('00:50:17').minutes,50+17/60);
 assert.equal(parseWinbeastClock('01:32:05').minutes,92+5/60);
 assert.equal(parseWinbeastClock('50').minutes,50);
@@ -584,7 +604,7 @@ const winbeastBoardFixture={
  id:50388054,
  urn_id:'bc:match:31651316',
  status:1,
- stage:'Half 1',
+ stage:'1',
  start_time:'2026-12-05T10:00:00Z',
  competitors:{
   home:{name:'Home FC',urn_id:'bc:team:1001'},
