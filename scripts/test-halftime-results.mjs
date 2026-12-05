@@ -195,7 +195,7 @@ try{
  const oldObserved=new Date(Date.parse(providerHt.observedAt)-30000).toISOString();
  const oldFirstSeen=new Date(Date.parse(oldObserved)-3600000).toISOString();
  await halftimeDb.query(
-  'insert into app_match_half_result(match_id,home_team,away_team,half_home_score,half_away_score,signature,first_seen_at,signature_first_seen_at,observed_at,source) values($1,$2,$3,$4,$5,$6,$7::timestamptz,$7::timestamptz,$8::timestamptz,\\'UNVERIFIED_LEGACY\\')',
+   `insert into app_match_half_result(match_id,home_team,away_team,half_home_score,half_away_score,signature,first_seen_at,signature_first_seen_at,observed_at,source) values($1,$2,$3,$4,$5,$6,$7::timestamptz,$7::timestamptz,$8::timestamptz,'UNVERIFIED_LEGACY')`,
   [124,providerHt.homeTeam,providerHt.awayTeam,providerHt.home,providerHt.away,providerHt.signature,oldFirstSeen,oldObserved]
  );
  const firstProvider=await persist({...providerHt,matchId:124});
