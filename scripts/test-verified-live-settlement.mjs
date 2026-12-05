@@ -1,9 +1,16 @@
 import './fixtures/isolated-casino-env.mjs';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {
  primaryLiveDecision,verifiedSecondLiveDecision,settleVerifiedLiveProposals,
  VERIFIED_LIVE_PROPOSALS_SQL
 } from '../server/ledger/verified-live-settlement.mjs';
+
+const settlerSource=await readFile(new URL('../server/ledger/settler.mjs',import.meta.url),'utf8');
+assert.match(settlerSource,/live=await settleVerifiedLiveProposals\(\{\s*matchId:id,updateLine:updatePendingLine,closeTicket:recalcTicket/s,
+ 'the live settlement scheduler must invoke the verified two-poll financial writer');
+assert.doesNotMatch(settlerSource,/Intentionally disabled: even a two-poll LIVE milestone must not pay/,
+ 'the verified Winbeast + FeedConstruct live settlement path remains enabled');
 
 const now=Date.parse('2026-11-06T17:30:00Z');
 const contract={version:1,kind:'sequence',event:'goal',target:2,side:'away',baseline:{home:1,away:0}};
