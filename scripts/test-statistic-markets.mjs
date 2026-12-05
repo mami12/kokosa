@@ -157,8 +157,8 @@ assert.equal(statisticMarketContract(totalYellow).stat,'yellow');
 assert.equal(statisticMarketContract(totalRed).stat,'red');
 assert.equal(hasRequiredSettlementEvidence(totalCorners,fallbackResult),false,
  'Zizobet/FotMob statistics cannot authorize settlement without the WB+FC final result');
-assert.equal(gradeLine(totalCorners,fallbackResult),'WON',
- 'the statistic parser still computes the line, but its non-primary source cannot authorize payout');
+assert.equal(gradeLine(totalCorners,fallbackResult),null,
+ 'a supplemental-only corner total cannot enter the financial settlement path');
 const authoritativeCornerResult={
  source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:0,corners_home:13,corners_away:0,
  statistics:{corners:{home:13,away:0}},
@@ -189,10 +189,10 @@ assert.equal(hasRequiredSettlementEvidence(totalCards,fallbackResult),false);
 assert.equal(hasRequiredSettlementEvidence(totalYellow,fallbackResult),false);
 assert.equal(hasRequiredSettlementEvidence(totalRed,fallbackResult),false,
  'supplemental-only card statistics cannot authorize a payout');
-assert.equal(gradeLine(totalCards,fallbackResult),'WON');
-assert.equal(gradeLine(totalYellow,fallbackResult),'WON');
-assert.equal(gradeLine(totalRed,fallbackResult),'WON',
- 'yellow and red totals must bypass the legacy generic CARDS-family gate');
+assert.equal(gradeLine(totalCards,fallbackResult),null);
+assert.equal(gradeLine(totalYellow,fallbackResult),null);
+assert.equal(gradeLine(totalRed,fallbackResult),null,
+ 'supplemental-only card statistics cannot authorize settlement');
 const zizoFinalStats={
  source:'WINBEAST_FEEDCONSTRUCT',home_score:2,away_score:1,
  corners_home:13,corners_away:0,
