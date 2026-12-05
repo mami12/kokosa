@@ -26,6 +26,10 @@ import {isExcludedOfferMarket, isRetiredPlayerOfferMarket, isHandicapOfferMarket
 import {isCurrentSettlementCheckQuote} from './settlement-check.mjs';
 import {isPenaltyShootoutWinningMarginMarket,gradePenaltyShootoutWinningMargin} from './penalty-shootout.mjs';
 import {attachTicketMatchEvidence} from './ticket-match-evidence.mjs';
+import {
+ registerWinbeastFeedConstructMapping,loadWinbeastFeedConstructMapping,
+ deleteWinbeastFeedConstructMapping
+} from './sporting-provider-mapping.mjs';
 
 export const adminRouter = express.Router();
 
