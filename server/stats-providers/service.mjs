@@ -1091,8 +1091,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const primarySportingCache=await read('winbeast-feedconstruct:'+id);
    const primarySportingStats=primarySportingCache?.evidence?.statistics??{};
 
-   if(primaryArchive.cards.home==null&&primaryArchive.cards.away==null&&
-      ['home','away'].every(side=>primaryArchive.yellow[side]!=null&&primaryArchive.red[side]!=null))
+   if(primaryArchive.cards?.home==null&&primaryArchive.cards?.away==null&&
+      ['home','away'].every(side=>primaryArchive.yellow?.[side]!=null&&primaryArchive.red?.[side]!=null))
     primaryArchive.cards={home:Number(primaryArchive.yellow.home)+Number(primaryArchive.red.home),away:Number(primaryArchive.yellow.away)+Number(primaryArchive.red.away)};
    for(const field of [...supplementalStats,'cards']){
     const value=primaryArchive[field];
