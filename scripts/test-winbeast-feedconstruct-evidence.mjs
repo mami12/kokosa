@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { normalizeProviderEvent, reconcileProviderTimelines, buildDualSourceEvidence, providerEventRows,
   resolveProviderMapping, resolveFeedConstructMemberMap, feedConstructMatchStatistics, feedConstructScore,
-  fetchFeedConstructEvidence, summarizeFeedConstructTimeline, parseWinbeastClock, winbeastMatchIsLive,
+  fetchFeedConstructEvidence, summarizeFeedConstructTimeline, parseWinbeastClock,
+  buildWinbeastDashboardSnapshot, winbeastMatchIsLive,
   feedConstructMatchIsLive, winbeastMatchIsFinished, feedConstructMatchIsFinished
 } from '../server/stats-providers/winbeast-feedconstruct.mjs';
 import {isVerifiedWinbeastFeedConstructEvidence} from '../server/ledger/event-evidence.mjs';
@@ -17,6 +18,60 @@ assert.equal(parseWinbeastClock('50').minutes,50);
 assert.equal(parseWinbeastClock('50:17').hasSeconds,true);
 assert.equal(parseWinbeastClock('50').hasSeconds,false);
 assert.equal(parseWinbeastClock('not-a-clock'),null);
+
+const wbDashboard = buildWinbeastDashboardSnapshot({
+  stage: 'Half 2',
+  statistics: {
+    clock: { match_time: '00:58:07' },
+    total_score: { home: 4, away: 2 },
+    home: { fouls: 12, corners: 5, shotsOnTarget: 6, yellowCards: 1 },
+    away: { fouls: 9, corners: 3, shotsOnTarget: 4, yellowCards: 2 }
+  }
+});
+assert.equal(wbDashboard.matchStatus, 'LIVE');
+assert.equal(wbDashboard.phase, 'second');
+assert.equal(wbDashboard.clock, 58 + 7 / 60,
+  'the dashboard clock is the exact Winbeast match clock, without a FeedConstruct offset');
+assert.deepEqual(wbDashboard.score, { home: 4, away: 2 });
+assert.deepEqual(wbDashboard.stats, {
+  home: { fouls: 12, corners: 5, shotsOnTarget: 6, yellow: 1 },
+  away: { fouls: 9, corners: 3, shotsOnTarget: 4, yellow: 2 }
+});
+
+const winbeastOnlyEvidence = buildDualSourceEvidence({
+  mappingVerified: true,
+  winbeast: {
+    ...elcheWinbeast,
+    stage: 'Half 2',
+    statistics: {
+      clock: { match_time: '00:58:07' },
+      total_score: { home: 4, away: 2 },
+      home: { fouls: 12, corners: 5 },
+      away: { fouls: 9, corners: 3 }
+    }
+  },
+  feedConstruct: null,
+  feedConstructMemberMap: { verified: true, byMatchMemberId: {} }
+});
+assert.equal(winbeastOnlyEvidence.status, 'LIVE_MATCH');
+assert.equal(winbeastOnlyEvidence.matchStatus, 'LIVE');
+assert.equal(winbeastOnlyEvidence.winbeastScoreVerified, true);
+assert.equal(winbeastOnlyEvidence.scoreVerified, false,
+  'FeedConstruct absence blocks settlement verification, not the Winbeast dashboard');
+assert.deepEqual(winbeastOnlyEvidence.score, { home: 4, away: 2 });
+assert.equal(winbeastOnlyEvidence.clock, 58 + 7 / 60);
+assert.equal(winbeastOnlyEvidence.settlementEligible, false);
+assert.deepEqual(winbeastOnlyEvidence.events, []);
+
+const duplicateFeedEvents = [
+  { id: 7001, time: '00:42:37', matchMemberId: 7094324, periodId: 1, matchEventTypeId: 1 },
+  { id: 7002, time: '00:42:37', matchMemberId: 7094324, periodId: 1, matchEventTypeId: 1 },
+  { id: 7003, time: '00:42:38', matchMemberId: 7094324, periodId: 1, matchEventTypeId: 1 }
+];
+const dedupedFeedTimeline = summarizeFeedConstructTimeline(duplicateFeedEvents, elcheMemberMap);
+assert.equal(dedupedFeedTimeline.events.length, 2,
+  'same-team same-type events at the exact same second are collapsed even when provider IDs differ');
+assert.deepEqual(dedupedFeedTimeline.counts.goals, { home: 2, away: 0 });
 const rotateFirst=rotatingBatch(Array.from({length:21},(_,i)=>({match_id:i+1})),0,8);
 const rotateSecond=rotatingBatch(Array.from({length:21},(_,i)=>({match_id:i+1})),rotateFirst.nextCursor,8);
 assert.deepEqual(rotateFirst.items.map(row=>row.match_id),[1,2,3,4,5,6,7,8]);
