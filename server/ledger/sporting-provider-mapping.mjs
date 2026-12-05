@@ -142,12 +142,21 @@ async function winbeastMatchList({request=fetch,winbeastHeaders={},now=Date.now}
  winbeastListCache.flight=flight;
  return flight;
 }
+const markLiveBoardFixture=match=>match?{
+ ...match,
+ // The request is explicitly filtered with match_status=1 for live football.
+ // Normalize provider status codes so status=1 is not mistaken for UNKNOWN.
+ status:'LIVE',
+ _winbeastStatusCode:match.status??null,
+ _winbeastLiveList:true
+}:null;
 export async function findWinbeastLiveBoardMatch(providerMatchId,options={}){
  const id=String(providerMatchId??'').trim();
  if(!validId(id))return null;
  const payload=await winbeastMatchList(options);
- return providerMatchRows(payload).find(match=>
-  String(match?.id??match?.matchId??match?.match_id??'')===id)??null;
+ const match=providerMatchRows(payload).find(candidate=>
+  String(candidate?.id??candidate?.matchId??candidate?.match_id??'')===id)??null;
+ return markLiveBoardFixture(match);
 }
 /** Find the unique Winbeast fixture independently of FeedConstruct mapping.
  * This is the dashboard path: both teams, their home/away order and kickoff
@@ -158,7 +167,8 @@ export async function findWinbeastMatchForFixture(row,options={}){
  const payload=await winbeastMatchList(options);
  const candidates=providerMatchRows(payload).map(normalizeWinbeastCandidate)
   .filter(candidate=>validId(candidate.id)&&candidate.home&&candidate.away&&candidate.start);
- return uniqueFixture(row,candidates,{maxKickoffDifferenceMs:6*60*60*1000})?.raw??null;
+ const match=uniqueFixture(row,candidates,{maxKickoffDifferenceMs:6*60*60*1000})?.raw??null;
+ return markLiveBoardFixture(match);
 }
 async function discoverAndPersist(matchId,row,{
  execute=query,request=fetch,winbeastHeaders={},feedConstructHeaders={},now=Date.now
