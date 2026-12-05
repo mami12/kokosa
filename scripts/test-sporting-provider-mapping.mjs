@@ -82,7 +82,7 @@ const saved=await registerWinbeastFeedConstructMapping(900,{
 },{execute,loadMatch:async id=>id===900?zizobet:null,request});
 assert.equal(saved.verified,true);
 assert.equal(saved.mapping.verified,true);
-assert.equal(saved.mapping.commonMatchUrnId,'998877');
+assert.equal(saved.mapping.commonMatchUrnId,'bc:match:998877');
 assert.equal(saved.mapping.home.zizobet,'Home FC');
 assert.equal(saved.mapping.home.feedConstructMemberId,'11');
 assert.equal(saved.mapping.away.feedConstructMemberId,'22');
