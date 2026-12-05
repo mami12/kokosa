@@ -549,7 +549,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const explicitHalfTime=/\b(?:half[\s-]*time|halftime|interval|half[\s-]*break)\b/.test(providerPhaseText);
    const secondHalfStarted=evidence.phase==='second'||
     /\b(?:half[\s-]*2|2nd[\s-]*half|second[\s-]*half|2h)\b/.test(providerPhaseText);
-   if(canPublishLive&&(explicitHalfTime||secondHalfStarted)){
+   if(canPublishLive&&evidence.timelineComplete===true&&(explicitHalfTime||secondHalfStarted)){
     const goals=(evidence.events??[]).filter(event=>event.type==='goal');
     const knownGoalPhases=goals.every(event=>
      event.phase==='first-half'||event.phase==='second-half');
