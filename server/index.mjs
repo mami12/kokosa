@@ -852,7 +852,9 @@ statsProviders.setSportingEvidencePublisher?.(async(row,evidence,meta={})=>{
  const info={
   matchId,source:'WINBEAST_FEEDCONSTRUCT',
   // Score, clock, phase and dashboard stats are read directly from Winbeast.
-  homeScore:Number(dashboardScore.home),awayScore:Number(dashboardScore.away),
+  ...(dashboardScore&&Number.isFinite(Number(dashboardScore.home))&&Number.isFinite(Number(dashboardScore.away))?{
+   homeScore:Number(dashboardScore.home),awayScore:Number(dashboardScore.away)
+  }:{}),
   period:dashboard.phaseLabel??evidence.phaseLabel??undefined,
   ...(Number.isFinite(dashboard.clock??evidence.clock)?{
     matchTimeMs:Math.round(Number(dashboard.clock??evidence.clock)*60000),
