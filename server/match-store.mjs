@@ -345,8 +345,11 @@ export function applyInfo(info) {
   // odds/stats, but they must never overwrite its elapsed time or phase.
   const acceptClock = incomingWinbeastClock || !existingWinbeastClock;
   const acceptProviderPhase = incomingWinbeastClock || !existingWinbeastClock;
+  // Winbeast owns the whole live dashboard, not only its clock. A later
+  // Zizobet/bookmaker info frame must not overwrite score or team statistics.
+  const acceptDashboard = incomingWinbeastClock || !existingWinbeastClock;
   const hasClock = acceptClock && Number.isFinite(info.matchTimeMs);
-  const hasScore = Number.isFinite(info.homeScore) && Number.isFinite(info.awayScore);
+  const hasScore = acceptDashboard && Number.isFinite(info.homeScore) && Number.isFinite(info.awayScore);
   if (hasClock || hasScore || (acceptProviderPhase && info.feedStatus != null)) {
     match.listing_stale = false;
     match.active = true;
@@ -357,7 +360,8 @@ export function applyInfo(info) {
     match.away_score = info.awayScore;
     match.score_at = at;
   }
-  if (Array.isArray(info.periodsScore) && info.periodsScore.length) match.periods_score = info.periodsScore;
+  if (acceptDashboard && Array.isArray(info.periodsScore) && info.periodsScore.length)
+    match.periods_score = info.periodsScore;
   if (incomingWinbeastClock && !existingWinbeastClock) {
     // Drop a kickoff-derived half/full-time label when Winbeast has not
     // provided its own phase yet. Its own status/phase is the only authority.
@@ -371,7 +375,14 @@ export function applyInfo(info) {
     match.raw={...(match.raw??{}),eventTimeline:info.events,eventTimelineSource:'winbeast-feedconstruct'};
   }
   if (Number.isFinite(info.enabledOddsCount)) match.odds_count = info.enabledOddsCount;
-  if (info.stats && Object.keys(info.stats).length) match.stats = mergeTeamStats(match.stats,info.stats,{observedAt:at});
+  if (incomingWinbeastClock && !existingWinbeastClock) {
+    // Drop any earlier Zizobet statistic values when Winbeast becomes the
+    // dashboard owner. Missing fields remain unknown rather than stale.
+    match.stats = info.stats && Object.keys(info.stats).length
+      ? mergeTeamStats({},info.stats,{observedAt:at}) : {};
+  } else if (acceptDashboard && info.stats && Object.keys(info.stats).length) {
+    match.stats = mergeTeamStats(match.stats,info.stats,{observedAt:at});
+  }
   // If Winbeast is the first authoritative clock but has not supplied a
   // clock value yet, discard any older kickoff/bookmaker-derived clock. A
   // missing Winbeast time must display as unknown, never as our local estimate.
