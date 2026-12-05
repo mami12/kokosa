@@ -147,9 +147,9 @@ const restStar={market_name:'* Who wins the rest of the match',outcome_name:'Awa
 assert.equal(gradeLine(restStar,{...result,home_score:2,away_score:2}),'WON',
  'starred Who Wins the Rest uses the immutable accepted score baseline');
 
-const extraTimeResult={...result,statistics:{periods:{extraTime:{
+const extraTimeResult={...result,source:'WINBEAST_FEEDCONSTRUCT',statistics:{periods:{extraTime:{
  score:{home:1,away:1},
- _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:true}
+ _evidence:{source:'WINBEAST_FEEDCONSTRUCT_CUMULATIVE_AFTER_EXTRA_TIME',confirmed:true}
 }}}};
 const extraTimeOver=quote('Extra Time Total Goals','Over 1.5','1.5');
 assert.equal(parsePeriodGoalTotal(extraTimeOver,extraTimeResult)?.half,3);
@@ -162,7 +162,7 @@ assert.equal(gradeLine(extraTimeOver,extraTimeResult),'WON',
  'explicit extra-time goals use the ET-only counter pair');
 assert.equal(gradePeriodGoalTotal(parsePeriodGoalTotal(extraTimeOver,extraTimeResult),{
  ...extraTimeResult,statistics:{periods:{extraTime:{score:{home:1,away:1},
-  _evidence:{source:'ZIZOBET_DASHBOARD_PERIOD_DELTA',confirmed:false}}}}
+  _evidence:{source:'WINBEAST_FEEDCONSTRUCT_CUMULATIVE_AFTER_EXTRA_TIME',confirmed:false}}}}
 }),null,'unconfirmed ET boundary must not settle a market');
 assert.equal(parsePeriodGoalTotal(quote('Total Goals','Over 1.5','1.5',3),extraTimeResult)?.half,0,
  'a period code alone cannot silently redefine an ordinary total as extra time');
