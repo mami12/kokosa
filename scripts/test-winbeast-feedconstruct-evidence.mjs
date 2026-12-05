@@ -637,6 +637,9 @@ assert.deepEqual(publishedWinbeastFrames[0].evidence.dashboard.score,{home:1,awa
 assert.deepEqual(publishedWinbeastFrames[0].evidence.dashboard.stats,{
  home:{corners:4,yellow:1,red:0},away:{corners:2,yellow:2,red:0}
 });
+assert.equal(publishedWinbeastFrames[0].evidence.feedConstructAvailable,false);
+assert.equal(publishedWinbeastFrames[0].evidence.providerMatchIds.feedConstruct,null);
+assert.equal(publishedWinbeastFrames[0].evidence.providerMatchIds.winbeast,'50388054');
 assert.equal(publishedWinbeastFrames[0].evidence.mappingConfigured,false);
 assert.equal(publishedWinbeastFrames[0].evidence.mappingVerified,false);
 assert.deepEqual(publishedWinbeastFrames[0].evidence.events,[],
