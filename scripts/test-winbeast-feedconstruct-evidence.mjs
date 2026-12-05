@@ -668,6 +668,7 @@ serviceOnlyWinbeast.setSportingEvidencePublisher(async(row,evidence)=>{
 await serviceOnlyWinbeast.tick();
 assert.equal(publicBoardRequests.length,1,'Winbeast is requested even with no ticket and no FeedConstruct mapping');
 assert.equal(publishedWinbeastFrames.length,1,'a Winbeast dashboard snapshot is published independently of FeedConstruct');
+assert.equal(publishedWinbeastFrames[0].evidence.dashboard.source,'WINBEAST');
 assert.equal(publishedWinbeastFrames[0].evidence.dashboard.matchStatus,'LIVE');
 assert.deepEqual(publishedWinbeastFrames[0].evidence.dashboard.score,{home:1,away:0});
 assert.deepEqual(publishedWinbeastFrames[0].evidence.dashboard.stats,{
