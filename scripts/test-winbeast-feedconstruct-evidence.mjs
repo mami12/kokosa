@@ -113,6 +113,20 @@ assert.deepEqual(idBasedStats, {
   away: { shotsOnTarget: 4, fouls: 7 }
 });
 
+const nestedStats = feedConstructMatchStatistics({
+  currentMatch: {
+    matchEvents: [
+      { matchMemberId: 7293738, matchEventTypeId: 2, value: 5 },
+      { matchMemberId: 7293737, matchEventTypeId: 14, value: 6 }
+    ]
+  }
+}, memberMap);
+assert.deepEqual(nestedStats, {
+  home: { corners: 5 },
+  away: { shotsOnTarget: 6 }
+});
+
+
 const requestedUrls = [];
 const fetchPayloads = [
   feedConstructMatch,
