@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { normalizeProviderEvent, reconcileProviderTimelines, buildDualSourceEvidence, providerEventRows, resolveProviderMapping } from '../server/stats-providers/winbeast-feedconstruct.mjs';
+import { normalizeProviderEvent, reconcileProviderTimelines, buildDualSourceEvidence, providerEventRows, resolveProviderMapping, resolveFeedConstructMemberMap, feedConstructMatchStatistics, feedConstructScore } from '../server/stats-providers/winbeast-feedconstruct.mjs';
 
 const goal = { type: 'goal', minute: '90+3', team: 'Home FC', playerName: 'Player A' };
 const corner = { type: 'corner', minute: '90+5', team: 'Away FC' };
@@ -23,6 +23,64 @@ assert.equal(reconcileProviderTimelines(
 assert.equal(reconcileProviderTimelines([goal, goal], [goal]).status, 'MISMATCH');
 assert.equal(reconcileProviderTimelines([goal, corner], [goal, corner]).status, 'MATCH');
 assert.equal(reconcileProviderTimelines([goal], [corner]).status, 'MISMATCH');
+
+const winbeastMatch = {
+  urn_id: 'bc:match:31688824',
+  competitors: {
+    home: { urn_id: 'bc:competitor:6690', name: 'Persijap Jepara' },
+    away: { urn_id: 'bc:competitor:4947', name: 'Arema FC' }
+  }
+};
+const feedConstructMatch = {
+  id: 3653170,
+  externalId: 'bc:match:31688824',
+  competition: { matchMemberReversed: false },
+  matchMembers: [
+    { id: 7293737, side: 2, teamId: 325203, team: { id: 325203, externalId: '4947', name: 'Arema FC' } },
+    { id: 7293738, side: 1, teamId: 326337, team: { id: 326337, externalId: '6690', name: 'Persijap Jepara' } }
+  ],
+  matchResults: [
+    { value: 1, matchMemberId: 7293737, description: 'Football_Full_Time_Result' },
+    { value: 2, matchMemberId: 7293738, description: 'Football_Full_Time_Result' }
+  ]
+};
+const memberMap = resolveFeedConstructMemberMap({
+  winbeastMatch, feedConstructMatch, commonMatchUrnId: 'bc:match:31688824'
+});
+assert.equal(memberMap.verified, true);
+assert.equal(memberMap.home.matchMemberId, '7293738');
+assert.equal(memberMap.home.name, 'Persijap Jepara');
+assert.equal(memberMap.away.matchMemberId, '7293737');
+assert.equal(memberMap.away.name, 'Arema FC');
+assert.deepEqual(feedConstructScore(feedConstructMatch, memberMap), {
+  home: 2, away: 1, source: 'FEEDCONSTRUCT_MATCH_RESULTS'
+});
+assert.equal(resolveFeedConstructMemberMap({
+  winbeastMatch,
+  feedConstructMatch: { ...feedConstructMatch, competition: { matchMemberReversed: true } },
+  commonMatchUrnId: 'bc:match:31688824'
+}).verified, false);
+const fcGoalWithoutClock = {
+  id: 348728321, time: '00:00:00', matchMemberId: 7293738,
+  matchEventType: { name: 'Goal', description: 'Football Goal' }, value: 1
+};
+const normalizedFcGoal = normalizeProviderEvent(fcGoalWithoutClock, 'FEEDCONSTRUCT', { memberMap });
+assert.equal(normalizedFcGoal.event, 'goal');
+assert.equal(normalizedFcGoal.team, 'Persijap Jepara');
+assert.equal(normalizedFcGoal.minute, null);
+const feedStats = feedConstructMatchStatistics([
+  { matchMemberId: 7293738, matchEventType: { name: 'Shots On Target' }, value: 4 },
+  { matchMemberId: 7293737, matchEventType: { name: 'Foul' }, value: 7 },
+  { matchMemberId: 7293738, matchEventType: { name: 'Corners' }, value: 3 }
+], memberMap);
+assert.deepEqual(feedStats, {
+  home: { shotsOnTarget: 4, corners: 3 },
+  away: { fouls: 7 }
+});
+assert.equal(reconcileProviderTimelines(
+  [goal], [fcGoalWithoutClock], { feedConstructMemberMap: memberMap }
+).status, 'MISMATCH');
+
 assert.equal(buildDualSourceEvidence({ mappingVerified: false, winbeast: {}, feedConstruct: {} }).settlementEligible, false);
 assert.equal(buildDualSourceEvidence({
   mappingVerified: true,
