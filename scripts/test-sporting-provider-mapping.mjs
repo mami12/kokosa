@@ -139,7 +139,7 @@ const napoliWinbeast={
 const discoveredNapoli=await findWinbeastMatchForFixture(napoliRow,{
  request:async url=>{
   assert.ok(url.startsWith('https://sports.winbeast.com/api/v2/matches?'));
-  return {ok:true,status:200,json:async()=>({matches:[napoliWinbeast]})};
+  return {ok:true,status:200,json:async()=>({matches:[winbeast,napoliWinbeast]})};
  }
 });
 assert.equal(discoveredNapoli.id,987654);
