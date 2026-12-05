@@ -46,7 +46,7 @@ assert.equal(matched.kinds.corner.status,'MATCH');
 assert.equal(matched.kinds.card.status,'MATCH');
 
 const mismatch=await reconcileFinalWinbeastFeedConstructWithZizobet(900,{
- ...evidence,events:evidence.events.map(event=>event.id==='fc-g2'?{...event,seconds:30}:event)
+ ...evidence,events:evidence.events.map(event=>event.id==='fc-g2'?{...event,minute:47,injury:2}:event)
 },{execute});
 assert.equal(mismatch.status,'MISMATCH');
 assert.equal(mismatch.reason,'EVENT_TIME_MISMATCH',
