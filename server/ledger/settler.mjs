@@ -2513,8 +2513,9 @@ export async function settleClosedCornerWindows({runQuery=query,loadEvidence=loa
  return {graded,closed};
 }
 
-/** Run irreversible live-settlement checks immediately after a watched
- * Zizobet frame is durably stored. Scope every query to that fixture.
+/** A watched live frame may refresh diagnostics and SHADOW previews only.
+ * No irreversible live payment is allowed before WB+FC final evidence has
+ * passed the five-minute recheck and Zizobet Timeline reconciliation.
  */
 export async function settleLiveMatchMilestones(matchId){
  const id=Number(matchId);
@@ -2536,11 +2537,9 @@ export async function settleLiveMatchMilestones(matchId){
  catch(error){console.error('[settle] immediate corner windows failed for',id,error.message);}
  try{previews=await createLiveSettlementPreviews({matchId:id});}
  catch(error){console.error('[settle] immediate live preview failed for',id,error.message);}
- try{live=await settleVerifiedLiveProposals({
-  matchId:id,updateLine:updatePendingLine,closeTicket:recalcTicket,
-  enabled:process.env.LIVE_VERIFIED_AUTO_SETTLEMENT_ENABLED!=='false'
- });}
- catch(error){console.error('[settle] immediate verified live settlement failed for',id,error.message);}
+ // Intentionally disabled: even a two-poll LIVE milestone must not pay
+ // before the final WB+FC vs Zizobet Timeline comparison is complete.
+ live={enabled:false,examined:0,graded:0,closed:[]};
  return {matchId:String(id),events:events.graded,windows:windows.graded,
   previews:previews.proposed,graded:events.graded+windows.graded+live.graded,
   closed:events.closed.length+windows.closed.length+live.closed.length};
@@ -2623,18 +2622,10 @@ export async function settleAll({onProgress=()=>{}}={}) {
   try {windows=await settleClosedCornerWindows();}
   catch(error){console.error('[settle] elapsed corner windows failed:',error.message);}
   progress('corner windows checked');
-  // Next/first and race thresholds can be decided safely from the frozen
-  // purchase counters and TWO independently observed PRIMARY Zizobet frames.
-  // The verified writer now explicitly excludes all other market families,
-  // which continue to require their verified PostgreSQL incident history.
-  // Keep the kill switch for operators who need to pause these payments.
-  let verifiedLive={enabled:false,examined:0,graded:0,closed:[]};
-  try{verifiedLive=await settleVerifiedLiveProposals({
-    updateLine:updatePendingLine,closeTicket:recalcTicket,
-    enabled:process.env.LIVE_VERIFIED_AUTO_SETTLEMENT_ENABLED!=='false'
-  });}
-  catch(error){console.error('[settle] verified live settlement failed:',error.message);}
-  progress('verified live milestones checked');
+  // Irreversible live settlement is disabled. All payouts now wait for the
+  // reconciled final WB+FC result and the confirmed Zizobet Timeline.
+  const verifiedLive={enabled:false,examined:0,graded:0,closed:[]};
+  progress('live milestones held until final source reconciliation');
   let preview={examined:0,proposed:0,held:0,mode:'SHADOW_ONLY'};
   try{preview=await createLiveSettlementPreviews();}
   catch(error){console.warn('[settle] live shadow preview failed:',error.message);}
