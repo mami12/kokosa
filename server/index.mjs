@@ -1352,9 +1352,16 @@ async function boot() {
         const fixture={...row,home_score:null,away_score:null,score_at:null,
           match_time_ms:null,clock_at:null,periods_score:[],stats:{},
           raw:{...(row.raw??{})}};
-        for(const key of ['homeScore','awayScore','score','clock','matchTimeMs',
-          'match_time_ms','periodsScore','TimeLines','timeline','eventTimeline','stats','statistics'])
-          delete fixture.raw[key];
+        for(const key of Object.keys(fixture)){
+          if(/^(?:home|away)?(?:score|clock|minute|second|stats|statistics|corners|cards|goals|fouls|shots|events|timeline)/i.test(key))
+            delete fixture[key];
+        }
+        fixture.home_score=null;fixture.away_score=null;fixture.score_at=null;
+        fixture.match_time_ms=null;fixture.clock_at=null;fixture.periods_score=[];fixture.stats={};
+        for(const key of Object.keys(fixture.raw)){
+          if(/score|clock|minute|second|stat|corner|card|goal|foul|shot|event|timeline/i.test(key))
+            delete fixture.raw[key];
+        }
         statsProviders.observeMatch(fixture);
         footballInformation.observeMatch(fixture);
         return upsertMatches([fixture]);
