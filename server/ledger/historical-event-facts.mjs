@@ -77,9 +77,10 @@ export async function persistHistoricalGoalFacts(matchId,payload,{database=pool}
  try{
   await client.query('begin');
   const stored=(await client.query(
-   'select home_score,away_score from app_match_result where match_id=$1 for update',[id]
+   'select home_score,away_score,source from app_match_result where match_id=$1 for update',[id]
   )).rows[0];
-  if(!stored||Number(stored.home_score)!==verified.home||
+  if(!stored||!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(String(stored.source??'').toUpperCase())||
+     Number(stored.home_score)!==verified.home||
      Number(stored.away_score)!==verified.away){
    await client.query('rollback');
    return {stored:false,reason:'HISTORY_SCORE_CONFLICT'};
