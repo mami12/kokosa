@@ -808,6 +808,11 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
         ? scoreA.home ?? scoreA.homeScore : scoreA.away ?? scoreA.awayScore));
   // The dashboard contract is Winbeast-only. FeedConstruct events are
   // exposed separately as chronology and must never be converted into counters.
+  // These two flags describe chronology evidence for settlement review only.
+  const hasYellowRed=canonicalTimeline.some(event=>event.type==='yellow_red');
+  const cardEvents=canonicalTimeline.filter(event=>event.type==='card');
+  const cardColorsVerified=!hasYellowRed&&cardEvents.every(event=>
+    ['yellow','red'].includes(String(event.cardColor??'')));
   const hasDashboardStats=['home','away'].some(side=>
     Object.keys(dashboard.stats?.[side]??{}).length>0);
   const comparisonMatches = !winbeastHasTimeline || comparison?.status === 'MATCH';
