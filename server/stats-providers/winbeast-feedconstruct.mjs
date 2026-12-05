@@ -593,6 +593,106 @@ export async function fetchFeedConstructEvidence(providerMatchId, options = {}) 
  * required. Aggregate final statistics may prove count markets, but never event
  * minute/order/period markets without a complete reconciled event list.
  */
+const winbeastStatAliases = new Map(Object.entries({
+ corners:'corners',corner:'corners',cornerkicks:'corners',
+ yellow:'yellow',yellowcard:'yellow',yellowcards:'yellow',
+ red:'red',redcard:'red',redcards:'red',
+ fouls:'fouls',foul:'fouls',
+ shots:'shots',totalshots:'shots',
+ shotsontarget:'shotsOnTarget',ontarget:'shotsOnTarget',
+ possession:'possession',ballpossession:'possession',possessionpercent:'possession',
+ goalkicks:'goalKicks',goalkick:'goalKicks',offsides:'offsides',offside:'offsides'
+}));
+const winbeastStatKey = value =>
+ winbeastStatAliases.get(String(value??'').toLowerCase().replace(/[^a-z0-9]/g,''))??null;
+const winbeastStatNumber = (value,key) => {
+ if(value&&typeof value==='object')value=value.value??value.count??value.total??value.displayValue??value.display_value;
+ if(value==null||typeof value==='boolean'||String(value).trim()==='')return null;
+ const n=Number(String(value).replace('%','').trim());
+ return Number.isFinite(n)&&n>=0&&(key==='possession'?n<=100:Number.isInteger(n))?n:null;
+};
+const winbeastSideStats = value => {
+ const raw=value?.statistics??value?.stats??value?.values??value;
+ const result={};
+ const rows=Array.isArray(raw)?raw:Object.entries(asObject(raw)).map(([name,item])=>({name,value:item}));
+ for(const row of rows){
+  if(!row||typeof row!=='object')continue;
+  const key=winbeastStatKey(row.name??row.key??row.type??row.abbreviation??row.statName??row.stat_name);
+  if(!key)continue;
+  const number=winbeastStatNumber(row.value??row.total??row.count??row.displayValue??row.display_value,key);
+  if(number!=null)result[key]=number;
+ }
+ return result;
+};
+export function winbeastDashboardStatistics(match) {
+ const output={home:{},away:{}};
+ const containers=[
+  match?.statistics,match?.stats,match?.matchStatistics,match?.match_statistics,
+  match?.teamStatistics,match?.team_statistics
+ ].filter(value=>value!=null);
+ const sideKeys={
+  home:['home','homeTeam','home_team','team1','team_1','competitor1','competitor_1'],
+  away:['away','awayTeam','away_team','team2','team_2','competitor2','competitor_2']
+ };
+ for(const container of containers){
+  if(Array.isArray(container)){
+   for(const row of container){
+    const key=winbeastStatKey(row?.name??row?.key??row?.type??row?.abbreviation??row?.statName);
+    if(!key)continue;
+    const home=winbeastStatNumber(row?.home??row?.homeValue??row?.home_value??row?.team1??row?.team_1,key);
+    const away=winbeastStatNumber(row?.away??row?.awayValue??row?.away_value??row?.team2??row?.team_2,key);
+    if(home!=null)output.home[key]=home;
+    if(away!=null)output.away[key]=away;
+   }
+   continue;
+  }
+  const object=asObject(container);
+  for(const side of ['home','away']){
+   const sideValue=sideKeys[side].map(key=>object[key]).find(value=>value!=null);
+   if(sideValue!=null)Object.assign(output[side],winbeastSideStats(sideValue));
+  }
+  for(const [name,value] of Object.entries(object)){
+   const key=winbeastStatKey(name);
+   if(!key||!value||typeof value!=='object')continue;
+   const home=winbeastStatNumber(value.home??value.homeValue??value.team1??value.team_1,key);
+   const away=winbeastStatNumber(value.away??value.awayValue??value.team2??value.team_2,key);
+   if(home!=null)output.home[key]=home;
+   if(away!=null)output.away[key]=away;
+  }
+ }
+ return Object.keys(output.home).length||Object.keys(output.away).length?output:null;
+}
+const winbeastScorePair = match => {
+ const stats=asObject(match?.statistics);
+ const candidate=match?.score??match?.result??match?.total_score??stats.total_score??stats.totalScore;
+ const source=Array.isArray(candidate)?{home:candidate[0],away:candidate[1]}:asObject(candidate);
+ const home=Number(source.home??source.homeScore??source.home_score??source.team1??source.team_1??match?.homeScore??match?.home_score);
+ const away=Number(source.away??source.awayScore??source.away_score??source.team2??source.team_2??match?.awayScore??match?.away_score);
+ return Number.isSafeInteger(home)&&home>=0&&Number.isSafeInteger(away)&&away>=0?{home,away}:null;
+};
+export function buildWinbeastDashboardSnapshot(input) {
+ const match=input?.match??input??{};
+ const clockCandidates=[
+  match.statistics?.clock?.match_time,match.statistics?.clock?.matchTime,
+  match.statistics?.clock?.time,match.clock?.match_time,match.clock?.matchTime,
+  match.currentTime,match.current_time,match.match_time,match.matchTime
+ ];
+ const parsedClock=clockCandidates.map(parseWinbeastClock).find(Boolean)??null;
+ const phaseCandidates=[match.stage,match.statusName,match.status?.name,match.status?.description,
+  match.statistics?.clock?.period,match.statistics?.clock?.stage]
+  .filter(Boolean).map(value=>String(value).trim().toLowerCase());
+ const isHalfTime=phaseCandidates.some(value=>/half[\\s-]*time|halftime|interval|break[\\s-]*time/.test(value));
+ const phase=phaseCandidates.some(value=>/half\\s*1|1st half|first half/.test(value))?'first':
+  phaseCandidates.some(value=>/half\\s*2|2nd half|second half/.test(value))?'second':null;
+ const phaseLabel=isHalfTime?'Half Time':phase==='first'?'1st Half':phase==='second'?'2nd Half':null;
+ const matchStatus=winbeastMatchIsLive(match)?'LIVE':winbeastMatchIsFinished(match)?'FINISHED':'UNKNOWN';
+ return {
+  matchStatus,score:winbeastScorePair(match),clock:parsedClock?.minutes??null,
+  clockHasSeconds:parsedClock?.hasSeconds===true,phase,phaseLabel,
+  stats:winbeastDashboardStatistics(match)
+ };
+}
+
 export function buildDualSourceEvidence({ mappingVerified = false, winbeast, feedConstruct, feedConstructMemberMap } = {}) {
   if (!mappingVerified) return { status: 'UNMAPPED_FIXTURE', settlementEligible: false };
   if (!winbeast || !feedConstruct) return { status: 'SOURCE_MISSING', settlementEligible: false };
