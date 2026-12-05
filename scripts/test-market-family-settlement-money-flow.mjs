@@ -166,7 +166,7 @@ try{
  };
  await run(
   'insert into app_match_result(match_id,home_team,away_team,home_score,away_score,half_home_score,half_away_score,corners_home,corners_away,cards_home,cards_away,source,statistics) values($1,$2,$3,2,1,1,0,6,4,2,1,$4,$5::jsonb)',
-  [matchId,home,away,'ADMIN',JSON.stringify(statistics)]
+   [matchId,home,away,'WINBEAST_FEEDCONSTRUCT',JSON.stringify(statistics)]
  );
 
  const stamp=new Date('2026-11-27T12:30:00Z');
@@ -238,7 +238,7 @@ try{
   if(item.expected==='PENDING')assert.equal(audit,undefined,'Pending quote must not create a settlement audit or wallet credit');
   else{
    assert.equal(audit.status,item.expected,'Audited financial decision: '+item.name);
-   assert.match(String(audit.source).toUpperCase(),/(?:^|\+)(?:ADMIN|ZIZOBET)(?:\+|$)/,'Settlement audit source retains explicit primary authority');
+    assert.match(String(audit.source).toUpperCase(),/(?:^|\\+)(?:ADMIN|WINBEAST_FEEDCONSTRUCT)(?:\\+|$)/,'Settlement audit source records verified sporting evidence, not bookmaker event data');
   }
  }
  const wins=cases.filter(item=>item.expected==='WON').length;
