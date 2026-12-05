@@ -683,6 +683,11 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    evidence.cardsReconciled=zizobetReconciliation.kinds?.card?.status==='MATCH';
    const savedEvidence=await saveEvidence(Number(id),evidence);
    if(!savedEvidence)return {status:evidence.status,finalReady:false,reason:'EVIDENCE_NOT_STORED'};
+   cache.evidence=evidence;
+   cache.zizobetReconciliation=zizobetReconciliation;
+   cache.zizobetReconciled=evidence.zizobetReconciled;
+   cache.cardsReconciled=evidence.cardsReconciled;
+   await write(key,cache);
    if(!evidence.zizobetReconciled){
     health.providers.winbeastFeedConstruct={
      ...(health.providers.winbeastFeedConstruct??{}),
@@ -740,8 +745,14 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      });
     }
    }
-   cache.committedSignature=signature;
-   cache.committedAt=currentTime;
+   // A yellow-red dismissal is a terminal manual-review state. Other
+   // card mismatches/incomplete timelines are retried on later provider polls
+   // so goals/corners can settle without freezing an unresolved card market.
+   const terminalReconciliation=evidence.cardsReconciled===true||evidence.hasYellowRed===true;
+   if(terminalReconciliation){
+    cache.committedSignature=signature;
+    cache.committedAt=currentTime;
+   }
    await write(key,cache);
    health.providers.winbeastFeedConstruct={
     ...(health.providers.winbeastFeedConstruct??{}),
