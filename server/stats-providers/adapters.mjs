@@ -85,12 +85,25 @@ export function teamsMatch(a,b) {
  const one=teamIdentity(a),two=teamIdentity(b);
  return !!one&&!!two&&one.core===two.core&&one.category===two.category;
 }
+/** Parse provider kickoff values expressed as ISO dates, Unix seconds or milliseconds. */
+export function providerKickoffMs(value){
+ if(value instanceof Date){const n=value.getTime();return Number.isFinite(n)?n:NaN;}
+ if(typeof value==='number'&&Number.isFinite(value)){
+  if(value>=1e12)return value;
+  if(value>=1e9)return value*1000;
+  return NaN;
+ }
+ const text=String(value??'').trim();
+ if(/^\\d{10}$/.test(text))return Number(text)*1000;
+ if(/^\\d{13}$/.test(text))return Number(text);
+ return Date.parse(text);
+}
 /** A unique matching fixture requires BOTH teams in the correct home/away
  * order, a plausible independent kickoff, and exactly one matched provider ID.
  * Never choose the first name or a short prefix match for payout evidence.
  */
 export function uniqueFixture(row,list,{maxKickoffDifferenceMs=30*60*1000}={}){
- const time=Date.parse(row?.start_at??row?.startAt??'');
+ const time=providerKickoffMs(row?.start_at??row?.startAt??'');
  if(!Number.isFinite(time)||!teamsMatch(row?.home,row?.home)||
     !teamsMatch(row?.away,row?.away)||teamsMatch(row.home,row.away)||
     !Array.isArray(list))return null;
@@ -100,7 +113,7 @@ export function uniqueFixture(row,list,{maxKickoffDifferenceMs=30*60*1000}={}){
  const matches=new Map();
  for(const candidate of list){
   if(candidate?.id==null)continue;
-  const kickoff=Date.parse(candidate.start??'');
+  const kickoff=providerKickoffMs(candidate.start??'');
   // Live-board rows remain discoverable long after kickoff. Widening is safe
   // here because both teams, their order and the unique provider ID are checked.
   if(!Number.isFinite(kickoff)||Math.abs(kickoff-time)>maxKickoffDifferenceMs)continue;
