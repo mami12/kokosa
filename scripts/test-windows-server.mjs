@@ -194,8 +194,12 @@ try {
     await writeFile(path, file.endsWith('.json') ? '{}' : '// disposable fixture\n');
   }
   const commands = [];
+  const fakeNpmCli = join(installation, 'test-runtime', 'npm-cli.js');
+  await mkdir(join(installation, 'test-runtime'), { recursive: true });
+  await writeFile(fakeNpmCli, '// isolated npm CLI fixture');
   const prepare = () => prepareWindowsInstall({
     rootDir: installation,
+    npmCli: fakeNpmCli,
     env: { NODE_ENV: 'production', DATABASE_URL: 'private-db', JWT_SECRET: 'private-jwt', INGEST_TOKEN: 'private-ingest', ADMIN_PASSWORD: 'private-admin', DEMO_PASSWORD: 'private-demo' },
     log: () => {},
     run: async (args, env) => {
