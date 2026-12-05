@@ -2346,7 +2346,7 @@ export async function settleMatch(matchId) {
       :recoveredEventContract
         ?{...line,live_contract:recoveredEventContract,
           accepted_contract:{...accepted,settlementHold:null}}:line;
-    const dashboardHalfHandled=result?._halfTimeEvidenceSource==='ZIZOBET_DASHBOARD'&&
+    const dashboardHalfHandled=result?._halfTimeEvidenceSource==='WINBEAST_FEEDCONSTRUCT'&&
       firstHalfScoreOnly(settlementLine);
     const settlementSource=String(result?.source??'').toUpperCase();
     const requiresWinbeastEvidence=['goal','corner','card'].includes(
