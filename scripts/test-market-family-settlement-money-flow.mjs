@@ -223,6 +223,10 @@ try{
    ...(color?{cardColor:color}:{})
   })))
  };
+ await run(`create table if not exists app_match_event_evidence(
+  match_id bigint primary key,payload jsonb not null,
+  observed_at timestamptz not null default now()
+ )`);
  await run('insert into app_match_event_evidence(match_id,payload) values($1,$2::jsonb)',
   [matchId,JSON.stringify(verifiedEvidence)]);
 
