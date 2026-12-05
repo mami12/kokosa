@@ -392,7 +392,7 @@ assert.equal(await gradeTeamNth({...awayGoalTime,from:30,to:60}),'LOST',
 assert.equal(await gradeTeamNth(awayGoalTime,{...teamNthFacts,team_nth_minute:null,
  through_minute:90}), 'LOST',
  'A fully covered match with no next team goal loses the time selection');
-const redCardFacts={...confirmedGoalFacts,count_home:0,count_away:1,home:0,away:1,total:1,
+const redCardFacts={...confirmedGoalFacts,count_home:0,count_away:1,home:0,away:1,total:1,normal_home:0,normal_away:1,
  color_window_count:1,color_total:1,card_colors_verified:true};
 const gradeSendingOff=async(contract,facts,result={source:'WINBEAST_FEEDCONSTRUCT',home_score:0,away_score:0,
  corners_home:0,corners_away:0,cards_home:0,cards_away:1})=>gradeStoredEventContract({
@@ -402,7 +402,7 @@ assert.equal(await gradeSendingOff(sendingOff,redCardFacts),'WON',
  'A verified red card proves Sending Off Yes');
 assert.equal(await gradeSendingOff({...sendingOff,choice:false},redCardFacts),'LOST');
 
-const noRedFacts={...confirmedGoalFacts,count_home:0,count_away:0,home:0,away:0,total:0,
+const noRedFacts={...confirmedGoalFacts,count_home:0,count_away:0,home:0,away:0,total:0,normal_home:0,normal_away:0,
  color_window_count:0,color_total:0,card_colors_verified:true,phase_ambiguous:false};
 assert.equal(await gradeSendingOff(sendingOff,noRedFacts,{home_score:0,away_score:0,
  corners_home:0,corners_away:0,cards_home:0,cards_away:0}),'LOST',
