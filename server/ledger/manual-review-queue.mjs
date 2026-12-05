@@ -122,7 +122,7 @@ export function dedupeSupplementalTimelineAgainstPrimary(events=[]){
   }
  }
  return kept.sort((a,b)=>
-  Number(a.minute)+Number(a.addedMinute??0)-Number(b.minute)-Number(b.addedMinute??0)||
+  Number(a.minute)-Number(b.minute)||
   (a.seconds==null?Infinity:Number(a.seconds))-(b.seconds==null?Infinity:Number(b.seconds))||
   String(a.id??'').localeCompare(String(b.id??'')));
 }
@@ -308,7 +308,7 @@ export async function manualReviewQueue({runQuery=query,limit=150,offset=0,revie
     events.push({
      id:eventId,provider:'winbeast-feedconstruct',kind:String(event.type??''),
      team:String(event.team??''),minute,addedMinute:injury,
-     minuteLabel:injury>0?`${minute}+${injury}`:String(minute),
+     minuteLabel:injury>0?`${Math.max(0,minute-injury)}+${injury}`:String(minute),
      seconds:event.seconds==null?null:Number(event.seconds),
      playerName:event.player??null,cardColor:event.cardColor??null,
      phase:event.phase??null,verified:false,displayOnly:false,
