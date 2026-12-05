@@ -159,8 +159,8 @@ assert.equal(isFinished(finishedRow),true);
 for(const provider of ['ZIZOBET','FOTMOB','AISCORE','YBETS','SPORTRADAR'])
  assert.equal(isFinished({...finishedRow,raw:{provider}}),false,
   provider+' cannot supply a financial final result');
-assert.match(FINISHED_RESULT_INSERT,/source\s*\)\s*values[^;]*'ZIZOBET'/s,
- 'the old Zizobet candidate writer is retained only as a legacy non-settlement path');
+assert.equal(FINISHED_RESULT_INSERT,'select null::boolean as inserted where false',
+ 'the legacy Zizobet result writer is fully disabled; only the verified WBFC writer persists sporting finals');
 
 // Legacy Zizobet-only half-time extraction remains a parser compatibility test; it is not wired into the runtime settlement path.
 const halftimeRow={
