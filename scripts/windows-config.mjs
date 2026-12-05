@@ -28,7 +28,10 @@ export async function ensureWindowsEnv({ rootDir = defaultRoot } = {}) {
     // local address is 3000. Move that legacy default once; retain every other
     // setting and secret in the user's private .env.
     if (/^PORT=3001$/m.test(existing)) {
-      await writeFile(envPath, existing.replace(/^PORT=3001$/m, 'PORT=3000'), { mode: 0o600 });
+      const migrated = existing.replace(/^PORT=3001$/m, 'PORT=3000')
+        .replaceAll('http://localhost:3001', 'http://localhost:3000')
+        .replaceAll('http://127.0.0.1:3001', 'http://127.0.0.1:3000');
+      await writeFile(envPath, migrated, { mode: 0o600 });
       return { created: false, migratedPort: true, envPath };
     }
     return { created: false, migratedPort: false, envPath };
