@@ -81,6 +81,13 @@ check('half-time phase changes reset a stale precise clock',halfTimeFrame.match_
 check('poll upsert keeps stats', afterPoll.stats?.[111]?.corners === 3);
 check('poll upsert keeps score_at', afterPoll.score_at instanceof Date);
 
+const wbfcEvents=[{id:'wbfc-corner-1',type:'corner',team:'home',minute:88,injury:2,
+ seconds:5405,phase:'second-half',source:'winbeast-feedconstruct'}];
+store.applyInfo({matchId:1,source:'WINBEAST_FEEDCONSTRUCT',events:wbfcEvents});
+check('verified WBFC event chronology is stored for match-detail serialization',
+ store.getById(1).raw.eventTimeline?.[0]?.id==='wbfc-corner-1'&&
+ store.getById(1).raw.eventTimeline?.[0]?.source==='winbeast-feedconstruct');
+
 // A confirmed sporting-provider LIVE/FT state overrides a stale bookmaker
 // PREMATCH listing and survives subsequent fixture/odds refreshes.
 clockStore.clear();
