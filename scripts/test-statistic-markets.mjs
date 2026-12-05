@@ -228,7 +228,7 @@ const halfStats={
 };
 const periodEvidence={
  source:'winbeast-feedconstruct',dualSourceVerified:true,mappingVerified:true,
- complete:true,reconciliation:{status:'MATCH'},matchStatus:'FINISHED',
+ complete:true,reconciliation:{status:'MATCH'},matchStatus:'FINISHED',zizobetReconciled:true,
  events:[{id:'verified-goal-1',type:'goal',team:'home',minute:17,seconds:30}]
 };
 const periodResult=await getResult(900,{
@@ -254,6 +254,14 @@ const unverifiedZizobetResult=await getResult(901,{
 });
 assert.equal(unverifiedZizobetResult,null,
  'Zizobet final snapshots are not a financial result or event-verification source');
+const unreconciledWinbeastResult=await getResult(902,{
+ execute:async sql=>sql.startsWith('select * from app_match_result')
+  ?{rows:[{...zizoFinalStats,source:'WINBEAST_FEEDCONSTRUCT'}]}
+  :{rows:[]},
+ readEvidence:async()=>({...periodEvidence,zizobetReconciled:false})
+});
+assert.equal(unreconciledWinbeastResult,null,
+ 'WB+FC final score without a matching Zizobet Timeline cannot enter settlement');
 const secondHalfShots={market_name:'2nd half - Total Shots',line:'7.5',outcome_key:'over',outcome_name:'Over',period:2};
 const secondHalfCorners={market_name:'2nd half - Total Corners',line:'6.5',outcome_key:'over',outcome_name:'Over',period:2};
 assert.equal(hasRequiredSettlementEvidence(secondHalfShots,periodResult),true);
