@@ -806,38 +806,10 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     ['home','away'].every(side =>
       counts.goals[side] === Number(side === 'home'
         ? scoreA.home ?? scoreA.homeScore : scoreA.away ?? scoreA.awayScore));
-  const hasYellowRed = canonicalTimeline.some(event => event.type === 'yellow_red');
-  const cardEvents=canonicalTimeline.filter(event=>event.type==='card');
-  const cardColorsVerified=!hasYellowRed&&
-    cardEvents.every(event=>['yellow','red'].includes(String(event.cardColor??'')))&&
-    ['home','away'].every(side=>
-      cardEvents.filter(event=>event.team===side&&event.cardColor==='yellow').length===counts.yellow[side]&&
-      cardEvents.filter(event=>event.team===side&&event.cardColor==='red').length===counts.red[side]&&
-      counts.yellow[side]+counts.red[side]===counts.card[side]);
-  // Winbeast remains the authority for score, clock and every statistic it
-  // actually supplies. Some live Winbeast match snapshots omit corner/card
-  // counters; those two dashboard counters can still be counted from the
-  // verified FeedConstruct event chronology already fetched for this fixture.
-  // Never turn a missing FeedConstruct response into a zero.
-  const dashboardStats={
-    home:{...(dashboard.stats?.home??{})},
-    away:{...(dashboard.stats?.away??{})}
-  };
-  const hasTimedTimeline=timelineRowsVerified&&canonicalTimeline.length>0;
-  if(hasTimedTimeline){
-    for(const side of ['home','away']){
-      if(dashboardStats[side].corners==null)
-        dashboardStats[side].corners=counts.corner[side];
-      if(cardColorsVerified){
-        if(dashboardStats[side].yellow==null)
-          dashboardStats[side].yellow=counts.yellow[side];
-        if(dashboardStats[side].red==null)
-          dashboardStats[side].red=counts.red[side];
-      }
-    }
-  }
+  // The dashboard contract is Winbeast-only. FeedConstruct events are
+  // exposed separately as chronology and must never be converted into counters.
   const hasDashboardStats=['home','away'].some(side=>
-    Object.keys(dashboardStats[side]).length>0);
+    Object.keys(dashboard.stats?.[side]??{}).length>0);
   const comparisonMatches = !winbeastHasTimeline || comparison?.status === 'MATCH';
   // Winbeast supplies the public elapsed clock. FeedConstruct remains the event timeline.
   // Dashboard clock and phase are exclusively read from Winbeast.
@@ -878,9 +850,8 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
       clockHasSeconds: dashboard.clockHasSeconds,
       phase: dashboard.phase,
       phaseLabel: dashboard.phaseLabel,
-      stats: hasDashboardStats ? dashboardStats : null,
-      statsSource: hasTimedTimeline ? 'WINBEAST+FEEDCONSTRUCT_TIMELINE'
-        : dashboard.stats ? 'WINBEAST' : null
+      stats: hasDashboardStats ? dashboard.stats : null,
+      statsSource: hasDashboardStats ? 'WINBEAST' : null
     },
     clock: liveClock,
     clockHasSeconds,
