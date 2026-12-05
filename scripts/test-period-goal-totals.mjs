@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {parsePeriodGoalTotal,isPeriodGoalTotal,gradePeriodGoalTotal} from '../server/ledger/period-goal-totals.mjs';
 import {gradeLine,hasRequiredSettlementEvidence} from '../server/ledger/settler.mjs';
 import {gradeStoredEventContract} from '../server/ledger/match-event-facts.mjs';
-const result={home_score:3,away_score:2,half_home_score:1,half_away_score:0,
+const result={source:'WINBEAST_FEEDCONSTRUCT',home_score:3,away_score:2,half_home_score:1,half_away_score:0,
  home_team:'Home',away_team:'Away'};
 const quote=(market_name,outcome_name,line='',period=0)=>({market_name,outcome_name,line,period});
 for(const market_name of ['Anytime Goalscorer','First Goalscorer','Last Goalscorer',
