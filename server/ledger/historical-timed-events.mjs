@@ -18,7 +18,7 @@ export function validateHistoricalTimedEvents(payload){
    !Array.isArray(payload?.events)||payload.events.length>999)return null;
  if(source==='winbeast-feedconstruct'&&
     (payload.identityVerified!==true||payload.scoreVerified!==true||
-     payload.zizobetReconciled!==true||payload.matchStatus!=='FINISHED'))return null;
+     payload.dualSourceVerified!==true||payload.matchStatus!=='FINISHED'))return null;
  if(!validCount(payload.homeCount)||!validCount(payload.awayCount))return null;
  const home=Number(payload.homeCount),away=Number(payload.awayCount);
  if(payload.events.length!==home+away)return null;
@@ -109,20 +109,19 @@ export async function persistHistoricalTimedEvents(matchId,payload,{database=poo
   const final=(await client.query(`select home_score,away_score,corners_home,corners_away,cards_home,cards_away,source
      from app_match_result where match_id=$1 for update`,[id])).rows[0];
   if(!final||final.home_score==null||final.away_score==null||
-     !['ZIZOBET','ADMIN','RECOVERY','WINBEAST_FEEDCONSTRUCT'].includes(String(final.source??'').toUpperCase())){
+     !['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(String(final.source??'').toUpperCase())){
    await client.query('rollback');return {stored:false,reason:'FT_NOT_RECORDED_OR_NOT_PRIMARY'};
   }
-  // Historical incidents must belong to the exact Zizobet fixture/result.
-  // A final score is mandatory; when the provider supplied its own FT score,
-  // it must match before its chronology can be used for settlement.
+  // Timed incidents must belong to the explicitly mapped Kokosa fixture.
+  // The Winbeast result and FeedConstruct event set must match the durable FT score.
   if(payload.homeScore!=null&&Number(payload.homeScore)!==Number(final.home_score)||
      payload.awayScore!=null&&Number(payload.awayScore)!==Number(final.away_score)){
    await client.query('rollback');return {stored:false,reason:'SCORE_CONFLICT'};
   }
   const field=data.kind==='corner'?'corners':'cards';
   const primaryHome=final[field+'_home'],primaryAway=final[field+'_away'];
-  // Prefer Zizobet's final counters. A missing side may be supplied by a full
-  // alternate timeline, but any counter Zizobet did publish must agree exactly.
+  // The persisted Winbeast + FeedConstruct FT counters are the final authority.
+  // A missing or conflicting side cannot be backfilled from another provider.
   if(primaryHome!=null&&Number(primaryHome)!==data.home||
      primaryAway!=null&&Number(primaryAway)!==data.away){
    await client.query('rollback');return {stored:false,reason:'TOTAL_CONFLICT'};
