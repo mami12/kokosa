@@ -367,6 +367,14 @@ The protected requirements are the controlling specification. This README is an 
 
 The intended source split is: **Zizobet remains responsible for fixture discovery, bookmaker markets and odds. Winbeast and FeedConstruct are ticket-scoped evidence sources for event chronology, live/final score and statistics.** They must not replace the Zizobet board or market catalog.
 
-A strict adapter is now present at `server/stats-providers/winbeast-feedconstruct.mjs`. It provides provider fetch helpers, event normalization and a dual-source evidence gate. It deliberately requires verified provider match-ID mapping; it does not guess fixture IDs, invent missing incidents, or merge conflicting provider timelines into a fabricated chronology. A disagreement returns a non-settlement-eligible result for manual review.
+A strict adapter is present at `server/stats-providers/winbeast-feedconstruct.mjs`. It provides provider fetch helpers, FeedConstruct member mapping, event/stat normalization and a dual-source evidence gate. It does not guess fixture IDs, invent missing incidents, or merge conflicting provider timelines into a fabricated chronology. A disagreement or a missing event clock is not settlement-eligible.
 
-**Important deployment status:** this adapter is not yet wired into the existing automatic settlement worker or the live Dashboard-change trigger. Do not enable automatic dual-source settlement based on the adapter alone. Integration requires an explicit Zizobet-to-provider fixture mapping store, provider response-schema validation against real match payloads, ticket-only trigger wiring, final-stat coverage handling, and regression testing of all existing settlement contracts. The adapter's isolated test can be run with `node scripts/test-winbeast-feedconstruct-evidence.mjs`.
+The first real payload pair validated the matching structure using Persijap Jepara – Arema FC:
+
+- Winbeast match URN `bc:match:31688824` matches FeedConstruct `externalId`.
+- Winbeast competitor URN suffixes `6690` (home) and `4947` (away) match FeedConstruct `matchMembers[].team.externalId`.
+- With `competition.matchMemberReversed=false`, FeedConstruct `matchMembers[].side` confirms side 1 as home and side 2 as away.
+- FeedConstruct `matchMemberId` is the join key for match-result, event and statistic rows. The observed IDs are `7293738` for Persijap Jepara and `7293737` for Arema FC.
+- FeedConstruct rows with `time=00:00:00` can contribute aggregate statistics when a numeric value and event type are present, but they do not prove the occurrence minute of a goal, corner or card.
+
+**Important deployment status:** this adapter is not yet wired into the existing automatic settlement worker or the live Dashboard-change trigger. Do not enable automatic dual-source settlement based on the adapter alone. Remaining work includes persisting the verified Zizobet-to-provider mapping, confirming complete timed-event coverage from both providers, ticket-only trigger wiring, final-stat coverage handling, and regression testing of all existing settlement contracts. The adapter's isolated test can be run with `node scripts/test-winbeast-feedconstruct-evidence.mjs`.
