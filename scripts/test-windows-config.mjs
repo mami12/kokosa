@@ -27,7 +27,7 @@ try {
   assert.equal(firstStart.env.LOCAL_DATABASE_DIR, 'data/database');
   assert.equal(firstStart.env.DB_INIT_STRICT, 'true');
   assert.equal(firstStart.port, 3000, 'Fresh Windows installs use the documented port 3000');
-  assert.match(first, /^ALLOWED_ORIGINS=.*localhost:3000.*127\\.0\\.0\\.1:3000/m);
+  assert.match(first, /^ALLOWED_ORIGINS=.*localhost:3000.*127\.0\.0\.1:3000/m);
 
   // Existing Windows installs created from the old template are migrated from
   // its incorrect 3001 default without touching secrets or unrelated settings.
@@ -39,8 +39,8 @@ try {
   assert.equal(migrated.migratedPort, true);
   const migratedEnv = await readFile(resolve(root, '.env'), 'utf8');
   assert.match(migratedEnv, /^PORT=3000$/m);
-  assert.match(migratedEnv, /^ALLOWED_ORIGINS=.*localhost:3000.*127\\.0\\.0\\.1:3000/m);
-  assert.doesNotMatch(migratedEnv, /localhost:3001|127\\.0\\.0\\.1:3001/);
+  assert.match(migratedEnv, /^ALLOWED_ORIGINS=.*localhost:3000.*127\.0\.0\.1:3000/m);
+  assert.doesNotMatch(migratedEnv, /localhost:3001|127\.0\.0\.1:3001/);
   assert.equal(parseEnv(migratedEnv).JWT_SECRET, generated.JWT_SECRET);
   assert.equal(parseEnv(migratedEnv).INGEST_TOKEN, generated.INGEST_TOKEN);
 
