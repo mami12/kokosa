@@ -89,7 +89,7 @@ export function teamsMatch(a,b) {
  * order, a plausible independent kickoff, and exactly one matched provider ID.
  * Never choose the first name or a short prefix match for payout evidence.
  */
-export function uniqueFixture(row,list){
+export function uniqueFixture(row,list,{maxKickoffDifferenceMs=30*60*1000}={}){
  const time=Date.parse(row?.start_at??row?.startAt??'');
  if(!Number.isFinite(time)||!teamsMatch(row?.home,row?.home)||
     !teamsMatch(row?.away,row?.away)||teamsMatch(row.home,row.away)||
@@ -101,9 +101,9 @@ export function uniqueFixture(row,list){
  for(const candidate of list){
   if(candidate?.id==null)continue;
   const kickoff=Date.parse(candidate.start??'');
-  // A two-hour window could collide with another competition involving the
-  // same clubs. Keep provider fixtures tightly tied to the original kickoff.
-  if(!Number.isFinite(kickoff)||Math.abs(kickoff-time)>30*60*1000)continue;
+  // Live-board rows remain discoverable long after kickoff. Widening is safe
+  // here because both teams, their order and the unique provider ID are checked.
+  if(!Number.isFinite(kickoff)||Math.abs(kickoff-time)>maxKickoffDifferenceMs)continue;
   if(!teamsMatch(candidate.home,row.home)||!teamsMatch(candidate.away,row.away))continue;
   const actualCompetition=candidate.competition??candidate.league??candidate.tournament??null;
   const actualCountry=candidate.country??candidate.region??null;
