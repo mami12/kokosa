@@ -271,7 +271,7 @@ try{
    periods:{
     firstHalf:{
      corners:{home:4,away:2},
-     _evidence:{source:'WINBEAST_FEEDCONSTRUCT_PERIOD_DELTA',confirmed:true}
+     _evidence:{source:'WINBEAST_FEEDCONSTRUCT',confirmed:true}
     },
     secondHalf:{
      corners:{home:6,away:1},
@@ -340,7 +340,7 @@ try{
   corners:{home:10,away:3},
   periods:{
    firstHalf:{corners:{home:4,away:2},
-    _evidence:{source:'WINBEAST_FEEDCONSTRUCT_PERIOD_DELTA',confirmed:true}},
+    _evidence:{source:'WINBEAST_FEEDCONSTRUCT',confirmed:true}},
    secondHalf:{corners:{home:5,away:1},
     _evidence:{source:'WINBEAST_FT_MINUS_VERIFIED_HT',confirmed:true}}
   }
