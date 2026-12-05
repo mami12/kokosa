@@ -816,7 +816,7 @@ async function applyInfoFromFeed(info) {
 
 // The bookmaker feed contributes fixture identity and prices only. Live score,
 // clock and event chronology are published from the verified sporting pair.
-statsProviders.setSportingEvidencePublisher?.(async(row,evidence)=>{
+statsProviders.setSportingEvidencePublisher?.(async(row,evidence,meta={})=>{
  const matchId=Number(row?.match_id??row?.id);
  if(!Number.isSafeInteger(matchId)||matchId<=0)return;
  const events=(evidence.events??[]).map(event=>({
@@ -842,6 +842,36 @@ statsProviders.setSportingEvidencePublisher?.(async(row,evidence)=>{
    at:new Date().toISOString(),stats:statsFromRow(updated),
    syncStream:feedStreamId,syncSequence:++matchInfoSequence});
  }
+ const previousEvents=Array.isArray(meta.previousEvidence?.events)?meta.previousEvidence.events:[];
+ const count=(rows,type,team,color=null)=>rows.filter(event=>
+  event.team===team&&(event.type===type||
+   (type==='card'&&event.type==='yellow_red'))&&
+  (color==null||(event.cardColor??(event.type==='yellow_red'?'red':null))===color)).length;
+ const changes=[];
+ for(const event of meta.newEvents??[]){
+  const kind=event.type==='goal'?'goal':event.type==='corner'?'corner':
+   ['card','yellow_red'].includes(event.type)?'card':null;
+  if(!kind)continue;
+  const cardColor=kind==='card'?(event.type==='yellow_red'?'red':event.cardColor):null;
+  if(kind==='card'&&!['yellow','red'].includes(String(cardColor??'')))continue;
+  const beforeCount=count(previousEvents,kind,event.team,cardColor);
+  const afterCount=count(evidence.events??[],kind,event.team,cardColor);
+  if(afterCount<=beforeCount)continue;
+  changes.push({kind,team:event.team,cardColor,beforeCount,afterCount,
+   delta:afterCount-beforeCount});
+ }
+ if(changes.length){
+  const clock=Number(evidence.clock);
+  const observedClock=Number.isFinite(clock)?{
+   minute:Math.floor(clock),second:Math.max(0,Math.min(59,Math.floor((clock%1)*60)))
+  }:null;
+  trackBackground(sendDashboardPushNotifications({
+   source:'winbeast-feedconstruct',matchId,homeTeam:row.home,awayTeam:row.away,
+   observedAt:evidence.observedAt,observedClock,phase:evidence.phase??null,
+   score:evidence.score,changes
+  }).catch(error=>console.warn('[web-push] Winbeast + FeedConstruct notification:',matchId,error?.message)));
+ }
+ if(meta.changed) scheduleLiveMilestoneSettlement(matchId);
 });
 
 /**
