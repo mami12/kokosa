@@ -159,5 +159,5 @@ assert.equal(automatic.mappingMethod,'AUTOMATIC_SHARED_MATCH_URN');
 assert.equal(automatic.commonMatchUrnId,'bc:match:998877');
 assert.equal(automatic.winbeastMatchId,'123');
 assert.equal(automatic.feedConstructMatchId,'456');
-assert.equal(requests,7,'automatic mapping uses filtered provider lists, avoids Winbeast detail when the list is complete, and fetches FeedConstruct details for orientation proof');
+assert.equal(requests,6,'automatic mapping reuses the cached all-fixture Winbeast list, avoids detail lookup when complete, and fetches FeedConstruct details for orientation proof');
 console.log('Sporting provider mapping tests passed');
