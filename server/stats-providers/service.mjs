@@ -28,7 +28,7 @@ const refreshMs=10*60*1000;
 // Winbeast + FeedConstruct are the primary sports-evidence pair: FeedConstruct
 // supplies the chronology; Winbeast verifies fixture identity, score and state.
 // Do not use Zizobet Timeline/Dashboard as event-settlement evidence or fallback.
-// The ticket-scoped WB/FC poller and durable fixture mapping are wired below.
+// The WB/FC dashboard poller is always-on; only final financial persistence is ticket-scoped.
 // Legacy providers remain display enrichment only, never chronology or settlement proof.
 const supplementalStats=['shotsOnTarget','fouls','shots','possession','corners','goalKicks','yellow','red','cards'];
 const requiredStats=['shotsOnTarget','fouls','shots'];
@@ -150,6 +150,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  const displayTtl=refreshMs;
  const health={lastRunAt:null,lastError:null,providers:{}};
  const enabled=()=>env.STATS_PROVIDERS_ENABLED!=='false';
+ const sportingEnabled=()=>env.WINBEAST_FEEDCONSTRUCT_ENABLED!=='false';
  const betWatchIds=async()=>new Set([...(getWatchIds?await getWatchIds():(await runQuery("select distinct l.match_id from app_ticket_line l join app_ticket t on t.id=l.ticket_id where l.status='PENDING' and t.status='PENDING' order by l.match_id")).rows.map(row=>row.match_id))].map(String));
  // Only pending tickets and explicitly opened match details may spend
  // supplementary API requests. Observing a Zizobet live header is not user
@@ -1639,78 +1640,87 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   return {examined:ids.length,warmed,batchLimit:batchSize};
  }
  let cursor=0,priorityCursor=0,sportingBoardCursor=0;
- async function tick(){
-  if(!enabled()||busy)return;busy=true;health.lastRunAt=new Date(now()).toISOString();
-  try{
-   const ids=await watchIds(),events=new Set([...(getEventWatchIds?await getEventWatchIds():[])].map(String));
-   health.watchedMatches=ids.size;health.lastError=null;
-   const all=[...ids],prioritized=all.filter(id=>urgent.has(id)||events.has(id));
-   const rest=all.filter(id=>!urgent.has(id)&&!events.has(id));
-   // Reserve at least one slot for unbet matches, but rotate urgent/pending
-   // bets as well so a constant first subset cannot starve other tickets.
-   const size=fastPollBatch(),priorityCap=rest.length?Math.max(1,size-1):size;
-   const number=Math.min(priorityCap,prioritized.length);
-   const important=Array.from({length:number},
-    (_,i)=>prioritized[(priorityCursor+i)%prioritized.length]);
-   if(prioritized.length)priorityCursor=(priorityCursor+number)%prioritized.length;
-   const normalSlots=Math.max(0,size-number);
-   const ordinary=Array.from({length:Math.min(normalSlots,rest.length)},
-    (_,i)=>rest[(cursor+i)%rest.length]);
-   if(rest.length)cursor=(cursor+ordinary.length)%rest.length;
-   const selected=realtime()?[...important,...ordinary]:all;
-   for(const id of selected){
-    try{
-     const row=observed.get(id)?.row??await loadMatch?.(Number(id))??(await loadSnapshots?.([Number(id)]))?.[0];
-     if(!row)continue;
-     if(realtime()&&prematchSoon(row,now(),env)&&!viewed.has(id)&&!events.has(id)){
-      // Before kickoff, goal/corner/foul counters do not exist. Only check
-      // fixture, player/lineup availability instead of burning five stat APIs.
-      await update(row,false);
-     }else{
-      await warmStatistics(row);
-      if(events.has(id)||realtime()&&prematchSoon(row,now(),env))await update(row,events.has(id));
-     }
-     urgent.delete(id);
-    }catch{health.lastError='STATS_UNAVAILABLE';}
-   }
-   // Poll the public LIVE board separately from ticket-backed statistics.
-   // A rotating, bounded batch covers unbet fixtures without flooding providers.
-   if(typeof getLiveMatchRows==='function'){
-    try{
-     const sourceRows=await getLiveMatchRows();
-     const at=now(),lookbackMs=Math.max(60*60*1000,Math.min(8*60*60*1000,
-      Number(env.WINBEAST_FEEDCONSTRUCT_RECENT_KICKOFF_MS)||4*60*60*1000));
-     const candidates=(Array.isArray(sourceRows)?sourceRows:[]).filter(row=>{
-      if(String(row?.feed_status_source??'').toLowerCase()==='winbeast-feedconstruct'&&
-         String(row?.feed_status??'').toUpperCase()==='FT')return false;
-      const service=String(row?.service??'').toUpperCase();
-      if(service==='LIVE')return true;
-      const kickoff=Date.parse(row?.start_at??row?.startAt??'');
-      return service==='PREMATCH'&&Number.isFinite(kickoff)&&kickoff<=at&&kickoff>=at-lookbackMs;
-     });
-     const batch=rotatingBatch(candidates,sportingBoardCursor,
-      Math.max(1,Math.min(24,Math.trunc(Number(env.WINBEAST_FEEDCONSTRUCT_LIVE_BATCH)||20))));
-     sportingBoardCursor=batch.nextCursor;
-     const concurrency=Math.max(1,Math.min(8,Math.trunc(Number(env.WINBEAST_FEEDCONSTRUCT_LIVE_CONCURRENCY)||4)));
-     let next=0;
-     await Promise.all(Array.from({length:Math.min(concurrency,batch.items.length)},async()=>{
-      while(next<batch.items.length){
-       const row=batch.items[next++];
-       try{await pollWinbeastFeedConstructEvidence(row);}
-       catch{health.lastError='WINBEAST_FEEDCONSTRUCT_LIVE_POLL_FAILED';}
-      }
-     }));
-     health.providers.winbeastFeedConstruct={...(health.providers.winbeastFeedConstruct??{}),
-      boardCandidates:candidates.length,boardBatch:batch.items.length,
-      boardMatchIds:batch.items.map(row=>String(row.match_id??row.id)),boardPolledAt:new Date(at).toISOString()};
-    }catch{
-     health.providers.winbeastFeedConstruct={...(health.providers.winbeastFeedConstruct??{}),
-      boardPollError:'LIVE_BOARD_DISCOVERY_FAILED'};
+ async function refreshTicketScopedBatch(){
+  const ids=await watchIds(),events=new Set([...(getEventWatchIds?await getEventWatchIds():[])].map(String));
+  health.watchedMatches=ids.size;health.lastError=null;
+  const all=[...ids],prioritized=all.filter(id=>urgent.has(id)||events.has(id));
+  const rest=all.filter(id=>!urgent.has(id)&&!events.has(id));
+  // Reserve at least one slot for unbet matches, but rotate urgent/pending
+  // bets as well so a constant first subset cannot starve other tickets.
+  const size=fastPollBatch(),priorityCap=rest.length?Math.max(1,size-1):size;
+  const number=Math.min(priorityCap,prioritized.length);
+  const important=Array.from({length:number},
+   (_,i)=>prioritized[(priorityCursor+i)%prioritized.length]);
+  if(prioritized.length)priorityCursor=(priorityCursor+number)%prioritized.length;
+  const normalSlots=Math.max(0,size-number);
+  const ordinary=Array.from({length:Math.min(normalSlots,rest.length)},
+   (_,i)=>rest[(cursor+i)%rest.length]);
+  if(rest.length)cursor=(cursor+ordinary.length)%rest.length;
+  const selected=realtime()?[...important,...ordinary]:all;
+  for(const id of selected){
+   try{
+    const row=observed.get(id)?.row??await loadMatch?.(Number(id))??(await loadSnapshots?.([Number(id)]))?.[0];
+    if(!row)continue;
+    if(realtime()&&prematchSoon(row,now(),env)&&!viewed.has(id)&&!events.has(id)){
+     // Before kickoff, goal/corner/foul counters do not exist. Only check
+     // fixture, player/lineup availability instead of burning five stat APIs.
+     await update(row,false);
+    }else{
+     await warmStatistics(row);
+     if(events.has(id)||realtime()&&prematchSoon(row,now(),env))await update(row,events.has(id));
     }
-   }
-  }catch{health.lastError='STATS_UNAVAILABLE';}finally{busy=false;}
+    urgent.delete(id);
+   }catch{health.lastError='STATS_UNAVAILABLE';}
+  }
  }
- return {warm,warmFinalPending,observeMatch,observeDashboardIncident,warmStatistics,displayStatistics,displayGoalIntervalStats,displayScorers,recoverHistoricalMatch,update,tick,enabled,setSportingEvidencePublisher(fn){sportingEvidencePublisher=typeof fn==='function'?fn:async()=>{};},health:()=>({...health,enabled:enabled(),observedMatches:observed.size,urgentMatches:urgent.size,cachedMatches:offers.size,cachedStatistics:displayCache.size,refreshIntervalMs:realtime()?Number(env.STATS_LIVE_REFRESH_MS)||30000:refreshMs}),allows(id,market){
+ async function refreshPublicLiveBoard(){
+  if(typeof getLiveMatchRows!=='function')return;
+  try{
+   const sourceRows=await getLiveMatchRows();
+   const at=now(),lookbackMs=Math.max(60*60*1000,Math.min(8*60*60*1000,
+    Number(env.WINBEAST_FEEDCONSTRUCT_RECENT_KICKOFF_MS)||4*60*60*1000));
+   const candidates=(Array.isArray(sourceRows)?sourceRows:[]).filter(row=>{
+    if(String(row?.feed_status_source??'').toLowerCase()==='winbeast-feedconstruct'&&
+       String(row?.feed_status??'').toUpperCase()==='FT')return false;
+    const service=String(row?.service??'').toUpperCase();
+    if(service==='LIVE')return true;
+    const kickoff=Date.parse(row?.start_at??row?.startAt??'');
+    return service==='PREMATCH'&&Number.isFinite(kickoff)&&kickoff<=at&&kickoff>=at-lookbackMs;
+   });
+   const batch=rotatingBatch(candidates,sportingBoardCursor,
+    Math.max(1,Math.min(24,Math.trunc(Number(env.WINBEAST_FEEDCONSTRUCT_LIVE_BATCH)||20))));
+   sportingBoardCursor=batch.nextCursor;
+   const concurrency=Math.max(1,Math.min(8,Math.trunc(Number(env.WINBEAST_FEEDCONSTRUCT_LIVE_CONCURRENCY)||4)));
+   let next=0;
+   await Promise.all(Array.from({length:Math.min(concurrency,batch.items.length)},async()=>{
+    while(next<batch.items.length){
+     const row=batch.items[next++];
+     try{await pollWinbeastFeedConstructEvidence(row);}
+     catch{health.lastError='WINBEAST_FEEDCONSTRUCT_LIVE_POLL_FAILED';}
+    }
+   }));
+   health.providers.winbeastFeedConstruct={...(health.providers.winbeastFeedConstruct??{}),
+    boardCandidates:candidates.length,boardBatch:batch.items.length,
+    boardMatchIds:batch.items.map(row=>String(row.match_id??row.id)),boardPolledAt:new Date(at).toISOString()};
+  }catch{
+   health.providers.winbeastFeedConstruct={...(health.providers.winbeastFeedConstruct??{}),
+    boardPollError:'LIVE_BOARD_DISCOVERY_FAILED'};
+  }
+ }
+ async function tick(){
+  // The primary live dashboard is not a supplementary statistics provider and
+  // must not be disabled by STATS_PROVIDERS_ENABLED or by an empty ticket queue.
+  if((!enabled()&&!sportingEnabled())||busy)return;
+  busy=true;health.lastRunAt=new Date(now()).toISOString();
+  try{
+   if(enabled()){
+    try{await refreshTicketScopedBatch();}
+    catch{health.lastError='STATS_UNAVAILABLE';}
+   }else health.watchedMatches=0;
+   if(sportingEnabled())await refreshPublicLiveBoard();
+  }finally{busy=false;}
+ }
+ return {warm,warmFinalPending,observeMatch,observeDashboardIncident,warmStatistics,displayStatistics,displayGoalIntervalStats,displayScorers,recoverHistoricalMatch,update,tick,enabled,setSportingEvidencePublisher(fn){sportingEvidencePublisher=typeof fn==='function'?fn:async()=>{};},health:()=>({...health,enabled:enabled(),sportingEvidenceEnabled:sportingEnabled(),observedMatches:observed.size,urgentMatches:urgent.size,cachedMatches:offers.size,cachedStatistics:displayCache.size,refreshIntervalMs:realtime()?Number(env.STATS_LIVE_REFRESH_MS)||30000:refreshMs}),allows(id,market){
   if(!enabled())return false;const s=offers.get(String(id));if(!s?.offer||s.expires<=now())return false;
   const name=String(market.market_name??market.name??'');
   if(!supportedContract(market)||!eventSelectionSupported(market))return false;
