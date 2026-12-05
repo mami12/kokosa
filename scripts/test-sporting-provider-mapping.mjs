@@ -112,9 +112,12 @@ assert.equal(await loadWinbeastFeedConstructMapping(900,{execute}),null);
 // No provider IDs are entered by an administrator. The worker discovers a
 // unique Winbeast fixture by teams/kickoff, then joins FeedConstruct by the
 // shared externalId/URN and verifies member IDs and home/away orientation.
-const automatic=await loadWinbeastFeedConstructMapping(900,{
+const autoSaved=await loadWinbeastFeedConstructMapping(900,{
   execute,loadMatch:async()=>zizobet,request
 });
+assert.equal(autoSaved.verified,true);
+assert.equal(autoSaved.mapping.mappingMethod,'AUTOMATIC_SHARED_MATCH_URN');
+const automatic=await loadWinbeastFeedConstructMapping(900,{execute});
 assert.equal(automatic.verified,true);
 assert.equal(automatic.mappingMethod,'AUTOMATIC_SHARED_MATCH_URN');
 assert.equal(automatic.commonMatchUrnId,'bc:match:998877');
