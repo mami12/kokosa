@@ -550,3 +550,20 @@ Ndryshimet vlejnë për raundet e reja me pagesë. Bonusët, raundet ekzistuese,
 ## Lojëra të shtuara me klientin origjinal — 2026-11-05
 
 Ice Fruits 6 Reels dhe Fortune Pyramid përdorin klientët e tyre origjinalë të dhënë nga përdoruesi. Për Ice Fruits përdoren linjat që shfaq klienti origjinal; bobinat, përputhja Wild/Scatter dhe tabela e pagesave vijnë nga burimi i fiksuar Slotopol. Për Fortune Pyramid të 20 linjat përputhen me Slotopol. Mos paraqit dy versionet e linjave të Ice Fruits si identike. Të dyja lojërat ofrojnë profile origjinale të verifikuara; nuk shfaqin RTP ose shpeshtësi arbitrare si të mbështetur. Portofoli, kufijtë e bastit, përparësia e agjentit, komisionet dhe historiku mbeten të mbrojtura.
+
+
+## Burimet kryesore për kronologjinë dhe verifikimin sportiv — 2026-12-05
+
+Ky udhëzim i shprehur nga përdoruesi përcakton hierarkinë e re të burimeve për futbollin dhe ka përparësi ndaj çdo përshkrimi më të vjetër që e trajton Zizobet si autoritet për kronologjinë ose verifikimin.
+
+- **Zizobet përdoret vetëm** për zbulimin/listimin e ndeshjeve, identitetin e ndeshjes në tabelën Kokosa, katalogun e tregjeve dhe kuotat.
+- **Winbeast dhe FeedConstruct janë burimet kryesore** për rezultatin live/final, orën/fazën e ndeshjes, statistikat dhe kronologjinë që përdoren për verifikim dhe shlyerje.
+- Mos përdor Zizobet Timeline, Zizobet Dashboard, numëruesit e tij ose statistikat e tij si provë zëvendësuese për kronologjinë apo shlyerjen. Mos bëj fallback te Zizobet kur Winbeast ose FeedConstruct mungon.
+- Lidhja e ndeshjeve duhet të bazohet në identifikues të përbashkët të verifikueshëm (p.sh. Winbeast `bc:match:<id>` me FeedConstruct `externalId`) dhe në përputhjen e ID-ve të ekipeve dhe orientimit home/away. Mos hamendëso ID ose anë të ekipeve.
+- FeedConstruct event rows përdorin `matchMemberId` dhe orën `HH:MM:SS`. Kodet e vëzhguara janë `1=Goal`, `2=Corner`, `3=Yellow Card`, `4=Red Card`, `5=Penalty`, `14=Shots On Target`, `19=Foul`. Penalty nuk është gol; shots on target dhe fouls nuk janë incidente për tregjet e golave/kornerëve/kartonëve.
+- Një rresht `Football_Full_Time_Result` nuk provon që ndeshja ka përfunduar. Nëse Winbeast tregon fazë `Half 1`/`Half 2` ose FeedConstruct `betInfo.isLive=true`, rezultati është live. Për shlyerje kërko status përfundimtar të qartë nga të dy burimet, rezultat të përputhur dhe kronologji të plotë e të pajtuar.
+- Kur mungon kronologjia e Winbeast, mungon mapping-u, ora e eventit ose ekziston mospërputhje, mos e shpall provën të verifikuar dhe mos shlyej automatikisht tregjet e varura nga kronologjia. Mbaji në pritje/verifikim manual derisa të ketë provë të vlefshme nga Winbeast + FeedConstruct. Mos fabriko evente, minuta, sekonda ose numra.
+- Ruaj vonesën minimale 5-minutëshe dhe rikontrollin para shlyerjes pas një ngjarjeje live. Kartoni `yellow_red_card` mbetet në verifikim manual për tregjet e kartonëve.
+- Kjo hierarki nuk autorizon ndryshim të frontend/UI/UX, tregjeve/kuotave, rregullave të kombinimit, bilanceve apo historikut financiar.
+
+**Gjendja e integrimit në momentin e këtij shënimi:** adapteri dhe testet për mapping-un, kodet e eventeve, orët dhe bllokimin e shlyerjes gjatë LIVE janë në zhvillim në PR #103. Përgjigjja e dhënë për Winbeast ndeshjen Elche Ilicitano – Real Murcia B nuk përmbante listë eventesh Winbeast; prandaj krahasimi i dy kronologjive dhe lidhja automatike me worker-in nuk deklarohen të përfunduara. Deri në integrimin e këtyre pjesëve, mungesa e provës nuk zëvendësohet me Zizobet.
