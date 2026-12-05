@@ -79,7 +79,7 @@ const request=async url=>{
     const parsed=new URL(url);
     assert.equal(parsed.searchParams.get('externalIds'),'998877',
       'FeedConstruct match discovery must use the shared external match ID filter');
-    data=[feedConstruct];
+    data=[{id:456,externalId:'998877',start_time:kickoff}];
   }
   else if(url==='https://sports.winbeast.com/api/v2/matches/123')data=winbeast;
   else if(url.startsWith('https://stats-web-api.feedconstruct.com/api/v1/matches/456?'))data=feedConstruct;
@@ -136,5 +136,5 @@ assert.equal(automatic.mappingMethod,'AUTOMATIC_SHARED_MATCH_URN');
 assert.equal(automatic.commonMatchUrnId,'bc:match:998877');
 assert.equal(automatic.winbeastMatchId,'123');
 assert.equal(automatic.feedConstructMatchId,'456');
-assert.equal(requests,6,'automatic mapping reuses verified Winbeast and FeedConstruct list records without unnecessary detail requests');
+assert.equal(requests,7,'automatic mapping uses filtered provider lists, avoids Winbeast detail when the list is complete, and fetches FeedConstruct details for orientation proof');
 console.log('Sporting provider mapping tests passed');
