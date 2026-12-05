@@ -102,8 +102,8 @@ async function terminateOwned(child,{graceful=false}={}){
  await wait(1000);
 }
 
-export async function prepareWindowsInstall({rootDir,env,run,log}){
- const npmCli=join(dirname(process.execPath),'node_modules','npm','bin','npm-cli.js');
+export async function prepareWindowsInstall({rootDir,env,run,log,
+ npmCli=join(dirname(process.execPath),'node_modules','npm','bin','npm-cli.js')}){
  if(!existsSync(npmCli))throw Error('npm was not found next to Node.js. Reinstall Node.js 24 LTS with npm selected.');
  const runtime=join(rootDir,'.runtime');
  const buildEnv={...env,PUPPETEER_SKIP_DOWNLOAD:'true'};
