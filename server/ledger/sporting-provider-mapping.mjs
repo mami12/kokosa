@@ -144,27 +144,27 @@ export async function registerWinbeastFeedConstructMapping(matchId,input,{
  return persistMapping(id,winbeastMatchId,feedConstructMatchId,winbeast,feedConstruct,{execute,actorId});
 }
 
-let listCache={expiresAt:0,winbeast:null,feedConstruct:null,flight:null};
-async function providerLists({request=fetch,winbeastHeaders={},feedConstructHeaders={},now=Date.now}={}){
- if(listCache.expiresAt>now()&&listCache.winbeast&&listCache.feedConstruct)
-  return {winbeast:listCache.winbeast,feedConstruct:listCache.feedConstruct};
- if(listCache.flight)return listCache.flight;
- const flight=Promise.all([
-  fetchWinbeastMatchList({request,headers:winbeastHeaders}),
-  fetchFeedConstructMatchList({request,headers:feedConstructHeaders})
- ]).then(([winbeast,feedConstruct])=>{
-  listCache={expiresAt:now()+30000,winbeast,feedConstruct,flight:null};
-  return listCache;
- }).catch(error=>{listCache={expiresAt:0,winbeast:null,feedConstruct:null,flight:null};throw error;});
- listCache.flight=flight;
+let winbeastListCache={expiresAt:0,payload:null,flight:null};
+async function winbeastMatchList({request=fetch,winbeastHeaders={},now=Date.now}={}){
+ if(winbeastListCache.expiresAt>now()&&winbeastListCache.payload)
+  return winbeastListCache.payload;
+ if(winbeastListCache.flight)return winbeastListCache.flight;
+ const flight=fetchWinbeastMatchList({request,headers:winbeastHeaders}).then(payload=>{
+  winbeastListCache={expiresAt:now()+30000,payload,flight:null};
+  return payload;
+ }).catch(error=>{
+  winbeastListCache={expiresAt:0,payload:null,flight:null};
+  throw error;
+ });
+ winbeastListCache.flight=flight;
  return flight;
 }
 async function discoverAndPersist(matchId,row,{
  execute=query,request=fetch,winbeastHeaders={},feedConstructHeaders={},now=Date.now
 }={}){
  if(!row?.home||!row?.away||!Number.isFinite(Date.parse(row.start_at??row.startAt??'')))return null;
- const lists=await providerLists({request,winbeastHeaders,feedConstructHeaders,now});
- const winbeastCandidates=providerMatchRows(lists.winbeast).map(normalizeWinbeastCandidate)
+ const winbeastList=await winbeastMatchList({request,winbeastHeaders,now});
+ const winbeastCandidates=providerMatchRows(winbeastList).map(normalizeWinbeastCandidate)
   .filter(candidate=>candidate.id!=null&&candidate.home&&candidate.away&&candidate.start);
  const selectedWinbeast=uniqueFixture(row,winbeastCandidates);
  if(!selectedWinbeast)return null;
@@ -173,7 +173,13 @@ async function discoverAndPersist(matchId,row,{
  const commonId=commonMatchId(winbeast?.urn_id);
  if(!commonId)return null;
  const kickoff=kickoffOf(extractStart(winbeast));
- const feedCandidates=providerMatchRows(lists.feedConstruct).map(normalizeFeedConstructCandidate)
+ // FeedConstruct rejects an unfiltered /matches request. Query only the
+ // record linked to Winbeast's shared match URN instead of downloading every
+ // competition/season and hoping to find the corresponding fixture.
+ const feedConstructMatches=await fetchFeedConstructMatchList(commonId,{
+  request,headers:feedConstructHeaders
+ });
+ const feedCandidates=providerMatchRows(feedConstructMatches).map(normalizeFeedConstructCandidate)
   .filter(candidate=>candidate&&candidate.id!=null&&candidate.externalId===commonId&&
    candidate.home&&candidate.away&&
    (!Number.isFinite(kickoffOf(candidate.start))||!Number.isFinite(kickoff)||
