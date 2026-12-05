@@ -246,16 +246,17 @@ try{
  ]){
   await run(`insert into app_match_event_fact
     (match_id,provider,provider_event_id,kind,team,minute,seconds,active)
-    values($1,'zizobet',$2,'corner',$3,$4,$5,true)`,
+    values($1,'winbeast-feedconstruct',$2,'corner',$3,$4,$5,true)`,
    [matchId,id,team,minute,seconds]);
  }
  await run(`insert into app_match_event_coverage
   (match_id,provider,kind,through_minute,count_home,count_away,complete,observed_at,confirmed_at)
-  values($1,'zizobet','corner',91,2,1,true,$2,$2)`,
+  values($1,'winbeast-feedconstruct','corner',91,2,1,true,$2,$2)`,
   [matchId,now]);
- await run('insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)',
-  [matchId,now]);
- const result={home_score:0,away_score:0};
+ const result={
+  source:'WINBEAST_FEEDCONSTRUCT',home_score:0,away_score:0,
+  corners_home:2,corners_away:1
+ };
  const contract=(kind,rest)=>({
   id:'00000000-0000-4000-8000-000000000001',
   match_id:matchId,live_contract:{version:1,kind,event:'corner',...rest}
