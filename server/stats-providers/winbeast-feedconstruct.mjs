@@ -286,8 +286,23 @@ export function reconcileProviderTimelines(winbeastEvents = [], feedConstructEve
     matched: common.map(key => ({ winbeast: byKeyA.get(key), feedconstruct: byKeyB.get(key) })),
     onlyWinbeast,
     onlyFeedConstruct,
-    // No provider-only event is silently injected into a synthetic timeline.
-    canonicalTimeline: status === 'MATCH' ? a : null
+    // Only events independently present in both sources enter the canonical
+    // timeline. FeedConstruct may enrich seconds when the primary row lacks them;
+    // no provider-only event is silently injected.
+    canonicalTimeline: status === 'MATCH' ? common.map(key => {
+      const primary = byKeyA.get(key), secondary = byKeyB.get(key);
+      const secondsSource = primary.seconds != null ? primary.source
+        : secondary.seconds != null ? secondary.source : null;
+      return {
+        ...primary,
+        seconds: primary.seconds ?? secondary.seconds ?? null,
+        secondsSource,
+        providerEventIds: {
+          winbeast: primary.providerEventId,
+          feedConstruct: secondary.providerEventId
+        }
+      };
+    }) : null
   };
 }
 
