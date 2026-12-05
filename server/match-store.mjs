@@ -77,6 +77,9 @@ export function upsert(rows) {
 
     const preserveSportingStatus=match.feed_status_source==='winbeast-feedconstruct'&&
       ['LIVE','FT'].includes(String(match.feed_status??'').toUpperCase());
+    const preservedSportingTimeline=preserveSportingStatus&&
+      match.raw?.eventTimelineSource==='winbeast-feedconstruct'&&
+      Array.isArray(match.raw?.eventTimeline)?match.raw.eventTimeline:null;
     for (const col of MATCH_COLUMNS) {
       if(preserveSportingStatus&&col==='service'&&row[col]==='PREMATCH')continue;
       if(preserveSportingStatus&&col==='status'){
@@ -91,7 +94,11 @@ export function upsert(rows) {
     if (!competitionOrder.has(phaseKey)) competitionOrder.set(phaseKey, at);
     match.competition_first_seen_at = competitionOrder.get(phaseKey);
     match.listing_stale = false;
-    match.raw = row.raw ?? {};
+    match.raw = {...(row.raw ?? {})};
+    if(preservedSportingTimeline){
+      match.raw.eventTimeline=preservedSportingTimeline;
+      match.raw.eventTimelineSource='winbeast-feedconstruct';
+    }
     match.active = true;
     match.last_seen_at = at;
     match.updated_at = at;
@@ -341,7 +348,7 @@ export function applyInfo(info) {
   // The board's event list is the verified WBFC chronology. Never store a
   // bookmaker Dashboard/Timeline as a sporting event feed.
   if(info.source==='WINBEAST_FEEDCONSTRUCT'&&Array.isArray(info.events)){
-    match.raw={...(match.raw??{}),eventTimeline:info.events};
+    match.raw={...(match.raw??{}),eventTimeline:info.events,eventTimelineSource:'winbeast-feedconstruct'};
   }
   if (Number.isFinite(info.enabledOddsCount)) match.odds_count = info.enabledOddsCount;
   if (info.stats && Object.keys(info.stats).length) match.stats = mergeTeamStats(match.stats,info.stats,{observedAt:at});
