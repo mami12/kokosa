@@ -188,8 +188,15 @@ export function normalizeProviderEvent(raw, source, options = {}) {
   const type = String(row.type ?? row.eventType ?? row.event_type ?? row.incidentType ??
     row.eventName ?? row.name ?? row.matchEventType?.name ?? row.matchEventType?.description ?? '').toLowerCase();
   const fcClock = source === 'FEEDCONSTRUCT' ? feedConstructClock(row.time) : null;
+  let feedConstructMinute = fcClock?.minute ?? null;
+  if (feedConstructMinute != null) {
+    const elapsed = Number(feedConstructMinute), periodId = Number(row.periodId);
+    if (periodId === 1 && elapsed > 45) feedConstructMinute = `45+${elapsed - 45}`;
+    else if (periodId === 2 && elapsed > 90) feedConstructMinute = `90+${elapsed - 90}`;
+  }
   const minuteRaw = row.minute ?? row.eventMinute ?? row.matchTime ??
-    row.matchMinute ?? row.clock ?? row.periodTime ?? (fcClock?.minute ?? row.time ?? null);
+    row.matchMinute ?? row.clock ?? row.periodTime ??
+    (source === 'FEEDCONSTRUCT' ? (feedConstructMinute ?? row.time ?? null) : row.time ?? null);
   const minute = normalizeMinute(minuteRaw);
   const member = options.memberMap?.byMatchMemberId?.[String(row.matchMemberId ?? '')] ?? null;
   const team = row.team ?? row.teamName ?? row.participant ??
