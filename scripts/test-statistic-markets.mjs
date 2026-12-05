@@ -254,7 +254,8 @@ const zizobetFinalCoverage=zizobetFinalTimeline.map(event=>({
  kind:event.type,complete:true,confirmed_at:at,
  count_home:event.type==='goal'?2:13,count_away:event.type==='goal'?1:0,
  card_colors_verified:true,provider_event_id:event.id,event_kind:event.type,
- team:event.team,minute:event.minute,seconds:event.seconds,phase:event.phase,
+ team:event.team,minute:event.minute,
+ seconds:Number(event.minute)*60+Number(event.seconds??0),phase:event.phase,
  card_color:event.cardColor??null
 }));
 const periodResult=await getResult(900,{
