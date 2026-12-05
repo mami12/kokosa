@@ -127,7 +127,7 @@ const zizoStatResult={source:'ZIZOBET',home_team:'Home',away_team:'Away',
  home_score:1,away_score:0,corners_home:null,corners_away:null,cards_home:null,cards_away:null,
  statistics:{},statistics_review_pending:false};
 const primaryColorResult=resolveSettlementStatistics({
- source:'ZIZOBET',statistics:{
+ source:'WINBEAST_FEEDCONSTRUCT',statistics:{
   yellow:{home:2,away:1},red:{home:1,away:0}
  },statistics_review:null
 });
@@ -182,9 +182,9 @@ assert.equal(gradeLine({...settledCornerOver,period:1},authoritativeCornerResult
  'first-half corner markets cannot use full-time totals');
 assert.equal(gradeLine({...settledCornerOver,market_name:'Next Corner',line:'',live_contract:null},authoritativeCornerResult),null,
  'next-corner markets still require event evidence');
-assert.equal(gradeStatisticLine(totalCards,fallbackResult),'WON');
-assert.equal(gradeStatisticLine(totalYellow,fallbackResult),'WON');
-assert.equal(gradeStatisticLine(totalRed,fallbackResult),'WON');
+assert.equal(gradeStatisticLine(totalCards,fallbackResult),'VOID');
+assert.equal(gradeStatisticLine(totalYellow,fallbackResult),'VOID');
+assert.equal(gradeStatisticLine(totalRed,fallbackResult),'VOID');
 assert.equal(hasRequiredSettlementEvidence(totalCards,fallbackResult),false);
 assert.equal(hasRequiredSettlementEvidence(totalYellow,fallbackResult),false);
 assert.equal(hasRequiredSettlementEvidence(totalRed,fallbackResult),false,
