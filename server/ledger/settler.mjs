@@ -64,6 +64,12 @@ import {
 import {marketEvidenceRequirement,pendingEvidenceReason as resolvePendingEvidenceReason} from './market-evidence-requirements.mjs';
 import {isCardSettlementMarket,hasYellowRedCardManualReview,matchHasYellowRedCardTimelineMarker,YELLOW_RED_CARD_MANUAL_REVIEW,yellowRedCardReviewExistsSql} from './card-manual-review.mjs';
 
+const chronologyDependentEventKinds=new Set([
+ 'sequence','race','last-event','window','window-total','interval-result','interval-leader',
+ 'nth-time','team-nth-time','window-first-event','lead-up','half-first-event',
+ 'half-last-event','half-race','half-next-event','half-parity','half-exact-count',
+ 'corner-comparison','card-comparison','interval-handicap','multi-corners'
+]);
 const legacyHandicapResult=(line,result)=>{
  const saved=line?.live_contract?.kind==='score-handicap'?line.live_contract:null;
  // Historical generic "Handicap" rows contain no proof whether a draw
@@ -2338,8 +2344,7 @@ export async function settleMatch(matchId) {
     const settlementSource=String(result?.source??'').toUpperCase();
     const requiresWinbeastEvidence=['goal','corner','card'].includes(
       String(settlementLine.live_contract?.event??''));
-    if(requiresWinbeastEvidence&&
-       !['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(settlementSource)){
+    if(requiresWinbeastEvidence&&settlementSource!=='WINBEAST_FEEDCONSTRUCT'){
       unresolved.push({line:settlementLine,result});
       continue;
     }
@@ -2381,6 +2386,11 @@ export async function settleMatch(matchId) {
        !(settlementLine.live_contract.kind==='half-parity'&&settlementLine.live_contract.event==='goal')&&
        SUPPORTED_FACT_KINDS.has(settlementLine.live_contract.kind)){
       status=await gradeStoredEventContract(settlementLine,result,{execute:query,canonicalState});
+      if(!['WON','LOST','VOID'].includes(status)&&
+         chronologyDependentEventKinds.has(String(settlementLine.live_contract.kind))){
+        unresolved.push({line:settlementLine,result});
+        continue;
+      }
     }
     if(!['WON','LOST','VOID'].includes(status)&&hasRequiredSettlementEvidence(settlementLine,result)){
       status=gradeLine(settlementLine,result);
