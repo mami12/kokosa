@@ -320,7 +320,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
   baseAwayScore:count(penaltyRow.base_away_score??penaltyRow.baseAwayScore)
  }:null;
  const source=String(result?.source??'').toUpperCase();
- const scoreConfirmed=validPair(ft)&&['ZIZOBET','ADMIN'].includes(source);
+ const scoreConfirmed=validPair(ft)&&['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(source);
  const penaltySource=String(penaltyRow?.source??'').toUpperCase();
  const penaltyBaselineValid=penaltySource!=='ZIZOBET'||
   count(penaltyRow?.base_home_score??penaltyRow?.baseHomeScore)===ft.home&&
