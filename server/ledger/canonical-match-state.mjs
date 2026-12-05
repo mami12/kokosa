@@ -197,11 +197,10 @@ export function buildCanonicalMatchState(matchId,data={}) {
  const storedHalfSource=String(storedHalf?.source??'').toUpperCase();
  const storedHalfConfirmed=storedHalf?.confirmed_at!=null||storedHalf?.confirmedAt!=null;
  const validStoredHalf=storedHalfConfirmed&&(
-  storedHalfSource==='ZIZOBET'||
-  storedHalfSource==='ZIZOBET_DASHBOARD'&&storedHalfProof.source==='zizobet-dashboard'
+  storedHalfSource==='WINBEAST_FEEDCONSTRUCT'&&storedHalfProof.source==='winbeast-feedconstruct'
  );
  const nativeResultHalf=validPair(pair(result?.half_home_score,result?.half_away_score))&&
-  ['ZIZOBET','ADMIN'].includes(resultSource);
+  ['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(resultSource);
  const halfHome=count(nativeResultHalf?result?.half_home_score:validStoredHalf
   ?storedHalf?.half_home_score??storedHalf?.home:null);
  const halfAway=count(nativeResultHalf?result?.half_away_score:validStoredHalf
