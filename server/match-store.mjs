@@ -360,8 +360,12 @@ export function applyInfo(info) {
     match.away_score = info.awayScore;
     match.score_at = at;
   }
-  if (acceptDashboard && Array.isArray(info.periodsScore) && info.periodsScore.length)
+  if (incomingWinbeastClock && !existingWinbeastClock) {
+    match.periods_score = Array.isArray(info.periodsScore) && info.periodsScore.length
+      ? info.periodsScore : null;
+  } else if (acceptDashboard && Array.isArray(info.periodsScore) && info.periodsScore.length) {
     match.periods_score = info.periodsScore;
+  }
   if (incomingWinbeastClock && !existingWinbeastClock) {
     // Drop a kickoff-derived half/full-time label when Winbeast has not
     // provided its own phase yet. Its own status/phase is the only authority.
