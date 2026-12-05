@@ -175,9 +175,9 @@ async function discoverAndPersist(matchId,row,{
  const kickoff=kickoffOf(extractStart(winbeast));
  const feedCandidates=providerMatchRows(lists.feedConstruct).map(normalizeFeedConstructCandidate)
   .filter(candidate=>candidate&&candidate.id!=null&&candidate.externalId===commonId&&
-   candidate.home&&candidate.away&&candidate.start&&
-   Number.isFinite(kickoffOf(candidate.start))&&Number.isFinite(kickoff)&&
-   Math.abs(kickoffOf(candidate.start)-kickoff)<=6*60*60*1000);
+   candidate.home&&candidate.away&&
+   (!Number.isFinite(kickoffOf(candidate.start))||!Number.isFinite(kickoff)||
+    Math.abs(kickoffOf(candidate.start)-kickoff)<=6*60*60*1000));
  if(feedCandidates.length!==1)return null;
  const feedConstructId=String(feedCandidates[0].id);
  const feedConstruct=await fetchFeedConstructMatch(feedConstructId,{request,headers:feedConstructHeaders});
