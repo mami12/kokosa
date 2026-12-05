@@ -410,7 +410,7 @@ export async function fetchWinbeastMatchList(options = {}) {
 
 export async function fetchWinbeastMatch(providerMatchId, options = {}) {
   const id = String(providerMatchId ?? '').trim();
-  if (!/^\\d+$/.test(id)) throw new Error('WINBEAST_MATCH_ID_REQUIRED');
+  if (!/^\d+$/.test(id)) throw new Error('WINBEAST_MATCH_ID_REQUIRED');
   return fetchJson(`${WINBEAST}/matches/${encodeURIComponent(id)}`, options);
 }
 
@@ -420,14 +420,14 @@ export async function fetchFeedConstructMatchList(options = {}) {
 }
 export async function fetchFeedConstructMatch(providerMatchId, options = {}) {
   const id = String(providerMatchId ?? '').trim();
-  if (!/^\\d+$/.test(id)) throw new Error('FEEDCONSTRUCT_MATCH_ID_REQUIRED');
+  if (!/^\d+$/.test(id)) throw new Error('FEEDCONSTRUCT_MATCH_ID_REQUIRED');
   return fetchJson(`${FEEDCONSTRUCT}/matches/${id}?${feedConstructMatchIncludes}`, options);
 }
 
 /** Fetch FeedConstruct match details, event chronology and stats by its mapped ID. */
 export async function fetchFeedConstructEvidence(providerMatchId, options = {}) {
   const id = String(providerMatchId ?? '').trim();
-  if (!/^\\d+$/.test(id)) throw new Error('FEEDCONSTRUCT_MATCH_ID_REQUIRED');
+  if (!/^\d+$/.test(id)) throw new Error('FEEDCONSTRUCT_MATCH_ID_REQUIRED');
   const [match, events, stats] = await Promise.all([
     fetchFeedConstructMatch(id, options),
     fetchJson(`${FEEDCONSTRUCT}/matches/${id}/events?languageId=1`, options),
