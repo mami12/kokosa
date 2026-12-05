@@ -70,6 +70,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/test-winbeast-feedconstruct-evidence.mjs
+      - run: node --check server/ledger/sporting-provider-mapping.mjs && node scripts/test-sporting-provider-mapping.mjs
       - run: node scripts/test-feed-delivery.mjs
       - run: npm run test:settlement-focused
       - run: node scripts/test-live-contract-backfill.mjs && node scripts/test-zizobet-watchdog.mjs
