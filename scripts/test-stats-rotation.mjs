@@ -18,10 +18,10 @@ async function harness({env={},rows=[row()],stats=()=>totals,override=()=>null,e
  const loadedFinal=[];
  const request=async(value,options)=>{
   const url=new URL(value),path=url.pathname;
-  const provider=url.host==='sports.bzzoiro.com'?'bsd':url.host==='worldcup26.ir'?'worldcup26':url.host==='sportapi.ai'?'sportapi':url.host==='api.goal-api.com'?'goalapi':'apifootball';
-  const call={provider,path,url,at};calls.push(call);
   assert.ok(options.signal,'every HTTP request has a timeout');
   if(url.host==='sports.winbeast.com')return json({matches:[]});
+  const provider=url.host==='sports.bzzoiro.com'?'bsd':url.host==='worldcup26.ir'?'worldcup26':url.host==='sportapi.ai'?'sportapi':url.host==='api.goal-api.com'?'goalapi':'apifootball';
+  const call={provider,path,url,at};calls.push(call);
   const custom=await override(call);if(custom)return custom;
   const all=[...matches.values()],id=Number(path.match(/(?:events|fixtures)\/(\d+)/)?.[1]??url.searchParams.get('fixture')??url.searchParams.get('id')),match=matches.get(id);
   const fixture=r=>({id:r.match_id,home_team:r.home,away_team:r.away,event_date:r.start_at,kickoff_utc:r.start_at,homeTeamName:r.home,awayTeamName:r.away,kickoffUtc:r.start_at,
