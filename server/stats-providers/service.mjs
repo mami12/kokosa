@@ -500,7 +500,9 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    if(!force&&Number(previous.nextPollAt)>currentTime)
     return {cached:true,status:previous.evidence?.status??'NO_SNAPSHOT'};
    const mapping=await loadWinbeastFeedConstructMapping(id,{
-    execute:runQuery,loadMatch:async()=>row
+    execute:runQuery,loadMatch:async()=>row,request,
+    winbeastHeaders:env.WINBEAST_API_KEY?{Authorization:'Bearer '+String(env.WINBEAST_API_KEY)}:{},
+    feedConstructHeaders:env.FEEDCONSTRUCT_API_KEY?{'X-API-Key':String(env.FEEDCONSTRUCT_API_KEY)}:{}
    });
    if(!mapping){
     health.providers.winbeastFeedConstruct={...(health.providers.winbeastFeedConstruct??{}),
@@ -1502,7 +1504,6 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   const after=Number(cursorState?.matchId??0);
   const fetchBatch=async cursor=>(await runQuery(
    "select distinct l.match_id from app_ticket_line l join app_ticket t on t.id=l.ticket_id "+
-   "join app_sporting_provider_mapping m on m.match_id=l.match_id and m.verified=true "+
    "where l.status='PENDING' and t.status='PENDING' and l.match_id>$1 "+
    "order by l.match_id limit $2",[cursor,batchSize])).rows;
   // Round-robin by the last processed fixture. If the tail is exhausted,
