@@ -4,6 +4,7 @@ import { normalizeProviderEvent, reconcileProviderTimelines, buildDualSourceEvid
   fetchFeedConstructEvidence, summarizeFeedConstructTimeline, winbeastMatchIsLive,
   feedConstructMatchIsLive, winbeastMatchIsFinished, feedConstructMatchIsFinished
 } from '../server/stats-providers/winbeast-feedconstruct.mjs';
+import {isVerifiedWinbeastFeedConstructEvidence} from '../server/ledger/event-evidence.mjs';
 
 const goal = { type: 'goal', minute: '90+3', team: 'Home FC', playerName: 'Player A' };
 const corner = { type: 'corner', minute: '90+5', team: 'Away FC' };
