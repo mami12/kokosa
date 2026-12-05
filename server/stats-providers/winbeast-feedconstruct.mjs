@@ -422,6 +422,9 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     && String(scoreA.away ?? scoreA.awayScore) === String(scoreB.away ?? scoreB.awayScore);
   if (!scoreMatches) return { status: 'FINAL_SCORE_MISMATCH', settlementEligible: false, scoreA, scoreB };
   const winbeastEvents = providerEventRows(winbeast.events ?? winbeast.timeline ?? winbeastMatch?.matchEvents ?? []);
+  const feedConstructEventListAvailable =
+    Array.isArray(feedConstruct.events)||Array.isArray(feedConstruct.timeline)||
+    Array.isArray(feedConstructMatch?.matchEvents);
   const feedConstructEvents = providerEventRows(feedConstruct.events ?? feedConstruct.timeline ?? feedConstructMatch?.matchEvents ?? []);
   if (!memberMap?.verified) return { status: 'FIXTURE_IDENTITY_MISMATCH', settlementEligible: false };
   const winbeastLive = winbeastMatchIsLive(winbeastMatch);
@@ -473,7 +476,7 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
       player: event.player ?? null
     };
   }) ?? [];
-  const timelineRowsVerified = canonicalTimeline.length > 0 &&
+  const timelineRowsVerified = feedConstructEventListAvailable &&
     !hasDuplicateFeedIds && unclockedFeedEvents.length === 0 &&
     canonicalTimeline.every(event => event.id && ['home','away'].includes(event.team) &&
       Number.isSafeInteger(event.minute) && event.minute >= 0 &&
@@ -545,6 +548,7 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     coverage: verified ? { cornersThrough: 91, cardsThrough: 91, goalsThrough: 91 } : {},
     hasYellowRed,
     cardColorsVerified,
+    feedConstructEventListAvailable,
     timeline: { ...(comparison ?? { status: timelineRowsVerified ? 'FEEDCONSTRUCT_PRIMARY' : 'INCOMPLETE' }),
       canonicalTimeline },
     reconciliation: comparison ?? {
