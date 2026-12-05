@@ -10,7 +10,7 @@ import {pool} from '../db.mjs';
  * aggregate counts or from an API's unrelated player IDs.
  */
 export const HISTORICAL_GOAL_PROVIDERS=new Set([
- 'apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet'
+ 'apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet','winbeast-feedconstruct'
 ]);
 
 export function validateHistoricalGoals(payload){
@@ -18,6 +18,9 @@ export function validateHistoricalGoals(payload){
  if(!HISTORICAL_GOAL_PROVIDERS.has(provider)||
     payload?.complete!==true||payload?.final!==true||
     payload?.goalsAvailable!==true||!Array.isArray(payload.events))return null;
+ if(provider==='winbeast-feedconstruct'&&
+    (payload.identityVerified!==true||payload.scoreVerified!==true||
+     payload.matchStatus!=='FINISHED'))return null;
  const score=value=>value!=null&&value!==''&&Number.isSafeInteger(Number(value))&&
     Number(value)>=0&&Number(value)<=99?Number(value):null;
  const home=score(payload.homeScore),away=score(payload.awayScore);
