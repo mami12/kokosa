@@ -230,16 +230,39 @@ const halfStats={
  offsides:{home:1,away:0},corners:{home:6,away:0},
  yellow:{home:1,away:1},red:{home:0,away:0},cards:{home:1,away:1}
 };
+const periodGoals=[
+ {id:'verified-goal-1',type:'goal',team:'home',minute:17,seconds:30,phase:'first-half'},
+ {id:'verified-goal-2',type:'goal',team:'home',minute:31,seconds:12,phase:'first-half'},
+ {id:'verified-goal-3',type:'goal',team:'away',minute:83,seconds:15,phase:'second-half'}
+];
+const periodCorners=Array.from({length:13},(_,index)=>({
+ id:'verified-corner-'+(index+1),type:'corner',team:'home',
+ minute:index+4,seconds:(index+4)*60+10,phase:index<6?'first-half':'second-half'
+}));
 const periodEvidence={
  source:'winbeast-feedconstruct',dualSourceVerified:true,mappingVerified:true,
  complete:true,reconciliation:{status:'MATCH'},matchStatus:'FINISHED',zizobetReconciled:true,
- events:[{id:'verified-goal-1',type:'goal',team:'home',minute:17,seconds:30}]
+ score:{home:2,away:1},
+ counts:{corner:{home:13,away:0},card:{home:1,away:1},yellow:{home:1,away:1},red:{home:0,away:0}},
+ events:[...periodGoals,...periodCorners],hasYellowRed:false
 };
+const zizobetFinalTimeline=[
+ ...periodGoals.map(event=>({...event,source:'zizobet'})),
+ ...periodCorners.map(event=>({...event,source:'zizobet'}))
+];
+const zizobetFinalCoverage=zizobetFinalTimeline.map(event=>({
+ kind:event.type,complete:true,confirmed_at:at,
+ count_home:event.type==='goal'?2:13,count_away:event.type==='goal'?1:0,
+ card_colors_verified:true,provider_event_id:event.id,event_kind:event.type,
+ team:event.team,minute:event.minute,seconds:event.seconds,phase:event.phase,
+ card_color:event.cardColor??null
+}));
 const periodResult=await getResult(900,{
  execute:async sql=>{
   if(sql.startsWith('select * from app_match_result'))
    return {rows:[{...zizoFinalStats,source:'WINBEAST_FEEDCONSTRUCT',corners_home:13,corners_away:0}]};
   if(sql.includes('from app_stat_review'))return {rows:[]};
+  if(sql.includes('from app_match_event_coverage c'))return {rows:zizobetFinalCoverage};
   if(sql.includes('from app_match_half_result'))return {rows:[{
     source:'WINBEAST_FEEDCONSTRUCT',half_home_score:1,half_away_score:0,
     first_seen_at:at,confirmed_at:at,statistics:halfStats
