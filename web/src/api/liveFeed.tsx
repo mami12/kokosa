@@ -518,9 +518,13 @@ export function LiveFeedProvider({ children }: { children: ReactNode }) {
 
       const at = info.at ?? info.updated_at ?? '';
       const clockAt = info.clock_at ? new Date(info.clock_at).toISOString() : undefined;
-      const rawClock = info.match_time_ms ?? info.matchTimeMs;
+      const winbeastClock = String(info.feed_status_source ?? '').toLowerCase() === 'winbeast-feedconstruct' ||
+        info.source === 'WINBEAST_FEEDCONSTRUCT';
+      // Never use a Zizobet/legacy clock fallback once Winbeast owns the
+      // fixture, and never add browser/server elapsed time to its snapshot.
+      const rawClock = winbeastClock ? info.match_time_ms : (info.match_time_ms ?? info.matchTimeMs);
       const clock = rawClock == null ? NaN : Number(rawClock) +
-        (clockAt ? Math.max(0, timestamp(at) - timestamp(clockAt)) : 0);
+        (!winbeastClock && clockAt ? Math.max(0, timestamp(at) - timestamp(clockAt)) : 0);
       const minute = Number.isFinite(clock) ? Math.floor(clock / 60000) : undefined;
       const second = Number.isFinite(clock) ? Math.floor((clock % 60000) / 1000) : undefined;
       const patch = compact({
