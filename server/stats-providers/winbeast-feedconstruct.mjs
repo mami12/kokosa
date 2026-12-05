@@ -436,7 +436,7 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     feedConstructMemberMap: memberMap, teamNames
   });
   const canonicalTimeline = timeline.canonicalTimeline?.map(event => {
-    const added = String(event.minute ?? '').match(/^(\d{1,3})\\+(\d{1,2})$/);
+    const added = String(event.minute ?? '').match(/^(\d{1,3})\+(\d{1,2})$/);
     return {
       ...event,
       type: event.event,
