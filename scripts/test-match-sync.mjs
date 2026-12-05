@@ -128,9 +128,9 @@ try {
   assert.ok(new Date(phaseOnly.feed_status_at)>new Date(at(1)));
   assert.equal(new Date(phaseOnly.score_at).toISOString(),at(1),'phase-only update cannot freshen the old score');
   assert.ok(phaseOnly.updated_at,'DB match-info output retains capture ordering data');
-  await sql.query(`insert into matches(match_id,sport_id,home,away,service,start_at,tournament_id,category_slug)
-    values(8,18,'Earlier','Fixture','LIVE',now()-interval '1 hour',1,'other'),
-          (9,18,'Selected','Fixture','LIVE',now(),2,'chosen')`);
+  await sql.query(`insert into matches(match_id,sport_id,home,away,service,start_at,tournament_id,category_slug,competition_rank)
+    values(8,18,'Earlier','Fixture','LIVE',now()-interval '1 hour',1,'other',10),
+          (9,18,'Selected','Fixture','LIVE',now(),2,'chosen',10)`);
   assert.equal((await db.getMatches({limit:1,tournamentId:'2',league:'chosen',sportId:'18'}))[0].match_id,9,'SQL filters selected competition before global limit');
   assert.deepEqual(await db.getMatches({limit:1,sportId:'99'}),[]);
   store.clear();store.upsert([{...row,sport_id:18}]);
