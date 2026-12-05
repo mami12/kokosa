@@ -465,10 +465,10 @@ assert.deepEqual(elcheLiveEvidence.counts, {
   red: { home: 0, away: 0 }
 });
 assert.deepEqual(elcheLiveEvidence.dashboard.stats, {
-  home: { corners: 1, yellow: 2, red: 0 },
-  away: { corners: 1, yellow: 1, red: 0 }
-}, 'When Winbeast omits counters, the dashboard receives corner/card counts from the verified FeedConstruct chronology');
-assert.equal(elcheLiveEvidence.dashboard.statsSource,'WINBEAST+FEEDCONSTRUCT_TIMELINE');
+  home: {},
+  away: {}
+}, 'FeedConstruct chronology must never be converted into Winbeast dashboard statistics');
+assert.equal(elcheLiveEvidence.dashboard.statsSource,null);
 
 // A final decision requires explicit FT from BOTH providers and matching, clocked timelines.
 const finishedWinbeast = {
@@ -579,5 +579,24 @@ await dashboardOnlyService.tick();
 assert.equal(boardDiscoveryCalls,1,
  'Winbeast + FeedConstruct live dashboard discovery is not ticket-scoped and is not disabled with supplemental stats');
 assert.equal(dashboardOnlyService.health().sportingEvidenceEnabled,true);
+
+// Winbeast-only dashboard snapshots remain available when the
+// FeedConstruct mapping does not exist. No FeedConstruct values are required.
+const winbeastOnlyNoMapping=buildDualSourceEvidence({
+ mappingVerified:true,
+ winbeast:{
+  ...elcheWinbeast,
+  statistics:{clock:{match_time:'29:49'},total_score:{home:1,away:1},
+   home:{corners:3,yellowCards:1},away:{corners:2,yellowCards:2}}
+ },
+ feedConstruct:null
+});
+assert.equal(winbeastOnlyNoMapping.dashboard.matchStatus,'LIVE');
+assert.equal(winbeastOnlyNoMapping.dashboard.score.home,1);
+assert.deepEqual(winbeastOnlyNoMapping.dashboard.stats,{
+ home:{corners:3,yellow:1},away:{corners:2,yellow:2}
+});
+assert.equal(winbeastOnlyNoMapping.mappingVerified,false);
+assert.equal(winbeastOnlyNoMapping.settlementEligible,false);
 
 console.log('Winbeast + FeedConstruct evidence adapter tests passed');
