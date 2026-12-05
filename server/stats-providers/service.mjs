@@ -536,7 +536,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    // the verified-live settlement gate cannot use it for a payout.
    const canPublishLive=evidence.matchStatus==='LIVE'&&
     evidence.mappingVerified===true&&evidence.scoreVerified===true&&
-    Number.isFinite(evidence.clock);
+    (Number.isFinite(evidence.clock)||(evidence.events??[]).length>0);
    // A verified second-half/half-time provider phase closes the first-half
    // betting scope. Reconstruct HT only from FeedConstruct goals with explicit
    // period IDs; never infer the cutoff from a final score or a minute alone.
@@ -605,7 +605,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      matchId:Number(id),
      mappingVerified:true,scoreVerified:true,
      timelineComplete:evidence.timelineComplete===true,
-     clock:Number(evidence.clock),phase:evidence.phase??null,
+     clock:Number.isFinite(evidence.clock)?Number(evidence.clock):null,phase:evidence.phase??null,
      ended:false,observedAt:evidence.observedAt,
      correctionRevision:liveRevision,
      teams:{
@@ -620,7 +620,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      cardColorsVerified,
      hasYellowRed:evidence.hasYellowRed===true,
      yellowRedCardManualReview:evidence.hasYellowRed===true,
-     coverage:evidence.timelineComplete===true?{
+     coverage:evidence.timelineComplete===true&&Number.isFinite(evidence.clock)?{
       goalThrough:Number(evidence.clock),
       cornerThrough:Number(evidence.clock),
       cardThrough:Number(evidence.clock)
