@@ -44,12 +44,9 @@ const millis=value=>{
  return Number.isFinite(n)?n:NaN;
 };
 export function primaryLiveDecision(contract,frame){
- if(!contract||!frame)return null;
- const dashboard=frame.source==='zizobet-dashboard'&&frame.dashboardObservation===true;
- if(frame.source!=='zizobet'&&!dashboard)return null;
- // FeedConstruct supplies the event chronology for every live decision. The
- // accepted quote baseline prevents pre-purchase events from winning a new bet.
- const timed=['window','window-total','nth-time'].includes(contract.kind)&&contract.entryBaseline!=null;
+ if(!contract||!frame||frame.source!=='winbeast-feedconstruct'||
+    frame.mappingVerified!==true||frame.scoreVerified!==true||
+    frame.timelineComplete!==true||frame.hasYellowRed===true)return null;
  const timeline=gradeLiveContract(contract,frame,{ended:frame.ended===true});
  const delta=gradeFromAcceptedCounters(contract,frame);
  if(timeline&&delta&&timeline!==delta)return null;
