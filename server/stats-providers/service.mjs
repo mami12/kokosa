@@ -18,7 +18,7 @@ import {
  buildWinbeastDashboardSnapshot
 } from './winbeast-feedconstruct.mjs';
 import {
- loadWinbeastFeedConstructMapping,findWinbeastLiveBoardMatch
+ loadWinbeastFeedConstructMapping,findWinbeastLiveBoardMatch,findWinbeastMatchForFixture
 } from '../ledger/sporting-provider-mapping.mjs';
 import {persistHalfTimeCandidate} from '../ledger/halftime-results.mjs';
 const query=async(...a)=>(await import('../db.mjs')).query(...a);
@@ -490,7 +490,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   ])
  });
  async function pollWinbeastFeedConstructEvidence(row,{force=false}={}){
-  if(!enabled()||!row)return {skipped:'DISABLED'};
+  if(!sportingEnabled()||!row)return {skipped:'DISABLED'};
   const id=String(row.match_id??row.id??'');
   if(!/^\d+$/.test(id))return {skipped:'INVALID_MATCH_ID'};
   if(sportingFlights.has(id))return sportingFlights.get(id);
@@ -503,21 +503,21 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     return {cached:true,status:previous.evidence?.status??'NO_SNAPSHOT'};
    // These Winbeast and FeedConstruct REST endpoints are public; do not
    // attach widget, websocket or stale API credentials to ordinary HTTP GETs.
-   const mapping=await loadWinbeastFeedConstructMapping(id,{
-    execute:runQuery,loadMatch:async()=>row,request,autoDiscover:request===fetch
-   });
-   if(!mapping){
-    health.providers.winbeastFeedConstruct={...(health.providers.winbeastFeedConstruct??{}),
-     lastError:'SPORTING_PROVIDER_MAPPING_REQUIRED',lastMatchId:id};
-    await write(key,{...previous,nextPollAt:currentTime+60000,mappingConfigured:false});
-    return {skipped:'SPORTING_PROVIDER_MAPPING_REQUIRED'};
-   }
-   // The live Winbeast board is the dashboard source. Its filtered list is
-   // shared/cached across all matches; do not make a detail request per fixture.
-   const [boardResult,timelineResult]=await Promise.allSettled([
-    findWinbeastLiveBoardMatch(mapping.winbeastMatchId,{request}),
-    fetchFeedConstructEvidence(mapping.feedConstructMatchId,{request})
-   ]);
+   let mapping=null,mappingError=null;
+   try{
+    mapping=await loadWinbeastFeedConstructMapping(id,{
+     execute:runQuery,loadMatch:async()=>row,request,autoDiscover:request===fetch
+    });
+   }catch(error){mappingError=error;}
+   // Resolve Winbeast independently: the dashboard must not wait for a
+   // FeedConstruct mapping or be blocked by a FeedConstruct outage.
+   const boardPromise=mapping
+    ?findWinbeastLiveBoardMatch(mapping.winbeastMatchId,{request})
+    :findWinbeastMatchForFixture(row,{request});
+   const timelinePromise=mapping
+    ?fetchFeedConstructEvidence(mapping.feedConstructMatchId,{request})
+    :Promise.resolve(null);
+   const [boardResult,timelineResult]=await Promise.allSettled([boardPromise,timelinePromise]);
    let winbeast=boardResult.status==='fulfilled'?boardResult.value:null;
    let boardSnapshot=buildWinbeastDashboardSnapshot(winbeast);
    // Use /matches/{id} only if the live list omits the actual Winbeast clock
@@ -564,19 +564,19 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     providerSource:'WINBEAST_MATCH_LIST',providerEndpoint:'/api/v2/matches'
    });
    const feedConstruct=timelineResult.status==='fulfilled'?timelineResult.value:null;
-   const feedConstructError=timelineResult.status==='rejected'?timelineResult.reason:null;
+   const feedConstructError=timelineResult.status==='rejected'?timelineResult.reason:mappingError;
    const mappedMember=(side)=>({
-    matchMemberId:String(mapping[side]?.feedConstructMemberId??''),
-    teamId:String(mapping[side]?.feedConstructTeamId??''),
-    externalTeamId:String(mapping[side]?.feedConstructTeamId??''),
-    name:String(mapping[side]?.feedConstruct??''),
+    matchMemberId:String(mapping?.[side]?.feedConstructMemberId??''),
+    teamId:String(mapping?.[side]?.feedConstructTeamId??''),
+    externalTeamId:String(mapping?.[side]?.feedConstructTeamId??''),
+    name:String(mapping?.[side]?.feedConstruct??''),
     side
    });
    const mappedHome=mappedMember('home'),mappedAway=mappedMember('away');
    const feedConstructMemberMap={
     verified:Boolean(mappedHome.matchMemberId&&mappedAway.matchMemberId&&
      mappedHome.name&&mappedAway.name&&mapping.commonMatchUrnId),
-    commonMatchUrnId:mapping.commonMatchUrnId,
+    commonMatchUrnId:mapping?.commonMatchUrnId??null,
     home:mappedHome,away:mappedAway,
     byMatchMemberId:{
      [mappedHome.matchMemberId]:mappedHome,
@@ -592,8 +592,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     winbeast:String(mapping.winbeastMatchId),
     feedConstruct:String(mapping.feedConstructMatchId)
    };
-   evidence.mappingVerified=true;
-   evidence.mapping=mapping;
+   evidence.mappingConfigured=Boolean(mapping);
+   evidence.mapping=mapping??null;
    evidence.observedAt=new Date(currentTime).toISOString();
    const signature=sportingSignature(evidence);
    const liveRevision=previous.liveSignature===signature
@@ -602,6 +602,10 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    // Publish the live chronology for display even when its event list is
    // temporarily incomplete. The frame carries timelineComplete=false, so
    // the verified-live settlement gate cannot use it for a payout.
+   const dashboardHasFacts=Boolean(evidence.dashboard?.score)||
+    Number.isFinite(evidence.dashboard?.clock)||
+    ['home','away'].some(side=>Object.keys(evidence.dashboard?.stats?.[side]??{}).length>0);
+   const canPublishDashboard=['LIVE','FINISHED'].includes(evidence.dashboard?.matchStatus)&&dashboardHasFacts;
    const canPublishLive=evidence.matchStatus==='LIVE'&&
     evidence.mappingVerified===true&&evidence.winbeastScoreVerified===true&&
     (Number.isFinite(evidence.clock)||(evidence.events??[]).length>0);
@@ -719,8 +723,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const firstFinalAt=isFinal
     ?(sameFinal?Number(previous.finalFirstSeenAt)||currentTime:currentTime):null;
    const cache={
-    mappingConfigured:true,
-    mappingVerified:true,
+    mappingConfigured:Boolean(mapping),
+    mappingVerified:evidence.mappingVerified===true,
     evidence,
     liveSignature:signature,
     liveCorrectionRevision:liveRevision,
@@ -737,8 +741,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    await write(key,cache);
    // Publish verified Winbeast score/status and FeedConstruct chronology to
    // the live match store. Zizobet remains fixture/market/odds only.
-   if(evidence.mappingVerified===true&&evidence.winbeastScoreVerified===true&&
-      ['LIVE','FINISHED'].includes(evidence.matchStatus)){
+   if(canPublishDashboard){
     const priorEvents=Array.isArray(previous.evidence?.events)?previous.evidence.events:null;
     const priorIds=new Set((priorEvents??[]).map(event=>String(event.id??'')));
     const newEvents=priorEvents?(evidence.events??[]).filter(event=>
@@ -765,7 +768,10 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      (/^(?:SPORTING|FEEDCONSTRUCT)_[A-Z0-9_]+$/.test(String(feedConstructError?.message??''))?
       String(feedConstructError.message):'FEEDCONSTRUCT_TIMELINE_UNAVAILABLE'):null,
     eventCount:Array.isArray(evidence.events)?evidence.events.length:0,
-    mappingVerified:true
+    mappingVerified:evidence.mappingVerified===true,
+    mappingConfigured:Boolean(mapping),
+    winbeastStats:evidence.dashboard?.stats??null,
+    timelineAvailable:Boolean(mapping)&&timelineResult.status==='fulfilled'
    };
    if(!isFinal||currentTime-firstFinalAt<sportingFinalWaitMs()||
       previous.committedSignature===signature)return {status:evidence.status,events:evidence.events?.length??0,finalReady:false};
