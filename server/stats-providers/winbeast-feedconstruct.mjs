@@ -858,6 +858,7 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     phase,
     phaseLabel,
     timelineSource: 'FEEDCONSTRUCT',
+    feedConstructAvailable: feedConstructEventListAvailable,
     scoreVerificationSource: 'WINBEAST+FEEDCONSTRUCT',
     timelineConfirmed: timelineRowsVerified && !winbeastLive && !feedConstructLive,
     score: scoreA ? {
