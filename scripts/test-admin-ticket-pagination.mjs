@@ -30,17 +30,17 @@ const ui=readFileSync(new URL('../web/src/components/Admin/ManualReviewQueue.tsx
 const admin=readFileSync(new URL('../server/ledger/admin.mjs',import.meta.url),'utf8');
 assert.match(ui,/const activeNotices = items\.filter\(item=>item\.notificationActive\)\.length;/,
  'The top summary counts every grouped audit ticket, not only the 48-hour alert subset');
-assert.match(admin,/from app_match_event_fact f[\s\S]*?f\.active=true/,
- 'The all-ticket endpoint loads verified active event facts for each ticketed match');
-assert.match(admin,/from app_zizobet_match_incident z[\s\S]*?z\.active=true/,
- 'The all-ticket endpoint also exposes archived Zizobet events that are not yet verified');
+assert.match(admin,/from app_match_event_fact f[\s\S]*?f\.provider='winbeast-feedconstruct'[\s\S]*?f\.active=true/,
+ 'The all-ticket endpoint loads only active Winbeast + FeedConstruct chronology facts');
+assert.doesNotMatch(admin,/from app_zizobet_match_incident z/,
+ 'Archived Zizobet incidents are not mixed into the canonical ticket chronology');
 assert.match(admin,/attachTicketMatchEvidence\(tickets,/,
  'The all-ticket response attaches fixture evidence through the shared match-evidence helper');
 const evidenceTickets=[
  {id:'one',lines:[{matchId:'77'},{matchId:'77'}]},
  {id:'two',lines:[{matchId:'77'}]},
 ];
-const sharedTimeline=[{id:'goal-1',kind:'goal',minute:12}];
+const sharedTimeline=[{id:'goal-1',provider:'winbeast-feedconstruct',kind:'goal',minute:12}];
 const sharedDashboard=[{id:1,observationType:'event',kind:'goal',status:'confirmed-by-final-result'}];
 attachTicketMatchEvidence(evidenceTickets,{
  coverageByMatch:new Map([['77',[{kind:'goal',provider:'zizobet-dashboard',dashboardCountComplete:true}]]]),
