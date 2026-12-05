@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { normalizeProviderEvent, reconcileProviderTimelines, buildDualSourceEvidence, providerEventRows, resolveProviderMapping, resolveFeedConstructMemberMap, feedConstructMatchStatistics, feedConstructScore } from '../server/stats-providers/winbeast-feedconstruct.mjs';
+import { normalizeProviderEvent, reconcileProviderTimelines, buildDualSourceEvidence, providerEventRows, resolveProviderMapping, resolveFeedConstructMemberMap, feedConstructMatchStatistics, feedConstructScore, fetchFeedConstructEvidence } from '../server/stats-providers/winbeast-feedconstruct.mjs';
 
 const goal = { type: 'goal', minute: '90+3', team: 'Home FC', playerName: 'Player A' };
 const corner = { type: 'corner', minute: '90+5', team: 'Away FC' };
@@ -70,6 +70,66 @@ const fcGoalWithoutClock = {
   id: 348728321, time: '00:00:00', matchMemberId: 7293738,
   matchEventType: { name: 'Goal', description: 'Football Goal' }, value: 1
 };
+
+const sampleGoal = normalizeProviderEvent({
+  id: 265444062,
+  matchId: 3653170,
+  time: '00:17:45',
+  matchMemberId: 7293737,
+  periodId: 1,
+  matchEventTypeId: 1,
+  matchEventType: { id: 1, description: 'Football Goal', name: 'Goal', abbreviation: 'G' }
+}, 'FEEDCONSTRUCT', { memberMap });
+assert.equal(sampleGoal.event, 'goal');
+assert.equal(sampleGoal.eventTypeId, 1);
+assert.equal(sampleGoal.team, 'Arema FC');
+assert.equal(sampleGoal.minute, '17');
+assert.equal(sampleGoal.seconds, 45);
+assert.equal(sampleGoal.clock, '00:17:45');
+
+const sampleCorner = normalizeProviderEvent({
+  id: 265444063, time: '00:20:10', matchMemberId: 7293738, periodId: 1,
+  matchEventTypeId: 2, matchEventType: { id: 2, name: 'Corner', description: 'Football Corner' }
+}, 'FEEDCONSTRUCT', { memberMap });
+assert.equal(sampleCorner.event, 'corner');
+assert.equal(sampleCorner.team, 'Persijap Jepara');
+assert.equal(normalizeProviderEvent({
+  time: '00:21:20', matchMemberId: 7293738, periodId: 1, matchEventTypeId: 14,
+  matchEventType: { id: 14, name: 'Shots On Target', description: 'Football Shots On Target' }
+}, 'FEEDCONSTRUCT', { memberMap }).event, null);
+assert.equal(normalizeProviderEvent({
+  time: '00:22:30', matchMemberId: 7293737, periodId: 1, matchEventTypeId: 19,
+  matchEventType: { id: 19, name: 'Foul', description: 'Football Foul' }
+}, 'FEEDCONSTRUCT', { memberMap }).event, null);
+
+const idBasedStats = feedConstructMatchStatistics([
+  { matchMemberId: 7293737, matchEventTypeId: 14, value: 4 },
+  { matchMemberId: 7293737, matchEventTypeId: 19, value: 7 },
+  { matchMemberId: 7293738, matchEventTypeId: 2, value: 3 },
+  { matchMemberId: 7293738, matchEventTypeId: 1, value: 2 }
+], memberMap);
+assert.deepEqual(idBasedStats, {
+  home: { corners: 3, goals: 2 },
+  away: { shotsOnTarget: 4, fouls: 7 }
+});
+
+const requestedUrls = [];
+const fetchPayloads = [
+  feedConstructMatch,
+  [ { ...sampleGoal.raw, id: 265444062 } ],
+  { currentMatch: { matchEvents: [ { matchMemberId: 7293738, matchEventTypeId: 14, value: 4 } ] } }
+];
+const fetchedEvidence = await fetchFeedConstructEvidence(3653170, {
+  request: async url => {
+    requestedUrls.push(String(url));
+    const index = requestedUrls.length - 1;
+    return { ok: true, status: 200, json: async () => fetchPayloads[index] };
+  }
+});
+assert.equal(Array.isArray(fetchedEvidence.events), true);
+assert.equal(fetchedEvidence.events.length, 1);
+assert.equal(requestedUrls.some(url => url.endsWith('/matches/3653170/events?languageId=1')), true);
+
 const normalizedFcGoal = normalizeProviderEvent(fcGoalWithoutClock, 'FEEDCONSTRUCT', { memberMap });
 assert.equal(normalizedFcGoal.event, 'goal');
 assert.equal(normalizedFcGoal.team, 'Persijap Jepara');
