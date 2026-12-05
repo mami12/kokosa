@@ -9,6 +9,7 @@
  */
 import * as store from '../server/match-store.mjs';
 import * as clockStore from '../server/match-store.mjs?clock-regression';
+import * as timelineStore from '../server/match-store.mjs?timeline-regression';
 
 let failures = 0;
 const check = (label, ok, detail = '') => {
@@ -83,14 +84,16 @@ check('poll upsert keeps score_at', afterPoll.score_at instanceof Date);
 
 const wbfcEvents=[{id:'wbfc-corner-1',type:'corner',team:'home',minute:88,injury:2,
  seconds:5405,phase:'second-half',source:'winbeast-feedconstruct'}];
-store.applyInfo({matchId:1,source:'WINBEAST_FEEDCONSTRUCT',events:wbfcEvents});
+timelineStore.clear();
+timelineStore.upsert([mkRow({match_id:507,service:'PREMATCH',status:'scheduled'})]);
+timelineStore.applyInfo({matchId:507,source:'WINBEAST_FEEDCONSTRUCT',events:wbfcEvents});
 check('verified WBFC event chronology is stored for match-detail serialization',
- store.getById(1).raw.eventTimeline?.[0]?.id==='wbfc-corner-1'&&
- store.getById(1).raw.eventTimeline?.[0]?.source==='winbeast-feedconstruct');
-store.upsert([mkRow({match_id:1,service:'PREMATCH',status:'scheduled',raw:{provider:'zizobet'}})]);
+ timelineStore.getById(507).raw.eventTimeline?.[0]?.id==='wbfc-corner-1'&&
+ timelineStore.getById(507).raw.eventTimeline?.[0]?.source==='winbeast-feedconstruct');
+timelineStore.upsert([mkRow({match_id:507,service:'PREMATCH',status:'scheduled',raw:{provider:'zizobet'}})]);
 check('bookmaker refresh cannot erase verified WBFC event chronology',
- store.getById(1).raw.eventTimeline?.[0]?.id==='wbfc-corner-1'&&
- store.getById(1).raw.eventTimelineSource==='winbeast-feedconstruct');
+ timelineStore.getById(507).raw.eventTimeline?.[0]?.id==='wbfc-corner-1'&&
+ timelineStore.getById(507).raw.eventTimelineSource==='winbeast-feedconstruct');
 
 // A confirmed sporting-provider LIVE/FT state overrides a stale bookmaker
 // PREMATCH listing and survives subsequent fixture/odds refreshes.
