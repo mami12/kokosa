@@ -361,3 +361,12 @@ In particular:
 - Report the actual changed files, exact test results, and any remaining limitations.
 
 The protected requirements are the controlling specification. This README is an architecture and operations guide; it does not supersede them.
+
+
+## Winbeast + FeedConstruct evidence adapter (in progress)
+
+The intended source split is: **Zizobet remains responsible for fixture discovery, bookmaker markets and odds. Winbeast and FeedConstruct are ticket-scoped evidence sources for event chronology, live/final score and statistics.** They must not replace the Zizobet board or market catalog.
+
+A strict adapter is now present at `server/stats-providers/winbeast-feedconstruct.mjs`. It provides provider fetch helpers, event normalization and a dual-source evidence gate. It deliberately requires verified provider match-ID mapping; it does not guess fixture IDs, invent missing incidents, or merge conflicting provider timelines into a fabricated chronology. A disagreement returns a non-settlement-eligible result for manual review.
+
+**Important deployment status:** this adapter is not yet wired into the existing automatic settlement worker or the live Dashboard-change trigger. Do not enable automatic dual-source settlement based on the adapter alone. Integration requires an explicit Zizobet-to-provider fixture mapping store, provider response-schema validation against real match payloads, ticket-only trigger wiring, final-stat coverage handling, and regression testing of all existing settlement contracts. The adapter's isolated test can be run with `node scripts/test-winbeast-feedconstruct-evidence.mjs`.
