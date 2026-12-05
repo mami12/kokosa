@@ -141,84 +141,76 @@ for(const line of [
  assert.equal(firstHalfScoreOnly(line),false,'Other scopes require different evidence: '+line.market_name);
  assert.equal(gradeAtVerifiedHalfTime(line,half),null);
 }
-let sql='',args;
+let sql='',args,legacyWriteCalled=false;
 const firstPending=await persistHalfTimeCandidate(withStats,{execute:async(q,p)=>{
- sql=q;args=p;return {rowCount:1,rows:[{confirmed_at:null,correction_count:0}]};
+ legacyWriteCalled=true;sql=q;args=p;return {rowCount:1,rows:[{confirmed_at:null,correction_count:0}]};
 }});
-assert.equal(firstPending.confirmed,false,'One HT sample cannot confirm a financial cutoff');
-assert.match(sql,/excluded\.observed_at>app_match_half_result\.observed_at/);
-assert.match(sql,/confirmed_at=case/);
-assert.match(sql,/interval '5 seconds'/);
-assert.match(sql,/first_seen_at=case/);
-assert.match(sql,/else null end/);
-assert.match(sql,/not \(app_match_half_result\.source='ZIZOBET' and excluded\.source='ZIZOBET_DASHBOARD'\)/,
- 'A derived Dashboard HT result cannot overwrite a stronger native Zizobet HT result');
-assert.equal(args[0],123);
-assert.equal(args[7],'ZIZOBET');
-assert.equal(args[8],withStats.observedAt,'Native HT cutoff remains the HT observation time');
-assert.equal(JSON.parse(args[9]).shots.home,10,'persisted HT statistics use the new durable JSON argument');
-assert.ok(HALFTIME_RESULT_SQL.includes('evidence jsonb'), 'HT proof provenance is persisted separately from the score');
+assert.deepEqual(firstPending,{stored:false,confirmed:false},
+ 'Zizobet cannot persist half-time financial evidence');
+assert.equal(legacyWriteCalled,false,'Rejected legacy halftime sources are not written');
+const providerHt={...withStats,source:'WINBEAST_FEEDCONSTRUCT',matchId:123,
+ evidence:{source:'winbeast-feedconstruct',identityVerified:true,scoreVerified:true,timelineComplete:true}};
+assert.ok(HALFTIME_RESULT_SQL.includes('evidence jsonb'),
+ 'HT proof provenance is persisted separately from the score');
 
-// Exercise the actual PostgreSQL upsert: first observation pending, unchanged
-// observation after five seconds confirmed, corrected signature pending again.
 const halftimeDb=new PGlite();
 try{
  await halftimeDb.exec(HALFTIME_RESULT_SQL);
  const persist=candidate=>persistHalfTimeCandidate(candidate,{
   execute:(query,params)=>halftimeDb.query(query,params)
  });
- const first=await persist(withStats);
+ const first=await persist(providerHt);
  assert.equal(first.stored,true);
  assert.equal(first.confirmed,false);
- const later={...withStats,observedAt:new Date(Date.parse(withStats.observedAt)+6000).toISOString()};
+ const later={...providerHt,observedAt:new Date(Date.parse(providerHt.observedAt)+300001).toISOString()};
  const confirmed=await persist(later);
- assert.equal(confirmed.confirmed,true,'Two independent matching HT samples at least five seconds apart confirm');
+ assert.equal(confirmed.confirmed,true,
+  'Two independent Winbeast + FeedConstruct samples at least five minutes apart confirm HT');
  const weakerDashboardCandidate={...later,source:'ZIZOBET_DASHBOARD',
-  firstSeenAt:new Date(Date.parse(later.observedAt)-10000).toISOString(),
   evidence:{source:'zizobet-dashboard'}};
  const weakerDashboard=await persist({...weakerDashboardCandidate,
   observedAt:new Date(Date.parse(later.observedAt)+6000).toISOString()});
  assert.equal(weakerDashboard.stored,false,
-  'Dashboard-derived HT evidence cannot overwrite an existing confirmed native HT record');
- const nativeStillStored=(await halftimeDb.query(
+  'Dashboard-derived HT evidence cannot overwrite a verified Winbeast + FeedConstruct record');
+ const primaryStillStored=(await halftimeDb.query(
   'select source,confirmed_at from app_match_half_result where match_id=$1',[123]
  )).rows[0];
- assert.equal(nativeStillStored.source,'ZIZOBET');
- assert.ok(nativeStillStored.confirmed_at);
+ assert.equal(primaryStillStored.source,'WINBEAST_FEEDCONSTRUCT');
+ assert.ok(primaryStillStored.confirmed_at);
  const correction={...later,signature:'corrected-ht-signature',
-  observedAt:new Date(Date.parse(later.observedAt)+6000).toISOString()};
+  observedAt:new Date(Date.parse(later.observedAt)+300001).toISOString()};
  const reset=await persist(correction);
- assert.equal(reset.confirmed,false,'A corrected HT score resets the confirmation window');
+ assert.equal(reset.confirmed,false,'A corrected HT score resets the five-minute confirmation window');
  assert.equal(reset.corrections,1);
  const stored=(await halftimeDb.query(
   'select first_seen_at,signature_first_seen_at,confirmed_at,correction_count from app_match_half_result where match_id=$1',[123]
  )).rows[0];
- assert.equal(new Date(stored.first_seen_at).toISOString(),withStats.observedAt,
+ assert.equal(new Date(stored.first_seen_at).toISOString(),providerHt.observedAt,
   'A score correction must not move the original 1H betting cutoff');
  assert.equal(new Date(stored.signature_first_seen_at).toISOString(),correction.observedAt,
   'The corrected HT signature starts a new verification interval');
  assert.equal(stored.confirmed_at,null);
 
- // A pre-existing legacy/unverified row with an old first_seen_at must not
- // count as the first Zizobet observation for the new two-snapshot rule.
- const oldObserved=new Date(Date.parse(withStats.observedAt)-30000).toISOString();
+ // A pre-existing legacy row cannot bypass the new provider confirmation window.
+ const oldObserved=new Date(Date.parse(providerHt.observedAt)-30000).toISOString();
  const oldFirstSeen=new Date(Date.parse(oldObserved)-3600000).toISOString();
  await halftimeDb.query(
-  'insert into app_match_half_result(match_id,home_team,away_team,half_home_score,half_away_score,signature,first_seen_at,signature_first_seen_at,observed_at,source) values($1,$2,$3,$4,$5,$6,$7::timestamptz,$7::timestamptz,$8::timestamptz,\'UNVERIFIED_LEGACY\')',
-  [124,withStats.homeTeam,withStats.awayTeam,withStats.home,withStats.away,withStats.signature,oldFirstSeen,oldObserved]
+  'insert into app_match_half_result(match_id,home_team,away_team,half_home_score,half_away_score,signature,first_seen_at,signature_first_seen_at,observed_at,source) values($1,$2,$3,$4,$5,$6,$7::timestamptz,$7::timestamptz,$8::timestamptz,\\'UNVERIFIED_LEGACY\\')',
+  [124,providerHt.homeTeam,providerHt.awayTeam,providerHt.home,providerHt.away,providerHt.signature,oldFirstSeen,oldObserved]
  );
- const firstZizobet=await persist({...withStats,matchId:124});
- assert.equal(firstZizobet.confirmed,false,
-  'Legacy first_seen_at cannot bypass the two independent Zizobet observations');
+ const firstProvider=await persist({...providerHt,matchId:124});
+ assert.equal(firstProvider.confirmed,false,
+  'Legacy first_seen_at cannot bypass the Winbeast + FeedConstruct verification interval');
  const legacyRow=(await halftimeDb.query(
-  'select first_seen_at,signature_first_seen_at,confirmed_at from app_match_half_result where match_id=$1',[124]
+  'select source,first_seen_at,signature_first_seen_at,confirmed_at from app_match_half_result where match_id=$1',[124]
  )).rows[0];
- assert.equal(new Date(legacyRow.first_seen_at).toISOString(),withStats.observedAt);
- assert.equal(new Date(legacyRow.signature_first_seen_at).toISOString(),withStats.observedAt);
+ assert.equal(legacyRow.source,'WINBEAST_FEEDCONSTRUCT');
+ assert.equal(new Date(legacyRow.first_seen_at).toISOString(),providerHt.observedAt);
+ assert.equal(new Date(legacyRow.signature_first_seen_at).toISOString(),providerHt.observedAt);
  assert.equal(legacyRow.confirmed_at,null);
- const secondZizobet=await persist({...withStats,matchId:124,
-  observedAt:new Date(Date.parse(withStats.observedAt)+6000).toISOString()});
- assert.equal(secondZizobet.confirmed,true);
+ const secondProvider=await persist({...providerHt,matchId:124,
+  observedAt:new Date(Date.parse(providerHt.observedAt)+300001).toISOString()});
+ assert.equal(secondProvider.confirmed,true);
 }finally{await halftimeDb.close();}
 
 // A 2H counter may be derived only when the final and HT pairs have the same
@@ -400,22 +392,19 @@ try{
   execute:(query,params)=>dashboardDb.query(query,params)
  });
  const initial=await persistDashboard(dashboardHalf);
- assert.equal(initial.stored,true);
- assert.equal(initial.confirmed,false);
+ assert.deepEqual(initial,{stored:false,confirmed:false},
+  'Dashboard-derived HT reconstruction remains available for audit/display but is not financial proof');
  const repeat=await persistDashboard({...dashboardHalf,
-  observedAt:new Date(Date.parse(dashboardHalf.observedAt)+6000).toISOString()});
- assert.equal(repeat.confirmed,true,
-  'The same Dashboard proof must be seen again before it becomes financial HT evidence');
+  observedAt:new Date(Date.parse(dashboardHalf.observedAt)+300001).toISOString()});
+ assert.deepEqual(repeat,{stored:false,confirmed:false},
+  'A second Dashboard sample cannot create an automated HT settlement record');
  const storedDashboard=(await dashboardDb.query(
   'select source,half_home_score,half_away_score,first_seen_at,confirmed_at,evidence from app_match_half_result where match_id=$1',
   [dashboardHalf.matchId])).rows[0];
- assert.equal(storedDashboard.source,'ZIZOBET_DASHBOARD');
- assert.deepEqual([storedDashboard.half_home_score,storedDashboard.half_away_score],[2,0]);
- assert.equal(new Date(storedDashboard.first_seen_at).toISOString(),dashboardHalf.firstSeenAt,
-  'Repeated confirmation must not move the original conservative HT cutoff');
- assert.equal(storedDashboard.evidence.source,'zizobet-dashboard');
+ assert.equal(storedDashboard,undefined,
+  'No Zizobet Dashboard HT row is written into the financial cutoff table');
 }finally{
  await dashboardDb.close();
 }
 
-console.log('PASS HT-only native and Dashboard evidence, Cordobes odd/even, cutoff and stable persistence');
+console.log('PASS Winbeast + FeedConstruct HT evidence, five-minute persistence, legacy rejection and dashboard-only audit reconstruction');
