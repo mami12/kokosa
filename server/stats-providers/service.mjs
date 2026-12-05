@@ -13,6 +13,10 @@ import {apiFootballTimedIncidents,bsdTimedIncidents,sportApiTimedIncidents,goalA
 import {supplementalRefreshMs,fixtureLive,prematchSoon,sportingFingerprint} from './realtime-policy.mjs';
 import {liveScoreFixtures,cloudbetFixtures,worldCupScoreboardFixtures,worldCupMetaIsFresh,worldCupLeagueIsAvailable,
  normalizeTriggeredIncidentPayload,incidentFixtureMatches} from './triggered-live-incidents.mjs';
+import {
+ fetchWinbeastMatch,fetchFeedConstructEvidence,buildDualSourceEvidence
+} from './winbeast-feedconstruct.mjs';
+import {loadWinbeastFeedConstructMapping} from '../ledger/sporting-provider-mapping.mjs';
 const query=async(...a)=>(await import('../db.mjs')).query(...a);
 const specs={bsd:{base:'https://sports.bzzoiro.com/api/v2',env:'BSD_API_KEY',header:'Authorization',prefix:'Token ',day:1000,month:14000},worldcup26:{base:'https://worldcup26.ir',day:500,month:10000,incidentOnly:true},livescore:{base:'https://prod-cdn-public-api.lsmedia1.com',day:500,month:6000,incidentOnly:true},cloudbet:{base:'https://www.cloudbet.com/sports-api/c/v6/sports',env:'CLOUDBET_API_KEY',header:'X-API-Key',optionalEnv:true,day:500,month:6000,incidentOnly:true},sportapi:{base:'https://sportapi.ai/api',env:'SPORTAPI_API_KEY',header:'X-Api-Key',day:2000,month:14000},goalapi:{base:'https://api.goal-api.com/v1',env:'GOALAPI_API_KEY',header:'Authorization',prefix:'Bearer ',day:1000,month:31000},apifootball:{base:'https://v3.football.api-sports.io',env:'APIFOOTBALL_API_KEY',header:'x-apisports-key',day:100,month:3100}};
 const refreshMs=10*60*1000;
@@ -108,7 +112,7 @@ export const ticketIncidentEndpoints=Object.freeze({
   plays:'/get/soccer/{league}/events/{eventId}/plays?pageIndex={page}&pageSize=100'
  }
 });
-export function createStatsService({runQuery=query,env=process.env,request=fetch,now=Date.now,setTimeoutFn=setTimeout,clearTimeoutFn=clearTimeout,saveEvidence,persistGoalFacts,persistTimedFacts,loadMatch,loadSnapshots,getWatchIds,getEventWatchIds}={}){
+export function createStatsService({runQuery=query,env=process.env,request=fetch,now=Date.now,setTimeoutFn=setTimeout,clearTimeoutFn=clearTimeout,saveEvidence,persistGoalFacts,persistTimedFacts,storeVerifiedResult,loadMatch,loadSnapshots,getWatchIds,getEventWatchIds}={}){
  let initFlight,busy=false,active=0;const offers=new Map(),inflight=new Map();
  const viewed=new Map(),observed=new Map(),urgent=new Set();
  const realtime=()=>env.STATS_REALTIME_ENABLED!=='false';
