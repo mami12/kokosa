@@ -11,6 +11,7 @@ assert.equal(normalizeProviderEvent(card, 'FEEDCONSTRUCT').minute, '45+2');
 assert.equal(normalizeProviderEvent({ type: 'goal', time: "90:03", team: { name: 'Home FC' } }, 'WINBEAST').minute, '90+3');
 assert.equal(normalizeProviderEvent({ type: 'corner', minute: 75, team: 'Away FC', status: 'overturned' }, 'FEEDCONSTRUCT').event, null);
 assert.equal(providerEventRows({ data: { timeline: [goal, corner] } }).length, 2);
+assert.equal(providerEventRows({ currentMatch: { matchEvents: [goal] } }).length, 1);
 assert.equal(resolveProviderMapping({ verified: true, homeOrientationVerified: true, zizobetMatchId: 9, winbeastMatchId: 1, feedConstructMatchId: 2,
   zizobetHome: 'Home FC', winbeastHome: 'Home FC', feedConstructHome: 'Home',
   zizobetAway: 'Away FC', winbeastAway: 'away fc', feedConstructAway: 'Away FC' }, 9).verified, true);
