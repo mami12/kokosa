@@ -301,7 +301,10 @@ let evidenceWarningAt=0;
 export function deriveVerifiedSecondHalfStatistics(result,resolved,firstHalf){
  const secondHalf={};
  const finalSource=String(result?.source??'').toUpperCase();
- if(finalSource!=='WINBEAST_FEEDCONSTRUCT')return secondHalf;
+ const halfSource=String(firstHalf?._evidence?.source??'').toUpperCase();
+ if(finalSource!=='WINBEAST_FEEDCONSTRUCT'||
+    halfSource!=='WINBEAST_FEEDCONSTRUCT'||
+    firstHalf?._evidence?.confirmed!==true)return secondHalf;
  for(const field of ['shots','shotsOnTarget','fouls','offsides','corners','yellow','red','cards']){
   const sources=resolved?._settlementSources?.[field];
   const sameSource=Array.isArray(sources)&&sources.length===1&&
