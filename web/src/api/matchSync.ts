@@ -10,7 +10,7 @@ export interface MatchFacts {
   clockAt?: string | null;
   phaseAt?: string | null;
   status?: string;
-  currentMinute?: number;
+  currentMinute?: number | null;
   currentSecond?: number | null;
   period?: string | null;
   homeScore?: number;
