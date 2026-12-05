@@ -188,7 +188,7 @@ async function discoverAndPersist(matchId,row,{
 }
 
 export async function loadWinbeastFeedConstructMapping(matchId,{
- execute=query,loadMatch=null,request=fetch,winbeastHeaders={},feedConstructHeaders={},now=Date.now
+ execute=query,loadMatch=null,request=fetch,winbeastHeaders={},feedConstructHeaders={},now=Date.now,autoDiscover=true
 }={}){
  const id=Number(matchId);
  if(!Number.isSafeInteger(id)||id<=0)return null;
@@ -210,7 +210,7 @@ export async function loadWinbeastFeedConstructMapping(matchId,{
    };
   }
  }
- if(typeof loadMatch!=='function')return null;
+ if(autoDiscover!==true||typeof loadMatch!=='function')return null;
  const flightKey=String(id);
  if(autoDiscoveryFlights.has(flightKey))return autoDiscoveryFlights.get(flightKey);
  const flight=(async()=>{
