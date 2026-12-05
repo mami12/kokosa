@@ -759,11 +759,16 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    };
    return {status:'MATCH',events:evidence.events?.length??0,finalReady:true};
   })().catch(error=>{
+   const providerState=health.providers.winbeastFeedConstruct??{};
    health.providers.winbeastFeedConstruct={
-    ...(health.providers.winbeastFeedConstruct??{}),
+    ...providerState,
     lastError:/^(?:SPORTING|WINBEAST|FEEDCONSTRUCT)_[A-Z0-9_]+$/.test(String(error?.message??''))
      ?String(error.message):'WINBEAST_FEEDCONSTRUCT_POLL_FAILED',
-    lastFailedMatchId:id
+    lastFailedMatchId:id,
+    lastFailedSource:String(error?.providerSource??'UNKNOWN'),
+    lastFailedEndpoint:String(error?.providerEndpoint??''),
+    lastHttpStatus:Number.isFinite(Number(error?.httpStatus))?Number(error.httpStatus):null,
+    lastProviderMessage:String(error?.providerMessage??'').slice(0,240)||null
    };
    return {status:'ERROR',error:health.providers.winbeastFeedConstruct.lastError};
   }).finally(()=>sportingFlights.delete(id));
