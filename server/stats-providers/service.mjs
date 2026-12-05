@@ -522,9 +522,11 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    let boardSnapshot=buildWinbeastDashboardSnapshot(winbeast);
    // Use /matches/{id} only if the live list omits the actual Winbeast clock
    // or score. A timeout here must not discard a good live-board snapshot.
+   const winbeastMatchId=String(mapping?.winbeastMatchId??winbeast?.id??winbeast?.matchId??winbeast?.match_id??'').trim();
    if(!winbeast||boardSnapshot.clock==null||!boardSnapshot.score||!boardSnapshot.stats){
     try{
-     const detail=await fetchWinbeastDetailCached(mapping.winbeastMatchId);
+     if(!winbeastMatchId)throw new Error('WINBEAST_MATCH_ID_UNAVAILABLE');
+     const detail=await fetchWinbeastDetailCached(winbeastMatchId);
      const detailSnapshot=buildWinbeastDashboardSnapshot(detail);
      const improvesDashboard=!winbeast||
       boardSnapshot.clock==null&&detailSnapshot.clock!=null||
