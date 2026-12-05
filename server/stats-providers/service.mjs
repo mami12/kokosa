@@ -1014,11 +1014,11 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    if(pendingEventKinds.length){
     const coverageRows=(await runQuery(
      "select provider,kind,count_home,count_away,complete,confirmed_at,card_colors_verified "+
-     "from app_match_event_coverage where match_id=$1 and kind=any($2::text[])",[Number(id),pendingEventKinds])).rows;
+     "from app_match_event_coverage where match_id=$1 and provider='winbeast-feedconstruct' and kind=any($2::text[])",[Number(id),pendingEventKinds])).rows;
     const sourceStateRows=hasTimelineDependentContracts(pendingEventRows)
      ?(await runQuery(
        "select timeline_available,timeline_complete,timeline_truncated "+
-       "from app_match_event_source_state where match_id=$1 and provider='zizobet'",[Number(id)])).rows
+       "from app_match_event_source_state where match_id=$1 and provider='winbeast-feedconstruct'",[Number(id)])).rows
      :[];
     const primaryTimelineState=sourceStateRows[0]??null;
     const forceHistoricalTimeline=requiresHistoricalTimelineRecovery(pendingEventRows,primaryTimelineState);
@@ -1030,13 +1030,13 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
       if(row.kind!==kind||row.complete!==true||row.confirmed_at==null)return false;
       // A partial/truncated primary chronology cannot satisfy sequence,
       // window, first/last or period markets merely because the final counts match.
-      if(row.provider==='zizobet'&&forceHistoricalTimeline&&
+      if(row.provider==='winbeast-feedconstruct'&&forceHistoricalTimeline&&
          pendingEventRows.some(line=>line.kind===kind&&timelineRequiredContractKinds.has(
           String(line.contract_kind??line.live_contract?.kind??''))))return false;
       if(totals.home!=null&&Number(row.count_home)!==totals.home)return false;
       if(totals.away!=null&&Number(row.count_away)!==totals.away)return false;
       if(colorRequired&&row.card_colors_verified!==true)return false;
-      return row.provider==='zizobet'||['apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet'].includes(String(row.provider));
+      return row.provider==='winbeast-feedconstruct';
      });
     });
    }
@@ -1067,14 +1067,21 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      return null;
     }
    };
-   // Reuse Zizobet's persisted full-time team stats before any extra request.
-   let archivedStats=result?.statistics??{};if(typeof archivedStats==='string'){try{archivedStats=JSON.parse(archivedStats);}catch{archivedStats={};}}
-   const finalRowStats=verifiedFinalStatistics(row);
-   const primaryArchive={...finalRowStats,...archivedStats,
-    corners:{home:result?.corners_home??archivedStats.corners?.home??finalRowStats.corners?.home,away:result?.corners_away??archivedStats.corners?.away??finalRowStats.corners?.away},
-    cards:{home:result?.cards_home??archivedStats.cards?.home,away:result?.cards_away??archivedStats.cards?.away},
-    yellow:{home:archivedStats.yellow?.home??finalRowStats.yellow?.home,away:archivedStats.yellow?.away??finalRowStats.yellow?.away},
-    red:{home:archivedStats.red?.home??finalRowStats.red?.home,away:archivedStats.red?.away??finalRowStats.red?.away}};
+   // Only an already persisted Winbeast + FeedConstruct result may seed
+   // financial-grade final counters. The Zizobet fixture row is never treated
+   // as a score/statistics baseline.
+   let archivedStats=result?.statistics??{};
+   if(typeof archivedStats==='string'){try{archivedStats=JSON.parse(archivedStats);}catch{archivedStats={};}}
+   const archiveSource=String(result?.source??'').toUpperCase();
+   const hasVerifiedFinal=['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(archiveSource);
+   const primaryArchive=hasVerifiedFinal?{
+    ...archivedStats,
+    corners:{home:result?.corners_home??archivedStats.corners?.home??null,
+      away:result?.corners_away??archivedStats.corners?.away??null},
+    cards:{home:result?.cards_home??archivedStats.cards?.home??null,
+      away:result?.cards_away??archivedStats.cards?.away??null}
+   }:{};
+
    if(primaryArchive.cards.home==null&&primaryArchive.cards.away==null&&
       ['home','away'].every(side=>primaryArchive.yellow[side]!=null&&primaryArchive.red[side]!=null))
     primaryArchive.cards={home:Number(primaryArchive.yellow.home)+Number(primaryArchive.red.home),away:Number(primaryArchive.yellow.away)+Number(primaryArchive.red.away)};
@@ -1082,13 +1089,14 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     const value=primaryArchive[field];
     if(value&&['home','away'].some(side=>value[side]!=null&&Number.isFinite(Number(value[side])))){
      entry.values[field]={home:value.home==null?null:Number(value.home),away:value.away==null?null:Number(value.away)};
-     if(entry.values[field].home!=null&&entry.values[field].away!=null)entry.sources[field]='ZIZOBET';
+     if(entry.values[field].home!=null&&entry.values[field].away!=null)
+      entry.sources[field]=archiveSource==='ADMIN'?'ADMIN':'winbeast-feedconstruct';
     }
    }
-   // Zizobet remains first choice. A complete fallback timeline is stored
-   // separately and is considered only when the primary event kind is missing.
+   // Event actors are display enrichment only. They are not used as score,
+   // chronology or financial verification evidence.
    let primaryFacts=[],primaryGoal=null,primaryActors=[],dashboardActors=[],goalCoverage=null;
-   const actorSQL="select provider_event_id,kind,minute,team,card_color,player_name,aiscore_player_name,aiscore_verified,own_goal,supplemental_player_name,supplemental_verified from app_match_event_fact where match_id=$1 and provider='zizobet' and kind in ('goal','card','foul','corner') and active=true";
+   const actorSQL="select provider_event_id,kind,minute,team,card_color,player_name,aiscore_player_name,aiscore_verified,own_goal,supplemental_player_name,supplemental_verified from app_match_event_fact where match_id=$1 and provider='winbeast-feedconstruct' and kind in ('goal','card','foul','corner') and active=true";
    const refreshActors=async()=>{primaryActors=(await runQuery(actorSQL,[Number(id)])).rows;return primaryActors;};
    const dashboardActorSQL="select dashboard_observation_id,kind,minute,team,card_color,counter_ordinal,canonical_event_id,own_goal,penalty,player_name,supplemental_player_name,supplemental_actor_provider,supplemental_verified,supplemental_own_goal,supplemental_penalty,supplemental_method_provider,supplemental_method_verified,supplemental_method_conflict,active from app_match_event_fact where match_id=$1 and provider='zizobet-dashboard' and kind in ('goal','card') and active=true";
    const refreshDashboardActors=async()=>{dashboardActors=(await runQuery(dashboardActorSQL,[Number(id)])).rows;return dashboardActors;};
@@ -1103,7 +1111,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    try{
     const coverage=(await runQuery(
       "select through_minute,count_home,count_away,confirmed_at "+
-      "from app_match_event_coverage where match_id=$1 and provider='zizobet' and kind='goal'",
+      "from app_match_event_coverage where match_id=$1 and provider='winbeast-feedconstruct' and kind='goal'",
       [Number(id)])).rows[0];
     await refreshActors();
     await refreshDashboardActors();
@@ -1112,13 +1120,13 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      primaryFacts=(await runQuery(
        "select provider_event_id,minute,team,phase,player_name,aiscore_player_name,aiscore_verified, "+
        "own_goal,supplemental_player_name,supplemental_verified "+  
-       "from app_match_event_fact where match_id=$1 and provider='zizobet' and kind='goal' and active=true",
+       "from app_match_event_fact where match_id=$1 and provider='winbeast-feedconstruct' and kind='goal' and active=true",
        [Number(id)])).rows;
      primaryGoal=primaryGoalDisplay(coverage,primaryFacts,row);
      if(primaryGoal){
       entry.goalIntervals=primaryGoal.goalIntervals;
       entry.scorers=primaryGoal.scorers;
-      entry.sources.goals='zizobet';
+      entry.sources.goals='winbeast-feedconstruct';
      }
     }
    }catch{
@@ -1130,7 +1138,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    // Enrichment attaches only to a Zizobet incident, never an inferred goal.
    const needsAnyActors=()=>needsActors()||needsDashboardActors()||needsDashboardGoalMethods();
    const observations=[],attempted=[],unavailable={};
-   if(final&&result)observations.push({provider:'ZIZOBET',final:true,observedAt:new Date(now()).toISOString(),values:{...primaryArchive}});
+   if(final&&result&&hasVerifiedFinal)observations.push({provider:'winbeast-feedconstruct',final:true,observedAt:new Date(now()).toISOString(),values:{...primaryArchive}});
    const state=await read('match:'+id),mapping={...(state?.identity===identity?state.mapping??{}:{}),...(old?.identity===identity?old.mapping??{}:{})};
    // Final statistic providers run only when a pending market needs aggregate
    // statistics. Event-only markets use the dedicated verified timeline recovery
@@ -1178,40 +1186,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    // Only the mapped primary provider pair may publish financial event facts.
    // persistHistoricalTimedEvents rejects partial lists and any conflict with
    // Zizobet's published FT counters or score.
-   const stillMissingTimelineKinds=finalTimelineNeeds.filter(kind=>!persistedHistoricalKinds.has(kind));
-   if(final&&result&&stillMissingTimelineKinds.length){
-    try{
-     const backup=await recoverHistoricalMatch(row,{
-      neededKinds:stillMissingTimelineKinds,
-      expectedScore:{home:Number(result.home_score),away:Number(result.away_score)}
-     });
-     if(backup&&Number(backup.homeScore)===Number(result.home_score)&&
-        Number(backup.awayScore)===Number(result.away_score)){
-      for(const kind of stillMissingTimelineKinds){
-       // A provider may have a complete corner chronology but no usable card
-       // timeline (or vice versa). Keep each event kind on its own independently
-       // verified source instead of forcing all missing kinds through one API.
-       const kindBackup=backup.byKind?.[kind]??backup;
-              if(kind==='goal'){
-        if(typeof persistGoalFacts!=='function')continue;
-        try{
-         const saved=await persistGoalFacts(Number(id),{source:kindBackup.source,final:true,complete:true,
-          goalsAvailable:kindBackup.evidence?.goalsAvailable===true,homeScore:kindBackup.homeScore,
-          awayScore:kindBackup.awayScore,events:kindBackup.evidence?.events??[]});
-         if(saved?.stored===true||saved?.reason==='ALREADY_VERIFIED')persistedHistoricalKinds.add('goal');
-        }catch(error){console.warn('[historical goal recovery]',id,kindBackup.source,String(error?.message??error));}
-        continue;
-       }
-       const events=kind==='corner'?kindBackup.cornerEvents:kindBackup.cardEvents;
-       const homeCount=kind==='corner'?kindBackup.cornersHome:kindBackup.cardsHome;
-       const awayCount=kind==='corner'?kindBackup.cornersAway:kindBackup.cardsAway;
-       const timelineAvailable=kind==='corner'?kindBackup.cornerTimelineAvailable:kindBackup.cardTimelineAvailable;
-       await persistTimedKind(kindBackup.source,kind,homeCount,awayCount,events,timelineAvailable,
-        kindBackup.homeScore,kindBackup.awayScore,kindBackup.timelineThroughMinute??kindBackup.evidence?.timelineThroughMinute??91);
-      }
-     }
-    }catch(error){console.warn('[historical event recovery]',id,String(error?.message??error));}
-   }
+   // No historical API may replace a missing Winbeast + FeedConstruct
+   // chronology for financial settlement. Incomplete primary evidence stays pending.
     // Goal actors stay with the primary timeline/AiScore path.
    if(needsAnyActors()){
     try{
