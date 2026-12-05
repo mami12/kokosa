@@ -67,7 +67,7 @@ export interface Match {
   phaseAt?: string | null;
   updatedAt?: string;
   snapshotAt?: string;
-  currentMinute?: number;
+  currentMinute?: number | null;
   currentSecond?: number | null;
   isSuspended: boolean;
   isSimulated?: boolean;
