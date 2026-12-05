@@ -87,6 +87,10 @@ store.applyInfo({matchId:1,source:'WINBEAST_FEEDCONSTRUCT',events:wbfcEvents});
 check('verified WBFC event chronology is stored for match-detail serialization',
  store.getById(1).raw.eventTimeline?.[0]?.id==='wbfc-corner-1'&&
  store.getById(1).raw.eventTimeline?.[0]?.source==='winbeast-feedconstruct');
+store.upsert([mkRow({match_id:1,service:'PREMATCH',status:'scheduled',raw:{provider:'zizobet'}})]);
+check('bookmaker refresh cannot erase verified WBFC event chronology',
+ store.getById(1).raw.eventTimeline?.[0]?.id==='wbfc-corner-1'&&
+ store.getById(1).raw.eventTimelineSource==='winbeast-feedconstruct');
 
 // A confirmed sporting-provider LIVE/FT state overrides a stale bookmaker
 // PREMATCH listing and survives subsequent fixture/odds refreshes.
