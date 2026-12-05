@@ -70,13 +70,13 @@ const finishedStatus = value => /^(?:ft|full.?time|finished|ended|completed|afte
   .test(String(value ?? '').trim());
 export function winbeastMatchIsLive(match) {
   const stage = String(match?.stage ?? match?.statusName ?? match?.matchStatus ?? '').trim();
-  return /^(?:half\\s*[12]|1st half|2nd half|live|in.?play|in progress)$/i.test(stage) ||
+  return /^(?:half\s*[12]|1st half|2nd half|live|in.?play|in progress)$/i.test(stage) ||
     match?.status === 'LIVE' || match?.status === 'IN_PLAY';
 }
 export function feedConstructMatchIsLive(match) {
   const stage = String(match?.stage ?? match?.period?.name ?? match?.statusName ?? '').trim();
   return match?.betInfo?.isLive === true ||
-    /^(?:half\\s*[12]|1st half|2nd half|live|in.?play|in progress)$/i.test(stage) ||
+    /^(?:half\s*[12]|1st half|2nd half|live|in.?play|in progress)$/i.test(stage) ||
     match?.status === 'LIVE' || match?.status === 'IN_PLAY';
 }
 export function winbeastMatchIsFinished(match) {
@@ -436,7 +436,7 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     feedConstructMemberMap: memberMap, teamNames
   });
   const canonicalTimeline = timeline.canonicalTimeline?.map(event => {
-    const added = String(event.minute ?? '').match(/^(\\d{1,3})\\+(\\d{1,2})$/);
+    const added = String(event.minute ?? '').match(/^(\d{1,3})\\+(\d{1,2})$/);
     return {
       ...event,
       type: event.event,
