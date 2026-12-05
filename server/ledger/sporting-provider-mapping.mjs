@@ -53,10 +53,7 @@ const normalizeWinbeastCandidate=match=>{
  const teams=teamNames(match);
  return {
   id:match?.id??match?.matchId??match?.match_id,
-  home:teams.home,away:teams.away,start:extractStart(match),
-  competition:match?.competition?.name??match?.tournament?.name??match?.competition_name,
-  country:match?.country?.name??match?.region?.name??match?.country_name,
-  raw:match
+  home:teams.home,away:teams.away,start:extractStart(match),raw:match
  };
 };
 const normalizeFeedConstructCandidate=match=>{
