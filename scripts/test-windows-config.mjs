@@ -26,17 +26,30 @@ try {
   assert.equal(firstStart.env.DATABASE_URL, '', 'Inherited cloud settings cannot override a new local installation');
   assert.equal(firstStart.env.LOCAL_DATABASE_DIR, 'data/database');
   assert.equal(firstStart.env.DB_INIT_STRICT, 'true');
+  assert.equal(firstStart.port, 3000, 'Fresh Windows installs use the documented port 3000');
+  assert.match(first, /^ALLOWED_ORIGINS=.*localhost:3000.*127\\.0\\.0\\.1:3000/m);
+
+  // Existing Windows installs created from the old template are migrated from
+  // its incorrect 3001 default without touching secrets or unrelated settings.
+  const legacy = first.replace(/^PORT=3000$/m, 'PORT=3001');
+  await writeFile(resolve(root, '.env'), legacy);
+  const migrated = await ensureWindowsEnv({ rootDir: root });
+  assert.equal(migrated.migratedPort, true);
+  const migratedEnv = await readFile(resolve(root, '.env'), 'utf8');
+  assert.match(migratedEnv, /^PORT=3000$/m);
+  assert.equal(parseEnv(migratedEnv).JWT_SECRET, generated.JWT_SECRET);
+  assert.equal(parseEnv(migratedEnv).INGEST_TOKEN, generated.INGEST_TOKEN);
 
   const database = 'postgresql://testuser:test%40password@127.0.0.1:5432/disposable_test';
-  const ready = first.replace(/^DB_DRIVER=.*$/m, 'DB_DRIVER=postgres').replace(/^DATABASE_URL=.*$/m, `DATABASE_URL=${database}`);
+  const ready = migratedEnv.replace(/^DB_DRIVER=.*$/m, 'DB_DRIVER=postgres').replace(/^DATABASE_URL=.*$/m, `DATABASE_URL=${database}`);
   await writeFile(resolve(root, '.env'), ready);
   const config = await loadWindowsConfig({
     rootDir: root,
     baseEnv: { PORT: '9000', DATABASE_URL: 'invalid inherited DB', JWT_SECRET: 'weak inherited key', PATH: 'inherited path' },
   });
   assert.deepEqual(config.errors, []);
-  assert.equal(config.port, 3001);
-  assert.equal(config.url, 'http://localhost:3001/app/');
+  assert.equal(config.port, 3000);
+  assert.equal(config.url, 'http://localhost:3000/app/');
   assert.equal(config.env.DATABASE_URL, database, '.env beats inherited process settings');
   assert.equal(config.env.JWT_SECRET, generated.JWT_SECRET);
   assert.equal(config.env.PATH, 'inherited path');
