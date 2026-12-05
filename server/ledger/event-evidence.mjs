@@ -48,8 +48,12 @@ export function createEventEvidenceStore({runQuery=query,now=Date.now,cacheMs=10
          (select count(*)::int from expired_snapshots) as snapshots`);
  },async saveEventEvidence(id,payload){
   if(!payload||!Array.isArray(payload.events)||payload.events.length>20000)throw new Error('Invalid event evidence');
-  // Secondary feeds are display/enrichment only, never settlement evidence.
-  if(payload.source!=='zizobet')return false;
+  // Legacy Zizobet evidence remains supported. Dual-source external evidence is
+  // stored separately and is never exposed to the legacy grader as Zizobet facts.
+  const dualSource = payload.source === 'winbeast-feedconstruct' &&
+    payload.dualSourceVerified === true && payload.mappingVerified === true &&
+    payload.reconciliation?.status === 'MATCH';
+  if(payload.source!=='zizobet'&&!dualSource)return false;
   if(!(await acceptedBetWatchIds()).has(String(id)))return false;
   await init();
   const saved=await runQuery(`insert into app_match_event_evidence(match_id,payload)
