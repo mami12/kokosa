@@ -666,13 +666,50 @@ export function winbeastDashboardStatistics(match) {
  }
  return Object.keys(output.home).length||Object.keys(output.away).length?output:null;
 }
+const scoreValue=value=>{
+ if(value==null||typeof value==='boolean'||value==='')return null;
+ if(typeof value==='object'){
+  for(const key of ['value','score','total','goals','count','displayValue','display_value']){
+   if(value[key]!=null){const parsed=scoreValue(value[key]);if(parsed!=null)return parsed;}
+  }
+  return null;
+ }
+ const text=String(value).trim();
+ if(!/^\\d+$/.test(text))return null;
+ const n=Number(text);
+ return Number.isSafeInteger(n)&&n>=0?n:null;
+};
+const scorePairFrom=value=>{
+ if(Array.isArray(value)&&value.length>=2){
+  const home=scoreValue(value[0]),away=scoreValue(value[1]);
+  return home==null||away==null?null:{home,away};
+ }
+ if(typeof value==='string'){
+  const pair=value.trim().match(/^(\\d+)\\s*(?::|[-–—/|])\\s*(\\d+)$/);
+  return pair?{home:Number(pair[1]),away:Number(pair[2])}:null;
+ }
+ const source=asObject(value);
+ const side=names=>{for(const name of names){const parsed=scoreValue(source[name]);if(parsed!=null)return parsed;}return null;};
+ const home=side(['home','homeScore','home_score','team1','team_1','local','localScore','homeTeam','home_team','1']);
+ const away=side(['away','awayScore','away_score','team2','team_2','visitor','awayTeam','away_team','2']);
+ return home==null||away==null?null:{home,away};
+};
 const winbeastScorePair = match => {
- const stats=asObject(match?.statistics);
- const candidate=match?.score??match?.result??match?.total_score??stats.total_score??stats.totalScore;
- const source=Array.isArray(candidate)?{home:candidate[0],away:candidate[1]}:asObject(candidate);
- const home=Number(source.home??source.homeScore??source.home_score??source.team1??source.team_1??match?.homeScore??match?.home_score);
- const away=Number(source.away??source.awayScore??source.away_score??source.team2??source.team_2??match?.awayScore??match?.away_score);
- return Number.isSafeInteger(home)&&home>=0&&Number.isSafeInteger(away)&&away>=0?{home,away}:null;
+ const stats=asObject(match?.statistics),result=asObject(match?.result),score=asObject(match?.score);
+ const candidates=[
+  match?.score,match?.result,match?.total_score,match?.totalScore,
+  stats.total_score,stats.totalScore,stats.score,stats.result,
+  match?.scores,stats.scores,
+  {home:match?.homeScore??match?.home_score,away:match?.awayScore??match?.away_score},
+  {home:stats.home_score??stats.homeScore,away:stats.away_score??stats.awayScore},
+  {home:result.home??result.homeScore??result.home_score,away:result.away??result.awayScore??result.away_score},
+  {home:score.home??score.homeScore,away:score.away??score.awayScore}
+ ];
+ for(const candidate of candidates){
+  const pair=scorePairFrom(candidate);
+  if(pair)return pair;
+ }
+ return null;
 };
 export function buildWinbeastDashboardSnapshot(input) {
  const match=input?.match??input??{};
