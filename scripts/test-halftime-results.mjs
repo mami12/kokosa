@@ -318,19 +318,28 @@ assert.deepEqual(dashboardHalf.statistics,{
  cards:{home:1,away:0},fouls:{home:4,away:5}
 },'Dashboard HT snapshot supplies only counters reconciled with Zizobet final statistics');
 const derivedSecondHalf=deriveVerifiedSecondHalfStatistics(
- {source:'ZIZOBET'},
+ {source:'WINBEAST_FEEDCONSTRUCT'},
  {statistics:{
   corners:{home:7,away:4},yellow:{home:2,away:1},red:{home:0,away:0},
   cards:{home:2,away:1},fouls:{home:10,away:9}
  },_settlementSources:{
-  corners:['ZIZOBET'],yellow:['ZIZOBET'],red:['ZIZOBET'],cards:['ZIZOBET'],fouls:['ZIZOBET']
+  corners:['WINBEAST_FEEDCONSTRUCT'],yellow:['WINBEAST_FEEDCONSTRUCT'],red:['WINBEAST_FEEDCONSTRUCT'],
+  cards:['WINBEAST_FEEDCONSTRUCT'],fouls:['WINBEAST_FEEDCONSTRUCT']
  }},
  dashboardHalf.statistics
 );
 assert.deepEqual(derivedSecondHalf,{
  corners:{home:4,away:2},yellow:{home:1,away:1},red:{home:0,away:0},
  cards:{home:1,away:1},fouls:{home:6,away:4}
-},'Second-half counters are FT minus independently verified Dashboard HT counters');
+},'Second-half counters require FT totals and HT cutoff from the same Winbeast + FeedConstruct evidence source');
+ // A Dashboard-derived HT reconstruction remains visible for audit, but it
+ // cannot be combined with Winbeast + FeedConstruct FT counters for settlement.
+ assert.deepEqual(deriveVerifiedSecondHalfStatistics(
+  {source:'WINBEAST_FEEDCONSTRUCT'},
+  {statistics:{corners:{home:7,away:4}},
+   _settlementSources:{corners:['WINBEAST_FEEDCONSTRUCT']}},
+  dashboardHalf.statistics
+ ),{},'Dashboard HT counters are not interchangeable with Winbeast + FeedConstruct HT proof');
 assert.equal(deriveDashboardHalfTimeCandidate({
  matchId:8000079216911,homeTeam:'Cordobes FC II',awayTeam:'Ajolotes Lerma FC',
  finalHome:2,finalAway:1,observations:dashboardObservations,
