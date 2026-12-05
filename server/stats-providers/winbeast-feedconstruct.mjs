@@ -432,50 +432,77 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     home: winbeastMatch?.competitors?.home?.name,
     away: winbeastMatch?.competitors?.away?.name
   };
-  const timeline = reconcileProviderTimelines(winbeastEvents, feedConstructEvents, {
-    feedConstructMemberMap: memberMap, teamNames
-  });
-  const canonicalTimeline = timeline.canonicalTimeline?.map(event => {
-    const added = String(event.minute ?? '').match(/^(\d{1,3})\+(\d{1,2})$/);
+
+  // FeedConstruct is the primary event chronology. Winbeast independently
+  // verifies fixture identity, score and match state. If a Winbeast event array
+  // is actually supplied in the future, compare it as an additional check;
+  // absence of that array must not erase the FeedConstruct live timeline.
+  const feedRows = feedConstructEvents.map(row =>
+    normalizeProviderEvent(row, 'FEEDCONSTRUCT', { memberMap })
+  ).filter(event => event.event);
+  const winbeastHasTimeline = winbeastEvents.length > 0;
+  const comparison = winbeastHasTimeline
+    ? reconcileProviderTimelines(winbeastEvents, feedConstructEvents, {
+        feedConstructMemberMap: memberMap, teamNames
+      })
+    : null;
+  const feedEventIds = feedRows.map(event => String(event.providerEventId ?? ''));
+  const hasDuplicateFeedIds = feedEventIds.some((id, index) => !id || feedEventIds.indexOf(id) !== index);
+  const unclockedFeedEvents = feedRows.filter(event => event.minute == null);
+  const canonicalSourceRows = winbeastHasTimeline && comparison?.status === 'MATCH'
+    ? comparison.canonicalTimeline
+    : feedRows;
+  const canonicalTimeline = canonicalSourceRows?.map(event => {
+    const added = String(event.minute ?? '').match(/^(\\d{1,3})\\+(\\d{1,2})$/);
+    const minute = added ? Number(added[1]) : Number(event.minute);
+    const side = event.teamSide ?? (event.team === 'home' || event.team === 'away' ? event.team : null);
+    const providerIds = event.providerEventIds ?? {
+      winbeast: null, feedConstruct: event.providerEventId
+    };
     return {
       ...event,
-      type: event.event,
-      minute: added ? Number(added[1]) : Number(event.minute),
+      type: event.event ?? event.type,
+      minute,
       injury: added ? Number(added[2]) : 0,
       seconds: event.seconds ?? null,
       cardColor: event.cardColor ?? null,
       yellowRedCard: event.event === 'yellow_red',
       manualReviewReason: event.manualReviewReason ?? null,
-      team: event.teamSide,
-      id: String(event.providerEventIds?.feedConstruct ?? event.providerEventIds?.winbeast ?? ''),
+      team: side,
+      id: String(providerIds.feedConstruct ?? event.providerEventId ?? providerIds.winbeast ?? ''),
       player: event.player ?? null
     };
-  }) ?? null;
-  const timelineRowsVerified = Array.isArray(canonicalTimeline) &&
-    canonicalTimeline.length > 0 &&
+  }) ?? [];
+  const timelineRowsVerified = canonicalTimeline.length > 0 &&
+    !hasDuplicateFeedIds && unclockedFeedEvents.length === 0 &&
     canonicalTimeline.every(event => event.id && ['home','away'].includes(event.team) &&
       Number.isSafeInteger(event.minute) && event.minute >= 0 &&
       (event.seconds == null || Number.isFinite(event.seconds) &&
         event.seconds >= 0 && event.seconds < 60));
-  const goalCountsMatch = timelineRowsVerified && ['home','away'].every(side =>
-    canonicalTimeline.filter(event => event.type === 'goal' && event.team === side).length ===
-      Number(side === 'home' ? scoreA.home ?? scoreA.homeScore : scoreA.away ?? scoreA.awayScore));
-  const status = winbeastLive || feedConstructLive ? 'LIVE_MATCH'
-    : !providersFinal ? 'FINAL_STATUS_UNCONFIRMED'
-    : timeline.status !== 'MATCH' ? timeline.status
-    : !timelineRowsVerified ? 'TIMELINE_ROWS_INCOMPLETE'
-    : !goalCountsMatch ? 'TIMELINE_SCORE_MISMATCH' : 'MATCH';
-  const verified = status === 'MATCH' && scoreMatches &&
-    memberMap.verified === true && timeline.status === 'MATCH';
-  const countFor = (kind, side, color = null) => (canonicalTimeline ?? []).filter(event =>
-    event.type === kind && event.team === side && (color == null || event.cardColor === color)).length;
+  const countFor = (kind, side, color = null) => canonicalTimeline.filter(event =>
+    event.type === kind && event.team === side &&
+    (color == null || event.cardColor === color)).length;
   const counts = {
+    goals: { home: countFor('goal', 'home'), away: countFor('goal', 'away') },
     corner: { home: countFor('corner', 'home'), away: countFor('corner', 'away') },
     card: { home: countFor('card', 'home'), away: countFor('card', 'away') },
     yellow: { home: countFor('card', 'home', 'yellow'), away: countFor('card', 'away', 'yellow') },
     red: { home: countFor('card', 'home', 'red'), away: countFor('card', 'away', 'red') }
   };
-  const hasYellowRed = (canonicalTimeline ?? []).some(event => event.type === 'yellow_red');
+  const goalCountsMatch = timelineRowsVerified && ['home','away'].every(side =>
+    counts.goals[side] === Number(side === 'home'
+      ? scoreA.home ?? scoreA.homeScore : scoreA.away ?? scoreA.awayScore));
+  const hasYellowRed = canonicalTimeline.some(event => event.type === 'yellow_red');
+  const comparisonMatches = !winbeastHasTimeline || comparison?.status === 'MATCH';
+  const status = winbeastLive || feedConstructLive ? 'LIVE_MATCH'
+    : !providersFinal ? 'FINAL_STATUS_UNCONFIRMED'
+    : !scoreMatches ? 'FINAL_SCORE_MISMATCH'
+    : !comparisonMatches ? comparison?.status ?? 'TIMELINE_MISMATCH'
+    : !timelineRowsVerified ? 'TIMELINE_INCOMPLETE'
+    : !goalCountsMatch ? 'TIMELINE_SCORE_MISMATCH' : 'MATCH';
+  const verified = status === 'MATCH' && scoreMatches &&
+    memberMap.verified === true && timelineRowsVerified && goalCountsMatch &&
+    comparisonMatches;
   return {
     source: 'winbeast-feedconstruct',
     status,
@@ -484,13 +511,17 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     complete: verified,
     dualSourceVerified: verified,
     mappingVerified: memberMap.verified === true,
+    timelineSource: 'FEEDCONSTRUCT',
+    scoreVerificationSource: 'WINBEAST+FEEDCONSTRUCT',
+    timelineConfirmed: timelineRowsVerified && !winbeastLive && !feedConstructLive,
     score: { home: Number(scoreA.home ?? scoreA.homeScore), away: Number(scoreA.away ?? scoreA.awayScore) },
     counts,
     coverage: verified ? { cornersThrough: 91, cardsThrough: 91, goalsThrough: 91 } : {},
     hasYellowRed,
-    timeline: { ...timeline, canonicalTimeline },
-    reconciliation: timeline,
-    events: canonicalTimeline ?? [],
+    timeline: comparison ?? { status: timelineRowsVerified ? 'FEEDCONSTRUCT_PRIMARY' : 'INCOMPLETE',
+      canonicalTimeline },
+    reconciliation: comparison ?? { status: timelineRowsVerified ? 'FEEDCONSTRUCT_PRIMARY' : 'INCOMPLETE' },
+    events: canonicalTimeline,
     feedConstructMemberMap: memberMap
   };
 }
