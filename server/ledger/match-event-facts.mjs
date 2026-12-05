@@ -994,7 +994,7 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
  // coverage has been reconfirmed by another primary poll at/after that HT.
  // The entire match is still unfinished: 2H/FT contracts remain untouched.
  let firstHalfComplete=false;
- if(!full&&provider==='zizobet'&&c.half===1&&Number.isFinite(through)&&through>=45){
+ if(!full&&provider==='winbeast-feedconstruct'&&c.half===1&&Number.isFinite(through)&&through>=45){
   const ht=(await execute(
    "select h.confirmed_at from app_match_half_result h where h.match_id=$1 and h.source='WINBEAST_FEEDCONSTRUCT' and h.confirmed_at is not null and h.evidence->>'source'='winbeast-feedconstruct'",
    [line.match_id])).rows[0];
@@ -1289,7 +1289,7 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
   // Proven positive 2+/3+ and already-exceeded totals can settle before FT
   // from reconfirmed primary scorer facts. An UNDER/no/exact that still
   // depends on future events stays PENDING until the relevant scope ends.
-  if(c.event!=='goal'||(!full&&provider!=='zizobet'))return null;
+  if(c.event!=='goal'||(!full&&provider!=='winbeast-feedconstruct'))return null;
   const {rows:facts}=await execute(`select minute,seconds,team,phase,player_id,
     player_name,aiscore_player_id,aiscore_player_name,aiscore_verified,
     supplemental_player_name,
@@ -1301,7 +1301,7 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
  if(c.kind==='player-ordinal-goal'){
   // FIRST scorer becomes irreversible when the verified first eligible
   // scorer is known. LAST scorer and "none won" still require FT.
-  if(c.event!=='goal'||(!full&&(provider!=='zizobet'||c.position!=='first')))return null;
+  if(c.event!=='goal'||(!full&&(provider!=='winbeast-feedconstruct'||c.position!=='first')))return null;
   const {rows:facts}=await execute(`select minute,seconds,team,player_id,
     player_name,aiscore_player_id,aiscore_player_name,aiscore_verified,
     supplemental_player_name,
@@ -1381,8 +1381,8 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
 /**
  * Reconstruct a missing HT score only from one provider's complete, confirmed
  * goal timeline whose per-team totals reconcile to the authoritative FT score.
- * Only ZIZOBET goal facts are eligible. Supplemental event feeds never
- * reconstruct goals or the half-time score.
+ * Only verified Winbeast + FeedConstruct goal facts are eligible.
+ * Zizobet and unrelated supplemental feeds never reconstruct HT scores.
  */
 export async function loadVerifiedHalfTimeScore(matchId,result,{execute}={}){
  const id=Number(matchId);
@@ -1393,16 +1393,16 @@ export async function loadVerifiedHalfTimeScore(matchId,result,{execute}={}){
  const stored=(await execute(`select home_team,away_team,half_home_score,half_away_score,
     source,confirmed_at,first_seen_at,evidence
    from app_match_half_result
-   where match_id=$1 and source in ('ZIZOBET','ZIZOBET_DASHBOARD')
+   where match_id=$1 and source='WINBEAST_FEEDCONSTRUCT'
     and confirmed_at is not null`,[id])).rows[0];
  if(stored){
   const home=whole(stored.half_home_score),away=whole(stored.half_away_score);
   let evidence=stored.evidence;
   if(typeof evidence==='string'){try{evidence=JSON.parse(evidence);}catch{evidence={};}}
   const source=String(stored.source??'').toUpperCase();
-  const dashboardProof=source==='ZIZOBET_DASHBOARD'&&evidence?.source==='zizobet-dashboard';
-  if(home!==null&&away!==null&&home<=finalHome&&away<=finalAway&&
-     (source==='ZIZOBET'||dashboardProof))
+   const winbeastFeedConstructProof=source==='WINBEAST_FEEDCONSTRUCT'&&
+   evidence?.source==='winbeast-feedconstruct'&&evidence?.identityVerified===true;
+  if(home!==null&&away!==null&&home<=finalHome&&away<=finalAway&&winbeastFeedConstructProof)
    return {home,away,source,confirmedAt:stored.confirmed_at,
     firstSeenAt:stored.first_seen_at,evidence:evidence??{}};
  }
@@ -1413,9 +1413,9 @@ export async function loadVerifiedHalfTimeScore(matchId,result,{execute}={}){
     and f.kind=c.kind and f.active=true
    where c.match_id=$1 and c.kind='goal'
     and c.provider=any($2::text[]) and c.complete=true and c.confirmed_at is not null
-   order by case c.provider when 'zizobet' then 0 else 1 end,
+   order by case c.provider when 'winbeast-feedconstruct' then 0 else 1 end,
     f.minute,f.seconds nulls last,f.provider_event_id`,[
-    id,['zizobet']
+    id,['winbeast-feedconstruct']
    ]);
  const groups=new Map();
  for(const row of rows){
@@ -1462,8 +1462,8 @@ export async function loadVerifiedHalfTimeScore(matchId,result,{execute}={}){
   }
   if(usable)valid.push({provider,home,away});
  }
- const primary=valid.find(item=>item.provider==='zizobet');
- if(primary)return {home:primary.home,away:primary.away,source:'ZIZOBET_EVENT_TIMELINE'};
+ const primary=valid.find(item=>item.provider==='winbeast-feedconstruct');
+ if(primary)return {home:primary.home,away:primary.away,source:'WINBEAST_FEEDCONSTRUCT_EVENT_TIMELINE'};
  return null;
 }
 
