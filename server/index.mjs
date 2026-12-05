@@ -848,13 +848,21 @@ statsProviders.setSportingEvidencePublisher?.(async(row,evidence,meta={})=>{
   phase:event.phase??null,player:event.player??null,
   cardColor:event.cardColor??null,source:'winbeast-feedconstruct'
  }));
+ const dashboard=evidence.dashboard??{};
+ const dashboardScore=dashboard.score??evidence.score;
  const info={
   matchId,source:'WINBEAST_FEEDCONSTRUCT',
-  homeScore:Number(evidence.score.home),awayScore:Number(evidence.score.away),
-  period:evidence.phaseLabel??undefined,
-  ...(Number.isFinite(evidence.clock)?{matchTimeMs:Math.round(Number(evidence.clock)*60000),
-    matchTimeHasSeconds:evidence.clockHasSeconds===true,providerClockAt:evidence.observedAt}:{}),
-  feedStatus:evidence.matchStatus==='FINISHED'?'FT':'LIVE',
+  // Score, clock, phase and dashboard stats are read directly from Winbeast.
+  homeScore:Number(dashboardScore.home),awayScore:Number(dashboardScore.away),
+  period:dashboard.phaseLabel??evidence.phaseLabel??undefined,
+  ...(Number.isFinite(dashboard.clock??evidence.clock)?{
+    matchTimeMs:Math.round(Number(dashboard.clock??evidence.clock)*60000),
+    matchTimeHasSeconds:(dashboard.clockHasSeconds??evidence.clockHasSeconds)===true,
+    providerClockAt:evidence.observedAt
+  }:{}),
+  ...(dashboard.stats?{stats:dashboard.stats}:{}),
+  feedStatus:(dashboard.matchStatus??evidence.matchStatus)==='FINISHED'?'FT':'LIVE',
+  // Only FeedConstruct event rows enter the chronology.
   events
  };
  const updated=await applyMatchInfo(info);
