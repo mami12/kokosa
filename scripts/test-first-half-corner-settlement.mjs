@@ -89,7 +89,7 @@ try{
  const final={source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:0,corners_home:2,corners_away:1,cards_home:0,cards_away:0};
  const observed=new Date('2026-11-12T20:00:00Z');
  await query(`insert into app_match_result(match_id,home_team,away_team,home_score,away_score,corners_home,corners_away,cards_home,cards_away,source)
-   values($1,'Inter Milan','Como 1907',1,0,2,1,0,0,'RECOVERY')`,[id]);
+   values($1,'Inter Milan','Como 1907',1,0,2,1,0,0,'WINBEAST_FEEDCONSTRUCT')`,[id]);
  await query(`insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2)`,[id,observed]);
  await query(`insert into app_match_event_coverage
   (match_id,provider,kind,through_minute,count_home,count_away,complete,observed_at,confirmed_at)
