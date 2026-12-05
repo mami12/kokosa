@@ -512,10 +512,10 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    // Resolve Winbeast independently: the dashboard must not wait for a
    // FeedConstruct mapping or be blocked by a FeedConstruct outage.
    const boardPromise=mapping
-    ?findWinbeastLiveBoardMatch(mapping.winbeastMatchId,{request})
+    ?findWinbeastLiveBoardMatch(mapping?.winbeastMatchId,{request})
     :findWinbeastMatchForFixture(row,{request});
    const timelinePromise=mapping
-    ?fetchFeedConstructEvidence(mapping.feedConstructMatchId,{request})
+    ?fetchFeedConstructEvidence(mapping?.feedConstructMatchId,{request})
     :Promise.resolve(null);
    const [boardResult,timelineResult]=await Promise.allSettled([boardPromise,timelinePromise]);
    let winbeast=boardResult.status==='fulfilled'?boardResult.value:null;
@@ -577,7 +577,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const mappedHome=mappedMember('home'),mappedAway=mappedMember('away');
    const feedConstructMemberMap={
     verified:Boolean(mappedHome.matchMemberId&&mappedAway.matchMemberId&&
-     mappedHome.name&&mappedAway.name&&mapping.commonMatchUrnId),
+     mappedHome.name&&mappedAway.name&&mapping?.commonMatchUrnId),
     commonMatchUrnId:mapping?.commonMatchUrnId??null,
     home:mappedHome,away:mappedAway,
     byMatchMemberId:{
@@ -591,8 +591,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    });
    evidence.kokosaMatchId=Number(id);
    evidence.providerMatchIds={
-    winbeast:String(mapping.winbeastMatchId),
-    feedConstruct:String(mapping.feedConstructMatchId)
+    winbeast:String(mapping?.winbeastMatchId),
+    feedConstruct:String(mapping?.feedConstructMatchId)
    };
    evidence.mappingConfigured=Boolean(mapping);
    evidence.mapping=mapping??null;
@@ -656,7 +656,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
       source:'winbeast-feedconstruct',identityVerified:true,scoreVerified:true,
       timelineComplete:true,cardsReconciled,hasYellowRed,halfTimeBoundary:explicitHalfTime?'EXPLICIT_PROVIDER_HALFTIME':'SECOND_HALF_STARTED',
       providerMatchIds:evidence.providerMatchIds,
-      commonMatchUrnId:mapping.commonMatchUrnId,
+      commonMatchUrnId:mapping?.commonMatchUrnId,
       eventIds:firstGoals.map(event=>String(event.id)),
       observedAt:evidence.observedAt
      };
