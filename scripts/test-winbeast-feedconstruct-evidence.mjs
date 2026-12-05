@@ -160,6 +160,7 @@ assert.equal(reconciledSampleEvent.status, 'MATCH');
 assert.equal(reconciledSampleEvent.settlementEligible, true);
 assert.equal(reconciledSampleEvent.timeline.canonicalTimeline[0].minute, '17');
 assert.equal(reconciledSampleEvent.timeline.canonicalTimeline[0].seconds, 45);
+assert.equal(reconciledSampleEvent.timeline.canonicalTimeline[0].secondsSource, 'FEEDCONSTRUCT');
 
 assert.equal(requestedUrls.some(url => url.endsWith('/matches/3653170/events?languageId=1')), true);
 
