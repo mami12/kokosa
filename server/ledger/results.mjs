@@ -395,22 +395,17 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
   if(source==='WINBEAST_FEEDCONSTRUCT'){
     try{primaryEvidence=await readEvidence(matchId);}catch{return null;}
     if(!isVerifiedWinbeastFeedConstructEvidence(primaryEvidence))return null;
-  }else if(source==='RECOVERY')return null;
-  if(source==='FEED'){
-    const current=await getMatchById(Number(matchId));
-    const snapshot=current?.raw?.provider?current:
-      (await matchSnapshots.load([Number(matchId)]))[0]??null;
-    if(String(snapshot?.raw?.provider??'').toUpperCase()!=='ZIZOBET')return null;
-    // FEED is a legacy DB label. Once its live snapshot proves Zizobet identity,
-    // expose the canonical source to the settlement engine and audit trail.
-    result.source='ZIZOBET';
-    result._zizobetVerified=true;
-  }else if(source!=='ZIZOBET'&&source!=='ADMIN'&&source!=='WINBEAST_FEEDCONSTRUCT')return null;
+  }else if(source!=='ADMIN'){
+    // Zizobet and legacy FEED rows only discover the fixture/result candidate.
+    // They are never a financial verification source; wait for the verified
+    // Winbeast score + FeedConstruct chronology or an explicit admin result.
+    return null;
+  }
   const review=(await execute('select payload from app_stat_review where match_id=$1',[Number(matchId)])).rows[0]?.payload;
   result.statistics_review=review??null;
   result.statistics_review_pending=process.env.STATS_PROVIDERS_ENABLED!=='false'&&!review;
-  // The resolver uses secondary consensus only when the corresponding
-  // Zizobet statistic is absent; Zizobet values and the final score stay primary.
+  // For automated settlement, this row is written only from the reconciled
+  // Winbeast score and FeedConstruct event/count evidence. Admin rows remain manual.
   // Optional timeline storage must not stop ordinary result/statistics tickets.
   try{result.event_evidence=primaryEvidence??await readEvidence(matchId);}catch(error){
     result.event_evidence=null;
