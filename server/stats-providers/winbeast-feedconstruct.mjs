@@ -1,9 +1,10 @@
 /**
  * Ticket-scoped Winbeast + FeedConstruct chronology/evidence adapters.
  *
- * Zizobet remains the fixture/market/odds provider. These adapters are only for
- * event chronology, live/final score and statistics used by ticket evidence.
- * Provider match IDs are never guessed: callers must supply a verified mapping.
+ * Zizobet supplies fixture discovery, markets and odds only. Winbeast and
+ * FeedConstruct are the primary sporting-evidence pair for score, chronology
+ * and statistics. Provider match IDs are never guessed: callers must supply
+ * a verified cross-provider mapping.
  */
 const WINBEAST = 'https://sports.winbeast.com/api/v2';
 const FEEDCONSTRUCT = 'https://stats-web-api.feedconstruct.com/api/v1';
@@ -59,6 +60,40 @@ const matchUrnId = value => {
   const match = String(value ?? '').trim().match(/^(?:bc:match:)?(\d+)$/);
   return match?.[1] ?? null;
 };
+
+const validProviderDate = value => {
+  if (value == null || value === '') return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.getUTCFullYear() > 2000;
+};
+const finishedStatus = value => /^(?:ft|full.?time|finished|ended|completed|after match)$/i
+  .test(String(value ?? '').trim());
+export function winbeastMatchIsLive(match) {
+  const stage = String(match?.stage ?? match?.statusName ?? match?.matchStatus ?? '').trim();
+  return /^(?:half\\s*[12]|1st half|2nd half|live|in.?play|in progress)$/i.test(stage) ||
+    match?.status === 'LIVE' || match?.status === 'IN_PLAY';
+}
+export function feedConstructMatchIsLive(match) {
+  const stage = String(match?.stage ?? match?.period?.name ?? match?.statusName ?? '').trim();
+  return match?.betInfo?.isLive === true ||
+    /^(?:half\\s*[12]|1st half|2nd half|live|in.?play|in progress)$/i.test(stage) ||
+    match?.status === 'LIVE' || match?.status === 'IN_PLAY';
+}
+export function winbeastMatchIsFinished(match) {
+  if (!match || winbeastMatchIsLive(match)) return false;
+  const statuses = [match.status, match.statusName, match.matchStatus, match.stage,
+    match.statistics?.status, match.statistics?.clock?.status];
+  if (statuses.some(finishedStatus)) return true;
+  return validProviderDate(match.end_date ?? match.endDate ?? match.actualEndDate ?? match.endedAt);
+}
+export function feedConstructMatchIsFinished(match) {
+  if (!match || feedConstructMatchIsLive(match)) return false;
+  const statuses = [match.status, match.statusName, match.statusDescription,
+    match.stateName, match.matchStatus, match.stage];
+  if (statuses.some(finishedStatus) || match.isFinished === true ||
+      match.isCompleted === true || match.completed === true) return true;
+  return validProviderDate(match.actualEndDate ?? match.endDate ?? match.endedAt ?? match.finishedAt);
+}
 
 export function resolveFeedConstructMemberMap({ winbeastMatch, feedConstructMatch, commonMatchUrnId } = {}) {
   const winbeastUrn = matchUrn(winbeastMatch?.urn_id ?? winbeastMatch?.urnId);
@@ -160,6 +195,8 @@ export function feedConstructMatchStatistics(payload, memberMap) {
   const byTypeId = new Map([
     [1, 'goals'],
     [2, 'corners'],
+    [3, 'yellowCards'],
+    [4, 'redCards'],
     [14, 'shotsOnTarget'],
     [19, 'fouls']
   ]);
@@ -203,7 +240,8 @@ export function normalizeProviderEvent(raw, source, options = {}) {
   const eventTypeId = Number(row.matchEventTypeId ?? row.matchEventType?.id);
   const type = String(row.type ?? row.eventType ?? row.event_type ?? row.incidentType ??
     row.eventName ?? row.name ?? row.matchEventType?.name ?? row.matchEventType?.description ??
-    (eventTypeId === 1 ? 'goal' : eventTypeId === 2 ? 'corner' : '')).toLowerCase();
+    (eventTypeId === 1 ? 'goal' : eventTypeId === 2 ? 'corner' :
+      eventTypeId === 3 ? 'yellow card' : eventTypeId === 4 ? 'red card' : '')).toLowerCase();
   const fcClock = source === 'FEEDCONSTRUCT' ? feedConstructClock(row.time) : null;
   let feedConstructMinute = fcClock?.minute ?? null;
   if (feedConstructMinute != null) {
@@ -218,14 +256,25 @@ export function normalizeProviderEvent(raw, source, options = {}) {
   const member = options.memberMap?.byMatchMemberId?.[String(row.matchMemberId ?? '')] ?? null;
   const team = row.team ?? row.teamName ?? row.participant ??
     (source === 'FEEDCONSTRUCT' && member ? { name: member.name } : row.side ?? null);
+  const explicitCardColor = /yellow.?red|second.?yellow/.test(type) ? null
+    : /red.?card/.test(type) || (source === 'FEEDCONSTRUCT' && eventTypeId === 4) ? 'red'
+    : /yellow.?card/.test(type) || (source === 'FEEDCONSTRUCT' && eventTypeId === 3) ? 'yellow'
+    : null;
   const event = /yellow.?red|second.?yellow/.test(type) ? 'yellow_red'
-    : /red.?card/.test(type) ? 'red'
-    : /yellow.?card/.test(type) ? 'yellow'
+    : explicitCardColor ? 'card'
     : source === 'FEEDCONSTRUCT' && eventTypeId === 1 ? 'goal'
     : source === 'FEEDCONSTRUCT' && eventTypeId === 2 ? 'corner'
     : /corner/.test(type) ? 'corner'
     : /goal|score/.test(type) ? 'goal'
     : null;
+  const teamSide = source === 'FEEDCONSTRUCT' && member ? member.side
+    : (() => {
+      const name = teamKey(team);
+      const home = teamKey(options.teamNames?.home);
+      const away = teamKey(options.teamNames?.away);
+      return name && home && name === home ? 'home'
+        : name && away && name === away ? 'away' : null;
+    })();
   const secondsValue = row.seconds ?? row.second ?? fcClock?.seconds;
   const seconds = secondsValue == null || secondsValue === '' ? null :
     (Number.isFinite(Number(secondsValue)) ? Number(secondsValue) : null);
@@ -234,8 +283,11 @@ export function normalizeProviderEvent(raw, source, options = {}) {
     providerEventId: row.id ?? row.eventId ?? row.event_id ?? null,
     eventTypeId: Number.isFinite(eventTypeId) ? eventTypeId : null,
     event: isCancelled(row) ? null : event,
+    cardColor: isCancelled(row) ? null : explicitCardColor,
+    manualReviewReason: event === 'yellow_red' ? 'YELLOW_RED_CARD_MANUAL_REVIEW' : null,
     team: typeof team === 'string' ? team : team?.name ?? team?.teamName ?? null,
     teamKey: teamKey(team),
+    teamSide,
     matchMemberId: row.matchMemberId == null ? null : String(row.matchMemberId),
     minute,
     seconds,
@@ -249,12 +301,14 @@ export function normalizeProviderEvent(raw, source, options = {}) {
 }
 const eventKey = event => [
   event.event,
-  event.teamKey || teamKey(event.team),
+  event.teamSide || event.teamKey || teamKey(event.team),
   normalizeMinute(event.minute) ?? '',
   normalizeText(event.player)
 ].join('|');
 export function reconcileProviderTimelines(winbeastEvents = [], feedConstructEvents = [], options = {}) {
-  const allA = winbeastEvents.map(row => normalizeProviderEvent(row, 'WINBEAST')).filter(row => row.event);
+  const allA = winbeastEvents.map(row => normalizeProviderEvent(row, 'WINBEAST', {
+    teamNames: options.teamNames
+  })).filter(row => row.event);
   const allB = feedConstructEvents.map(row => normalizeProviderEvent(row, 'FEEDCONSTRUCT', {
     memberMap: options.feedConstructMemberMap
   })).filter(row => row.event);
@@ -350,12 +404,42 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
   if (!scoreMatches) return { status: 'FINAL_SCORE_MISMATCH', settlementEligible: false, scoreA, scoreB };
   const winbeastEvents = providerEventRows(winbeast.events ?? winbeast.timeline ?? winbeastMatch?.matchEvents ?? []);
   const feedConstructEvents = providerEventRows(feedConstruct.events ?? feedConstruct.timeline ?? feedConstructMatch?.matchEvents ?? []);
-  const timeline = reconcileProviderTimelines(winbeastEvents, feedConstructEvents, { feedConstructMemberMap: memberMap });
+  if (!memberMap?.verified) return { status: 'FIXTURE_IDENTITY_MISMATCH', settlementEligible: false };
+  const winbeastLive = winbeastMatchIsLive(winbeastMatch);
+  const feedConstructLive = feedConstructMatchIsLive(feedConstructMatch);
+  const providersFinal = winbeastMatchIsFinished(winbeastMatch) &&
+    feedConstructMatchIsFinished(feedConstructMatch);
+  const teamNames = {
+    home: winbeastMatch?.competitors?.home?.name,
+    away: winbeastMatch?.competitors?.away?.name
+  };
+  const timeline = reconcileProviderTimelines(winbeastEvents, feedConstructEvents, {
+    feedConstructMemberMap: memberMap, teamNames
+  });
+  const canonicalTimeline = timeline.canonicalTimeline?.map(event => ({
+    ...event,
+    type: event.event === 'card' ? 'card' : event.event,
+    cardColor: event.cardColor ?? null,
+    team: event.teamSide,
+    id: String(event.providerEventIds?.feedConstruct ?? event.providerEventIds?.winbeast ?? ''),
+    player: event.player ?? null
+  })) ?? null;
+  const status = winbeastLive || feedConstructLive ? 'LIVE_MATCH'
+    : !providersFinal ? 'FINAL_STATUS_UNCONFIRMED' : timeline.status;
+  const verified = status === 'MATCH' && scoreMatches &&
+    memberMap.verified === true && timeline.status === 'MATCH';
   return {
-    status: timeline.status,
-    settlementEligible: timeline.status === 'MATCH',
+    source: 'winbeast-feedconstruct',
+    status,
+    matchStatus: winbeastLive || feedConstructLive ? 'LIVE' : providersFinal ? 'FINISHED' : 'UNKNOWN',
+    settlementEligible: verified,
+    complete: verified,
+    dualSourceVerified: verified,
+    mappingVerified: memberMap.verified === true,
     score: { home: Number(scoreA.home ?? scoreA.homeScore), away: Number(scoreA.away ?? scoreA.awayScore) },
-    timeline,
+    timeline: { ...timeline, canonicalTimeline },
+    reconciliation: timeline,
+    events: canonicalTimeline ?? [],
     feedConstructMemberMap: memberMap
   };
 }
