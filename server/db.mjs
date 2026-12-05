@@ -64,17 +64,24 @@ export async function upsertMatches(rows, chunkSize = 150) {
         competition_rank = excluded.competition_rank,
         home            = excluded.home,
         away            = excluded.away,
-        service         = excluded.service,
+        service         = case
+          when matches.feed_status_source='winbeast-feedconstruct'
+           and matches.feed_status in ('LIVE','FT')
+           and excluded.service='PREMATCH' then 'LIVE'
+          else excluded.service end,
         start_at        = excluded.start_at,
         is_hot          = excluded.is_hot,
         is_real         = excluded.is_real,
         live_minute     = excluded.live_minute,
         phase           = excluded.phase,
-        status          = excluded.status,
+        status          = case
+          when matches.feed_status_source='winbeast-feedconstruct' and matches.feed_status='FT' then 'ended'
+          when matches.feed_status_source='winbeast-feedconstruct' and matches.feed_status='LIVE' then 'live'
+          else excluded.status end,
         raw             = excluded.raw,
         active          = true,
         listing_stale   = false,
-        live_first_seen_at = case when excluded.service='LIVE' then coalesce(matches.live_first_seen_at,now()) else matches.live_first_seen_at end,
+        live_first_seen_at = case when excluded.service='LIVE' or (matches.feed_status_source='winbeast-feedconstruct' and matches.feed_status in ('LIVE','FT')) then coalesce(matches.live_first_seen_at,now()) else matches.live_first_seen_at end,
         prematch_first_seen_at = case when excluded.service='PREMATCH' then coalesce(matches.prematch_first_seen_at,now()) else matches.prematch_first_seen_at end,
         last_seen_at    = now(),
         updated_at      = now()`;
@@ -367,7 +374,11 @@ export async function applyMatchInfo(info) {
         match_time_ms = case when $11::boolean then $7::bigint else match_time_ms end,
         clock_at      = case when $11::boolean then now()      else clock_at end,
         feed_status   = coalesce($8, feed_status),
+        feed_status_source = case when $13::text is not null then $13 else feed_status_source end,
         feed_status_at = case when $8::text is not null then now() else feed_status_at end,
+        service       = case when $13::text='winbeast-feedconstruct' and $8::text in ('LIVE','FT') then 'LIVE' else service end,
+        status        = case when $13::text='winbeast-feedconstruct' and $8::text='FT' then 'ended'
+                         when $13::text='winbeast-feedconstruct' and $8::text='LIVE' then 'live' else status end,
         has_open_odds = coalesce($9, has_open_odds),
         broadcast_url = coalesce($12, broadcast_url),
         active        = true,
@@ -375,7 +386,7 @@ export async function applyMatchInfo(info) {
         updated_at    = now()
       where match_id = $1
       returning match_id, home_score, away_score, periods_score, odds_count, stats, raw,
-                match_time_ms, clock_at, score_at, feed_status, feed_status_at, has_open_odds, broadcast_url, updated_at`,
+                match_time_ms, clock_at, score_at, feed_status, feed_status_source, feed_status_at, has_open_odds, broadcast_url, service, status, updated_at`,
     [
       info.matchId,
       hasScore ? info.homeScore : null,
@@ -389,6 +400,7 @@ export async function applyMatchInfo(info) {
       hasScore,
       hasClock,
       typeof info.broadcastUrl === 'string' ? info.broadcastUrl : null,
+      info.source==='WINBEAST_FEEDCONSTRUCT'?'winbeast-feedconstruct':null,
     ],
   );
   return res.rows[0] ?? null;
@@ -401,10 +413,10 @@ export async function applyMatchInfo(info) {
 export async function getFeedFreshness(olderThanSeconds = 90) {
   const res = await query(
     `select
-        count(*) filter (where active and service = 'LIVE')::int as live,
-        count(*) filter (where active and service = 'LIVE'
+        count(*) filter (where active and service = 'LIVE' and status <> 'ended')::int as live,
+        count(*) filter (where active and service = 'LIVE' and status <> 'ended'
               and (clock_at is null or clock_at < now() - make_interval(secs => $1::int)))::int as stale_clock,
-        count(*) filter (where active and service = 'LIVE'
+        count(*) filter (where active and service = 'LIVE' and status <> 'ended'
               and (score_at is null or score_at < now() - make_interval(secs => $1::int)))::int as stale_score
        from matches`,
     [olderThanSeconds],
