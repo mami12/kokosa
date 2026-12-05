@@ -138,7 +138,7 @@ export function reviewReason(row,now=Date.now()){
  if(row.line_status==='VOID'){
   // A confirmed two-way integer Over/Under push is already a valid settlement,
   // not an API anomaly for the administrator to resolve manually.
-  if(isProvenTwoWayTotalPush(row,row))return null;
+  if(isProvenTwoWayTotalPush(row,{...row,source:row.result_source??row.source}))return null;
   return 'VOID_NEEDS_CONFIRMATION';
  }
  if(row.line_status!=='PENDING'||row.ticket_status!=='PENDING')return null;
