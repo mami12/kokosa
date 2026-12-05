@@ -1494,6 +1494,12 @@ function freezeRelativeNextGoal(line){
  */
 export async function gradeStoredEventContract(line,result,{execute,canonicalState=null}={}){
  line=freezeRelativeNextGoal(line);
+ const contract=line?.live_contract;
+ // Kokosa does not offer player props. Historical scorer identity is retained
+ // for match display/audit only and can never authorize a financial selection.
+ if(contract?.kind==='player-goal'||contract?.playerId!=null||contract?.playerName!=null||
+    contract?.player!=null||/player|scorer|anytime goalscorer|first goalscorer/i.test(
+     String(line?.market_name??line?.marketName??'')))return null;
  const contractSource=String(result?.source??'').toUpperCase();
  if(contractSource&&!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(contractSource))return null;
  const frozenContract=line?.live_contract;
