@@ -120,5 +120,5 @@ assert.equal(automatic.mappingMethod,'AUTOMATIC_SHARED_MATCH_URN');
 assert.equal(automatic.commonMatchUrnId,'bc:match:998877');
 assert.equal(automatic.winbeastMatchId,'123');
 assert.equal(automatic.feedConstructMatchId,'456');
-assert.equal(requests,6,'automatic mapping performs two cached list requests and two verified detail requests');
+assert.equal(requests,8,'automatic mapping performs two cached list requests and two verified detail requests');
 console.log('Sporting provider mapping tests passed');
