@@ -187,17 +187,19 @@ async function discoverAndPersist(matchId,row,{
  const feedConstructMatches=await fetchFeedConstructMatchList(commonId,{
   request,headers:feedConstructHeaders
  });
- const feedCandidates=providerMatchRows(feedConstructMatches).map(normalizeFeedConstructCandidate)
-  .filter(candidate=>candidate&&candidate.id!=null&&candidate.externalId===commonId&&
-   candidate.home&&candidate.away&&
-   (!Number.isFinite(kickoffOf(candidate.start))||!Number.isFinite(kickoff)||
-    Math.abs(kickoffOf(candidate.start)-kickoff)<=6*60*60*1000));
+ const feedCandidates=providerMatchRows(feedConstructMatches).filter(match=>{
+  const id=match?.id??match?.matchId??match?.match_id;
+  const externalId=commonMatchId(match?.externalId??match?.external_id??match?.externalMatchId);
+  const candidateKickoff=kickoffOf(extractStart(match));
+  return id!=null&&validId(id)&&externalId===commonId&&
+   (!Number.isFinite(candidateKickoff)||!Number.isFinite(kickoff)||
+    Math.abs(candidateKickoff-kickoff)<=6*60*60*1000);
+ });
  if(feedCandidates.length!==1)return null;
- const feedConstructId=String(feedCandidates[0].id);
- let feedConstruct=feedCandidates[0].raw;
- if(!Array.isArray(feedConstruct?.matchMembers)||
-    typeof feedConstruct?.competition?.matchMemberReversed!=='boolean')
-  feedConstruct=await fetchFeedConstructMatch(feedConstructId,{request,headers:feedConstructHeaders});
+ const feedConstructId=String(feedCandidates[0].id??feedCandidates[0].matchId??feedCandidates[0].match_id);
+ // The filtered lookup may return only the fixture identity. Fetch the
+ // validated detail record for matchMembers, matchResults and home/away proof.
+ const feedConstruct=await fetchFeedConstructMatch(feedConstructId,{request,headers:feedConstructHeaders});
  return persistMapping(matchId,winbeastId,feedConstructId,winbeast,feedConstruct,{execute});
 }
 
