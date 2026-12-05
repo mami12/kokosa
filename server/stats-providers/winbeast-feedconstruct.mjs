@@ -823,7 +823,7 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     home:{...(dashboard.stats?.home??{})},
     away:{...(dashboard.stats?.away??{})}
   };
-  const hasTimedTimeline=feedConstructEventListAvailable&&canonicalTimeline.length>0;
+  const hasTimedTimeline=timelineRowsVerified&&canonicalTimeline.length>0;
   if(hasTimedTimeline){
     for(const side of ['home','away']){
       if(dashboardStats[side].corners==null)
