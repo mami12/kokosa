@@ -416,16 +416,35 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
   const timeline = reconcileProviderTimelines(winbeastEvents, feedConstructEvents, {
     feedConstructMemberMap: memberMap, teamNames
   });
-  const canonicalTimeline = timeline.canonicalTimeline?.map(event => ({
-    ...event,
-    type: event.event === 'card' ? 'card' : event.event,
-    cardColor: event.cardColor ?? null,
-    team: event.teamSide,
-    id: String(event.providerEventIds?.feedConstruct ?? event.providerEventIds?.winbeast ?? ''),
-    player: event.player ?? null
-  })) ?? null;
+  const canonicalTimeline = timeline.canonicalTimeline?.map(event => {
+    const added = String(event.minute ?? '').match(/^(\\d{1,3})\\+(\\d{1,2})$/);
+    return {
+      ...event,
+      type: event.event,
+      minute: added ? Number(added[1]) : Number(event.minute),
+      injury: added ? Number(added[2]) : 0,
+      seconds: event.seconds ?? null,
+      cardColor: event.cardColor ?? null,
+      yellowRedCard: event.event === 'yellow_red',
+      manualReviewReason: event.manualReviewReason ?? null,
+      team: event.teamSide,
+      id: String(event.providerEventIds?.feedConstruct ?? event.providerEventIds?.winbeast ?? ''),
+      player: event.player ?? null
+    };
+  }) ?? null;
+  const timelineRowsVerified = Array.isArray(canonicalTimeline) &&
+    canonicalTimeline.length > 0 &&
+    canonicalTimeline.every(event => event.id && ['home','away'].includes(event.team) &&
+      Number.isSafeInteger(event.minute) && event.minute >= 0 &&
+      Number.isFinite(event.seconds) && event.seconds >= 0 && event.seconds < 60);
+  const goalCountsMatch = timelineRowsVerified && ['home','away'].every(side =>
+    canonicalTimeline.filter(event => event.type === 'goal' && event.team === side).length ===
+      Number(side === 'home' ? scoreA.home ?? scoreA.homeScore : scoreA.away ?? scoreA.awayScore));
   const status = winbeastLive || feedConstructLive ? 'LIVE_MATCH'
-    : !providersFinal ? 'FINAL_STATUS_UNCONFIRMED' : timeline.status;
+    : !providersFinal ? 'FINAL_STATUS_UNCONFIRMED'
+    : timeline.status !== 'MATCH' ? timeline.status
+    : !timelineRowsVerified ? 'TIMELINE_ROWS_INCOMPLETE'
+    : !goalCountsMatch ? 'TIMELINE_SCORE_MISMATCH' : 'MATCH';
   const verified = status === 'MATCH' && scoreMatches &&
     memberMap.verified === true && timeline.status === 'MATCH';
   return {
