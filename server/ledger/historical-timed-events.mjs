@@ -103,6 +103,8 @@ export async function persistHistoricalTimedEvents(matchId,payload,{database=poo
  const id=Number(matchId),data=validateHistoricalTimedEvents(payload);
  if(!Number.isSafeInteger(id)||id<=0||!data)
    return {stored:false,reason:'NO_VERIFIED_TIMED_EVENTS'};
+ if(data.source!=='winbeast-feedconstruct')
+   return {stored:false,reason:'SPORTING_SOURCE_REQUIRED'};
  const client=await database.connect();
  try{
   await client.query('begin');
