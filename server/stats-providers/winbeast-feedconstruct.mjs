@@ -55,7 +55,7 @@ const competitorUrnId = value => {
 };
 const matchUrn = value => String(value ?? '').trim();
 const matchUrnId = value => {
-  const match = String(value ?? '').trim().match(/^(?:bc:match:)?(\\d+)$/);
+  const match = String(value ?? '').trim().match(/^(?:bc:match:)?(\d+)$/);
   return match?.[1] ?? null;
 };
 
