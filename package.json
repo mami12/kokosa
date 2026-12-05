@@ -87,7 +87,8 @@
     "test:protected:simulation": "node scripts/test-protected-requirements.mjs --simulation",
     "simulimi": "node scripts/simulimi.mjs",
     "test:selection-market": "node scripts/test-selection-market-families.mjs && node scripts/test-selection-market.mjs",
-    "test:card-comparisons": "node scripts/test-card-comparisons.mjs"
+    "test:card-comparisons": "node scripts/test-card-comparisons.mjs",
+    "test:board-paging": "node scripts/test-match-board-pagination.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

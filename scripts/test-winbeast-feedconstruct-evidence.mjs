@@ -1,14 +1,26 @@
 import assert from 'node:assert/strict';
 import { normalizeProviderEvent, reconcileProviderTimelines, buildDualSourceEvidence, providerEventRows,
   resolveProviderMapping, resolveFeedConstructMemberMap, feedConstructMatchStatistics, feedConstructScore,
-  fetchFeedConstructEvidence, summarizeFeedConstructTimeline, winbeastMatchIsLive,
+  fetchFeedConstructEvidence, summarizeFeedConstructTimeline, parseWinbeastClock, winbeastMatchIsLive,
   feedConstructMatchIsLive, winbeastMatchIsFinished, feedConstructMatchIsFinished
 } from '../server/stats-providers/winbeast-feedconstruct.mjs';
 import {isVerifiedWinbeastFeedConstructEvidence} from '../server/ledger/event-evidence.mjs';
+import {rotatingBatch} from '../server/stats-providers/realtime-policy.mjs';
 
 const goal = { type: 'goal', minute: '90+3', team: 'Home FC', playerName: 'Player A' };
 const corner = { type: 'corner', minute: '90+5', team: 'Away FC' };
 const card = { type: 'yellow_red_card', minute: '45+2', team: 'Away FC' };
+assert.equal(parseWinbeastClock('50:17').minutes,50+17/60);
+assert.equal(parseWinbeastClock('00:50:17').minutes,50+17/60);
+assert.equal(parseWinbeastClock('01:32:05').minutes,92+5/60);
+assert.equal(parseWinbeastClock('50').minutes,50);
+assert.equal(parseWinbeastClock('50:17').hasSeconds,true);
+assert.equal(parseWinbeastClock('50').hasSeconds,false);
+assert.equal(parseWinbeastClock('not-a-clock'),null);
+const rotateFirst=rotatingBatch(Array.from({length:21},(_,i)=>({match_id:i+1})),0,8);
+const rotateSecond=rotatingBatch(Array.from({length:21},(_,i)=>({match_id:i+1})),rotateFirst.nextCursor,8);
+assert.deepEqual(rotateFirst.items.map(row=>row.match_id),[1,2,3,4,5,6,7,8]);
+assert.deepEqual(rotateSecond.items.map(row=>row.match_id),[9,10,11,12,13,14,15,16]);
 assert.equal(normalizeProviderEvent(goal, 'WINBEAST').event, 'goal');
 assert.equal(normalizeProviderEvent(goal, 'WINBEAST').minute, '90+3');
 assert.equal(normalizeProviderEvent(card, 'FEEDCONSTRUCT').event, 'yellow_red');
@@ -290,6 +302,10 @@ assert.equal(winbeastMatchIsLive(elcheWinbeast), true);
 assert.equal(feedConstructMatchIsLive(elcheFeedConstruct), true);
 assert.equal(winbeastMatchIsFinished(elcheWinbeast), false);
 assert.equal(feedConstructMatchIsFinished(elcheFeedConstruct), false);
+const breakWinbeast={...elcheWinbeast,stage:'Break Time'};
+const breakFeedConstruct={...elcheFeedConstruct,stage:'Half Time',betInfo:{isLive:false}};
+assert.equal(winbeastMatchIsLive(breakWinbeast),true);
+assert.equal(feedConstructMatchIsLive(breakFeedConstruct),true);
 
 const elcheEvents = [
   { id: 265479424, time: '00:03:44', matchMemberId: 7094333, periodId: 1, matchEventTypeId: 1, matchEventType: { id: 1, name: 'Goal' } },

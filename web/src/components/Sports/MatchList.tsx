@@ -10,7 +10,8 @@ import CountryFlag from './CountryFlag';
 import { useLiveFeed } from '../../api/liveFeed';
 import { liveMatch } from '../../api/matchSync';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, Star } from 'lucide-react';
+import { ChevronRight, ChevronDown, Star } from 'lucide-react';
+import MarketPanel from './MarketPanel';
 import { filterDecidedOutcomes, isMarketVisible, isOutcomeDisplayable, isMarketExpired } from '../../utils/marketExpiry';
 
 import { isHandicapMarket } from '../../utils/marketCatalog';
@@ -55,6 +56,28 @@ export default function MatchList({ tournamentId, categoryId, sportId, isLiveOnl
   const refreshing = feedMode !== 'live';
   const refreshRef = useRef<(() => void) | null>(null);
   const lastRefreshVersion = useRef(refreshVersion);
+  const [expandedMatchId,setExpandedMatchId]=useState<string|null>(null);
+  const [expandedMatchData,setExpandedMatchData]=useState<any|null>(null);
+  const [expandedMatchDataId,setExpandedMatchDataId]=useState<string|null>(null);
+  const [expandedMarketLoading,setExpandedMarketLoading]=useState(false);
+  const [expandedMarketError,setExpandedMarketError]=useState(false);
+  const expandedRequest=useRef(0);
+  const toggleAdditionalMarkets=async(id:string,force=false)=>{
+    if(!force&&expandedMatchId===id){expandedRequest.current++;setExpandedMatchId(null);setExpandedMarketLoading(false);return;}
+    const request=++expandedRequest.current;
+    setExpandedMatchId(id);
+    setExpandedMarketError(false);
+    if(!force&&expandedMatchDataId===id&&expandedMatchData){setExpandedMarketLoading(false);return;}
+    setExpandedMarketLoading(true);
+    try{
+      const response=await apiClient.get('/matches/'+encodeURIComponent(id));
+      if(request===expandedRequest.current){setExpandedMatchData(response.data);setExpandedMatchDataId(id);}
+    }catch{
+      if(request===expandedRequest.current)setExpandedMarketError(true);
+    }finally{
+      if(request===expandedRequest.current)setExpandedMarketLoading(false);
+    }
+  };
 
   // Fetch only one page. The visible-row socket subscriptions are managed
   // independently by ViewportList and remain active when additional rows load.
@@ -68,7 +91,7 @@ export default function MatchList({ tournamentId, categoryId, sportId, isLiveOnl
       if(tournamentId)params.tournamentId=tournamentId;
       if(categoryId)params.categoryId=categoryId;
       if(sportId)params.sportId=sportId;
-      if(isLiveOnly)params.status='LIVE';
+      if(isLiveOnly||viewMode==='live')params.status='LIVE';
       if(viewMode==='prematch')params.status='PREMATCH';
       if((viewMode==='all'||viewMode==='prematch')&&dateFilter!=='all')params.day=dateFilter;
       if(debouncedSearch)params.q=debouncedSearch;
@@ -124,8 +147,8 @@ export default function MatchList({ tournamentId, categoryId, sportId, isLiveOnl
   // The first page already contains more than a phone screen, and further
   // pages are requested only as the user approaches the bottom.
   useEffect(()=>{
-    const el=pageSentinel.current,root=el?.closest('[data-sportsbook-scroll]');
-    if(!el||!root||!hasMore)return;
+    const el=pageSentinel.current,root=el?.closest('[data-sportsbook-scroll]')??null;
+    if(!el||!hasMore)return;
     const observer=new IntersectionObserver(entries=>{
       if(entries.some(entry=>entry.isIntersecting)&&!loadingMore)nextPageRef.current?.();
     },{root,rootMargin:'700px 0px'});
@@ -267,15 +290,24 @@ export default function MatchList({ tournamentId, categoryId, sportId, isLiveOnl
     const locked = lockedMatches[String(m.id)] === true;
     const oddsCells=(mk:any,outcomes:any[],labels:string[])=><div>{labels.map((label,i)=><div key={outcomes[i]?.id??label}>{mk&&outcomes[i]?<OddsButton match={m} market={mk} outcome={outcomes[i]} showRawLabel/>:<span className="zshop-quote-empty" title={label}>—</span>}</div>)}</div>;
     const title=chosen.primaryType==='DC'?(lang==='en'?'Double chance':'Dopjo shans'):chosen.primaryType==='BTTS'?(lang==='en'?'Both teams to score':'Shënojnë të dyja skuadrat'):'1X2';
-    return <div className="zshop-match zshop-match-no-next" key={m.id} data-zshop-match={m.id}>
+    const matchKey=String(m.id),expanded=expandedMatchId===matchKey;
+    const liveLabel=/^(?:HT|half time|break time|interval)$/i.test(String(m.period??''))?'HT':(m.currentMinute??'—')+'′';
+    return <>
+    <div className="zshop-match zshop-match-no-next" data-zshop-match={m.id}>
       <div className="zshop-match-info"><button type="button" aria-label={t('Shto te të preferuarat')} aria-pressed={isFavorite(String(m.id))} onClick={()=>toggleFavorite(String(m.id))}><Star size={14} fill={isFavorite(String(m.id))?'#d29500':'none'}/></button><button type="button" className="zshop-match-teams" onClick={()=>navigate('/match/'+m.id)}>
-       <span className={m.status==='LIVE'?'zshop-match-meta !text-emerald-400 !font-extrabold':'zshop-match-meta'}>{m.status==='LIVE'?(t('NË LOJË')+' · '+(m.currentMinute??'—')+'′'):(<><span>{new Date(m.startTime).toLocaleDateString('en-GB',{timeZone:'Europe/Tirane',day:'2-digit',month:'2-digit'})}</span><span>{new Date(m.startTime).toLocaleTimeString('en-GB',{timeZone:'Europe/Tirane',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})}</span></>)}{locked?' · 🔒':''}</span>
+       <span className={m.status==='LIVE'?'zshop-match-meta !text-emerald-400 !font-extrabold':'zshop-match-meta'}>{m.status==='LIVE'?(t('NË LOJË')+' · '+liveLabel):(<><span>{new Date(m.startTime).toLocaleDateString('en-GB',{timeZone:'Europe/Tirane',day:'2-digit',month:'2-digit'})}</span><span>{new Date(m.startTime).toLocaleTimeString('en-GB',{timeZone:'Europe/Tirane',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})}</span></>)}{locked?' · 🔒':''}</span>
        <span className="zshop-team"><span title={repairDisplayText(m.homeTeam)}>{repairDisplayText(m.homeTeam)}</span>{m.status==='LIVE'&&<strong>{m.homeScore??'—'}</strong>}</span><span className="zshop-team"><span title={repairDisplayText(m.awayTeam)}>{repairDisplayText(m.awayTeam)}</span>{m.status==='LIVE'&&<strong>{m.awayScore??'—'}</strong>}</span>
       </button></div>
       <div data-board-market="primary" className={'zshop-board-odds zshop-main-odds'+(!hasPrimary?' mobile-empty-primary':'')}><small>{title}</small>{oddsCells(main,oneXtwo,primaryLabels)}</div>
       <div data-board-market="total" className={'zshop-board-odds zshop-totals'+(!hasPrimary?' mobile-fallback-total':'')}><small>{t('Totali i golave')}</small><div><div>{goals&&total[1]?<OddsButton match={m} market={goals} outcome={total[1]} showRawLabel/>:<span className="zshop-quote-empty">—</span>}</div><span className="zshop-total-line">{chosen.totalLine||'—'}</span><div>{goals&&total[0]?<OddsButton match={m} market={goals} outcome={total[0]} showRawLabel/>:<span className="zshop-quote-empty">—</span>}</div></div></div>
-      <button type="button" className="zshop-extra" aria-label={t('Tregjet e tjera')+' · '+repairDisplayText(m.homeTeam)+' - '+repairDisplayText(m.awayTeam)} onClick={()=>navigate('/match/'+m.id)}>+{marketCount}<ChevronRight size={12}/></button>
-    </div>;
+      <button type="button" className="zshop-extra" aria-label={t('Tregjet e tjera')+' · '+repairDisplayText(m.homeTeam)+' - '+repairDisplayText(m.awayTeam)} aria-expanded={expanded} onClick={()=>void toggleAdditionalMarkets(matchKey)}>{expanded?<ChevronDown size={12}/>:<>+{marketCount}<ChevronRight size={12}/></>}</button>
+    </div>
+    {expanded&&<div className="border border-tertiary/70 bg-primary/40">
+      {expandedMarketLoading&&<div className="p-3 text-xs text-text-secondary">{t('common.loading')}</div>}
+      {expandedMarketError&&<button type="button" className="w-full p-3 text-xs text-rose-300 underline" onClick={()=>void toggleAdditionalMarkets(matchKey,true)}>{lang==='en'?'Could not load markets. Tap to retry.':'Tregjet nuk u ngarkuan. Shtyp për ta provuar përsëri.'}</button>}
+      {expandedMatchDataId===matchKey&&expandedMatchData&&<MarketPanel match={expandedMatchData} />}
+    </div>}
+    </>;
   };
 
   const entries:WindowItem[]=[];

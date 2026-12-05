@@ -100,12 +100,14 @@ check('bookmaker refresh cannot erase verified WBFC event chronology',
 clockStore.clear();
 clockStore.upsert([mkRow({match_id:506,service:'PREMATCH',status:'scheduled'})]);
 clockStore.applyInfo({matchId:506,homeScore:1,awayScore:0,matchTimeMs:600000,
- matchTimeHasSeconds:true,feedStatus:'LIVE',source:'WINBEAST_FEEDCONSTRUCT'});
+ matchTimeHasSeconds:true,feedStatus:'LIVE',period:'Half Time',source:'WINBEAST_FEEDCONSTRUCT'});
 check('Winbeast + FeedConstruct promotes a stale PREMATCH row to LIVE',
  clockStore.getById(506).service==='LIVE'&&clockStore.getById(506).status==='live');
+check('Winbeast halftime label is stored as the sporting phase',clockStore.getById(506).phase==='Half Time');
 clockStore.upsert([mkRow({match_id:506,service:'PREMATCH',status:'scheduled'})]);
 check('bookmaker PREMATCH refresh cannot downgrade verified sporting LIVE status',
  clockStore.getById(506).service==='LIVE'&&clockStore.getById(506).status==='live');
+check('bookmaker refresh cannot overwrite Winbeast phase',clockStore.getById(506).phase==='Half Time');
 clockStore.applyInfo({matchId:506,feedStatus:'FT',source:'WINBEAST_FEEDCONSTRUCT'});
 clockStore.upsert([mkRow({match_id:506,service:'PREMATCH',status:'scheduled'})]);
 check('verified sporting FT cannot be reopened by a bookmaker PREMATCH refresh',

@@ -527,7 +527,7 @@ export function LiveFeedProvider({ children }: { children: ReactNode }) {
         status: /finish|ended|\bFT\b|after (?:match|penalt)/i.test(info.feed_status ?? '') ? 'ENDED' : undefined,
         currentMinute: minute,
         currentSecond: second,
-        period: info.feed_status ?? undefined,
+        period: info.period ?? info.feed_status ?? undefined,
         homeScore: info.home_score === null || info.home_score === undefined ? undefined : Number(info.home_score),
         awayScore: info.away_score === null || info.away_score === undefined ? undefined : Number(info.away_score),
         scoreAt: info.score_at ? new Date(info.score_at).toISOString() : undefined,

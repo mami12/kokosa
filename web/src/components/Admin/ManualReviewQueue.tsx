@@ -866,17 +866,21 @@ export default function ManualReviewQueue({ onlyLineId, onSaved }: { onlyLineId?
                 const chronology = rows.find((entry: any) =>
                   entry.provider === 'winbeast-feedconstruct' &&
                   entry.complete === true && entry.confirmed === true);
-                const countHome = chronology?.countHome ?? null;
-                const countAway = chronology?.countAway ?? null;
+                const dashboardCount = rows.find((entry: any) =>
+                  entry.dashboardCountComplete === true && entry.dashboardCountConfirmedAt != null &&
+                  entry.dashboardCountHome != null && entry.dashboardCountAway != null);
+                const countHome = chronology?.countHome ?? dashboardCount?.dashboardCountHome ?? null;
+                const countAway = chronology?.countAway ?? dashboardCount?.dashboardCountAway ?? null;
                 const counts = countHome != null && countAway != null
                   ? String(countHome) + '–' + String(countAway) : null;
                 const countStatus = chronology
                   ? 'Numëruesi: konfirmuar nga Winbeast + FeedConstruct'
-                  : rows.length > 0 ? 'Numëruesi: ende i pakonfirmuar' : 'Numëruesi: pa të dhëna';
+                  : dashboardCount ? 'Numëruesi: ka snapshot të plotë të panelit, jo kronologji të konfirmuar'
+                    : rows.length > 0 ? 'Numëruesi: ende i pakonfirmuar' : 'Numëruesi: pa të dhëna';
                 const chronologyStatus = chronology
                   ? 'Kronologjia: e plotë dhe e konfirmuar'
                   : rows.length > 0 ? 'Kronologjia: e paplotë' : 'Kronologjia: pa të dhëna';
-                const preferred = chronology ?? rows[0];
+                const preferred = chronology ?? dashboardCount ?? rows[0];
                 return {
                   kind, label, counts,
                   throughMinute: preferred?.throughMinute ?? null,
