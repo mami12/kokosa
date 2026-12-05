@@ -470,7 +470,9 @@ export function serializeMatch(row, oddsRows = [], now = Date.now()) {
   const sportingPhase = winbeastClock ? (phaseFromStatus(row.phase) ?? row.phase ?? null) : null;
   // Winbeast's elapsed clock is a provider snapshot, not an invitation to add
   // the local machine's elapsed minutes. A missing WB clock stays unknown.
-  const phase = feedPhase ?? sportingPhase ?? (row.service === 'LIVE' && derived.phase === 'FT' ? '2H' : derived.phase);
+  const phase = winbeastClock
+    ? (feedPhase ?? sportingPhase)
+    : (feedPhase ?? (row.service === 'LIVE' && derived.phase === 'FT' ? '2H' : derived.phase));
   const clockStale = clockAt === null || now - clockAt > STALE_CLOCK_MS;
 
   let minute = anchoredMinute;
@@ -481,7 +483,7 @@ export function serializeMatch(row, oddsRows = [], now = Date.now()) {
     minute = derived.minute;
     minuteSource = 'derived';
   }
-  minute = winbeastClock && phase !== 'HT' && phase !== 'FT'
+  minute = winbeastClock
     ? (minute === null ? null : Math.max(0, minute))
     : clampMinute(minute, phase);
 
