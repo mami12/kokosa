@@ -242,6 +242,8 @@ const rawPairEvidence = buildDualSourceEvidence({
 assert.deepEqual(rawPairEvidence.score, { home: 2, away: 1 });
 assert.equal(rawPairEvidence.feedConstructMemberMap.verified, true);
 assert.equal(rawPairEvidence.settlementEligible, false);
+assert.equal(rawPairEvidence.events[0].minute, null,
+  'An unclocked FeedConstruct event stays unclocked; never convert null to minute zero');
 
 
 assert.equal(buildDualSourceEvidence({ mappingVerified: false, winbeast: {}, feedConstruct: {} }).settlementEligible, false);
