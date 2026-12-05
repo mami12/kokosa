@@ -1861,7 +1861,8 @@ export function gradeAtVerifiedHalfTime(line,half){
  const result={source:'WINBEAST_FEEDCONSTRUCT',home_team:half.home_team,away_team:half.away_team,
   home_score:home,away_score:away,half_home_score:home,half_away_score:away,
   corners_home:halfStatistics.corners?.home??null,corners_away:halfStatistics.corners?.away??null,
-  statistics:{...halfStatistics,cardReviewRequired:isCardSettlementMarket(line)&&!cardsReconciled,periods:{firstHalf:halfStatistics}},\n  event_evidence:{cardsReconciled,hasYellowRed:half?.evidence?.hasYellowRed===true}};
+  statistics:{...halfStatistics,cardReviewRequired:isCardSettlementMarket(line)&&!cardsReconciled,periods:{firstHalf:halfStatistics}},
+  event_evidence:{cardsReconciled,hasYellowRed:half?.evidence?.hasYellowRed===true}};
  let status;
  if(line.live_contract?.kind==='period-goal-total')
   status=gradePeriodGoalTotal(line.live_contract,result);
