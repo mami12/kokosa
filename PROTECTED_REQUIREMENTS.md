@@ -567,3 +567,18 @@ Ky udhëzim i shprehur nga përdoruesi përcakton hierarkinë e re të burimeve 
 - Kjo hierarki nuk autorizon ndryshim të frontend/UI/UX, tregjeve/kuotave, rregullave të kombinimit, bilanceve apo historikut financiar.
 
 **Gjendja e integrimit në momentin e këtij shënimi:** adapteri në PR #103 përdor FeedConstruct si kronologji kanonike dhe Winbeast si verifikim të pavarur të identitetit, rezultatit dhe statusit; nëse ekziston kronologji Winbeast, ajo krahasohet shtesë. Testet mbulojnë mapping-un real Elche Ilicitano – Real Murcia B, eventet numerike, sekondat dhe bllokimin e shlyerjes gjatë LIVE. Lidhja me mapping-un e qëndrueshëm dhe worker-in automatik me ticket-scope ende nuk është përfunduar. Mungesa e provës nuk zëvendësohet me Zizobet.
+
+
+## Kërkesa detyruese për burimet sportive — 2026-12-05 (përditësim përfundimtar)
+
+Kjo pjesë ka përparësi ndaj çdo përshkrimi më të vjetër në këtë dokument ose në README që e trajton Zizobet si burim të kronologjisë, statistikave, rezultateve live/finale ose provës së shlyerjes.
+
+- **Zizobet përdoret vetëm për zbulimin/listimin e ndeshjeve, katalogun e tregjeve dhe kuotat.** Mos përdor Zizobet Dashboard, Zizobet Timeline, eventet, minutat, sekondat, rezultatet ose numëruesit e tij si provë për kronologjinë, verifikimin apo shlyerjen. Mos bëj fallback te Zizobet kur mungon një burim kryesor.
+- **FeedConstruct është burimi kanonik i kronologjisë.** Përdor eventet e tij me `matchMemberId`, ID-në e eventit, llojin, ekipin, periudhën dhe orën `HH:MM:SS`. Ruaj sekondat kur ofrohen dhe minutat shtesë 45+N / 90+N. Eventet e anuluara ose të përmbysura nuk numërohen.
+- **Winbeast verifikon në mënyrë të pavarur** identitetin e ndeshjes, ekipet dhe orientimin home/away, rezultatin dhe gjendjen LIVE/FINISHED. Nëse Winbeast kthen edhe kronologji, krahasoje me FeedConstruct si kontroll shtesë; mungesa e një liste eventesh në endpoint-in Winbeast nuk e bën FeedConstruct të pavlefshëm.
+- Mapping-u duhet të verifikojë URN-in e përbashkët `bc:match:<id>`, ID-të e ekipeve dhe `matchMemberId` për secilën anë. Mos hamendëso ID, ekip ose orientim.
+- Për shlyerje finale, të dy burimet duhet të konfirmojnë shprehimisht FINISHED dhe të bien dakord për identitetin dhe rezultatin. FeedConstruct duhet të ketë kronologji të plotë me orë të vlefshme; provat e paplota ose kontradiktore mbeten pending/manual-review.
+- Mbaj pritjen minimale 5 minuta pas rezultatit final të qëndrueshëm dhe bëj polling të ri të të dy burimeve përpara se të shkruash rezultatet/faktet financiare. Çdo korrigjim rivendos pritjen.
+- `yellow_red_card` / kartoni i dytë i verdhë mbetet gjithmonë në verifikim manual për tregjet e kartonëve.
+- Burimet shtesë mund të plotësojnë statistika jo-kronologjike për shfaqje, si shots on target dhe fouls, por nuk mund të zëvendësojnë kronologjinë FeedConstruct ose të autorizojnë vetë shlyerjen e tregjeve të eventeve.
+- Kjo hierarki nuk autorizon ndryshime në UI/UX, katalogun e tregjeve, kuotat, rregullat e kombinimit, bilancet, biletat ekzistuese ose historikun financiar.
