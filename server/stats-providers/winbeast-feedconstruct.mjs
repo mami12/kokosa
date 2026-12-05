@@ -299,6 +299,25 @@ export function normalizeProviderEvent(raw, source, options = {}) {
     raw: row
   };
 }
+export function summarizeFeedConstructTimeline(payload, memberMap) {
+  const events = providerEventRows(payload).map(row =>
+    normalizeProviderEvent(row, 'FEEDCONSTRUCT', { memberMap })
+  ).filter(event => event.event && event.minute != null);
+  const count = (kind, side, color = null) => events.filter(event =>
+    event.event === kind && event.teamSide === side &&
+    (color == null || event.cardColor === color)).length;
+  return {
+    events,
+    counts: {
+      goals: { home: count('goal', 'home'), away: count('goal', 'away') },
+      corners: { home: count('corner', 'home'), away: count('corner', 'away') },
+      cards: { home: count('card', 'home'), away: count('card', 'away') },
+      yellowCards: { home: count('card', 'home', 'yellow'), away: count('card', 'away', 'yellow') },
+      redCards: { home: count('card', 'home', 'red'), away: count('card', 'away', 'red') }
+    },
+    yellowRedCardManualReview: events.some(event => event.event === 'yellow_red')
+  };
+}
 const eventKey = event => [
   event.event,
   event.teamSide || event.teamKey || teamKey(event.team),
@@ -436,7 +455,8 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     canonicalTimeline.length > 0 &&
     canonicalTimeline.every(event => event.id && ['home','away'].includes(event.team) &&
       Number.isSafeInteger(event.minute) && event.minute >= 0 &&
-      Number.isFinite(event.seconds) && event.seconds >= 0 && event.seconds < 60);
+      (event.seconds == null || Number.isFinite(event.seconds) &&
+        event.seconds >= 0 && event.seconds < 60));
   const goalCountsMatch = timelineRowsVerified && ['home','away'].every(side =>
     canonicalTimeline.filter(event => event.type === 'goal' && event.team === side).length ===
       Number(side === 'home' ? scoreA.home ?? scoreA.homeScore : scoreA.away ?? scoreA.awayScore));
