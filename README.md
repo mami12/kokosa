@@ -381,3 +381,20 @@ The first real payload pair validated the matching structure using Persijap Jepa
 - FeedConstruct event clocks use `HH:MM:SS` (for example `00:17:45` is minute 17, second 45). Period 1/2 plus elapsed clock is used to retain first/second-half stoppage time. Exact seconds are preserved in normalized rows, while event reconciliation remains minute/team/type based to avoid false mismatches from provider clock precision.
 
 **Important deployment status:** this adapter is not yet wired into the existing automatic settlement worker or the live Dashboard-change trigger. Do not enable automatic dual-source settlement based on the adapter alone. Remaining work includes persisting the verified Zizobet-to-provider mapping, confirming complete timed-event coverage from both providers, ticket-only trigger wiring, final-stat coverage handling, and regression testing of all existing settlement contracts. The adapter's isolated test can be run with `node scripts/test-winbeast-feedconstruct-evidence.mjs`.
+
+
+## Primary football evidence providers — 2026-12-05
+
+**Source hierarchy requested for Kokosa:** Zizobet is limited to fixture discovery, the match board, bookmaker markets and odds. It is not an authority or fallback for match event chronology, live/final score verification, or settlement evidence. Winbeast and FeedConstruct are the primary sporting-evidence providers.
+
+The Winbeast + FeedConstruct adapter is at `server/stats-providers/winbeast-feedconstruct.mjs`. It verifies the shared match identity and home/away mapping, normalizes FeedConstruct event clocks, and reconciles timed events when both providers supply event lists. Recognized FeedConstruct event IDs include `1=Goal`, `2=Corner`, `3=Yellow Card`, `4=Red Card`, `14=Shots On Target`, and `19=Foul`. Shots on target and fouls are statistics, not goal/corner/card incidents; a penalty event is not itself a goal.
+
+A real fixture used for regression coverage is Elche Ilicitano – Real Murcia B:
+- Winbeast match `50388054`, match URN `bc:match:31651316`
+- FeedConstruct match `3553453`, external ID `31651316`
+- FeedConstruct members `7094324` (home) and `7094333` (away)
+- The seven supplied incidents normalize to two goals, two corners and three yellow cards.
+
+**Important safety gate:** FeedConstruct may expose `Football_Full_Time_Result` rows while `betInfo.isLive=true` and Winbeast reports `stage=Half 1`. Those values are live score observations, not a final result. The adapter therefore requires explicit completed status from both providers and a matching, timed Winbeast + FeedConstruct event chronology before setting `settlementEligible=true`.
+
+**Remaining integration blocker:** the supplied Winbeast match endpoint contains match identity, stage, clock and score, but no event array. With no confirmed Winbeast event chronology response, the adapter correctly refuses dual-source event settlement for that live sample. The provider mapping is not yet persisted or wired into the automatic worker. Do not fall back to Zizobet Timeline or silently promote a FeedConstruct-only event list to dual-source proof. Until Winbeast event-feed integration and the ticket-scoped worker are complete, affected chronology-dependent selections must remain pending/manual review.
