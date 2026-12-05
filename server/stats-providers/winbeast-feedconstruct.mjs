@@ -705,10 +705,13 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
   const memberMap = feedConstructMemberMap ?? (feedConstruct
     ? resolveFeedConstructMemberMap({ winbeastMatch, feedConstructMatch, commonMatchUrnId: winbeastMatch?.urn_id })
     : { verified: false, byMatchMemberId: {} });
+  const feedConstructIdentityVerified = memberMap?.verified === true;
+  const feedConstructUsable = Boolean(feedConstruct) && feedConstructIdentityVerified;
   const dashboard = buildWinbeastDashboardSnapshot(winbeastMatch);
   const scoreA = winbeast.score ?? winbeast.result ?? winbeastScorePair(winbeastMatch) ?? null;
-  const scoreB = feedConstruct?.score ?? feedConstruct?.matchResult ??
-    (feedConstruct ? feedConstructScore(feedConstructMatch, memberMap) : null);
+  const scoreB = feedConstructUsable
+    ? feedConstruct?.score ?? feedConstruct?.matchResult ?? feedConstructScore(feedConstructMatch, memberMap)
+    : null;
   const winbeastScoreVerified = Boolean(scoreA &&
     Number.isFinite(Number(scoreA.home ?? scoreA.homeScore)) &&
     Number.isFinite(Number(scoreA.away ?? scoreA.awayScore)));
@@ -717,17 +720,18 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     String(scoreA.away ?? scoreA.awayScore) === String(scoreB.away ?? scoreB.awayScore);
   // FeedConstruct lag/mismatch blocks settlement, never the Winbeast dashboard.
   const winbeastEvents = providerEventRows(winbeast.events ?? winbeast.timeline ?? winbeastMatch?.matchEvents ?? []);
-  const feedConstructEventListAvailable = Boolean(feedConstruct) && hasProviderEventList(
+  const feedConstructEventListAvailable = feedConstructUsable && hasProviderEventList(
     feedConstruct.events ?? feedConstruct.timeline ?? feedConstructMatch?.matchEvents
   );
-  const feedConstructEvents = feedConstruct
+  const feedConstructEvents = feedConstructUsable
     ? providerEventRows(feedConstruct.events ?? feedConstruct.timeline ?? feedConstructMatch?.matchEvents ?? [])
     : [];
-  if (feedConstruct && !memberMap?.verified)
-    return { status: 'FIXTURE_IDENTITY_MISMATCH', settlementEligible: false };
+  // An unverified FeedConstruct member map invalidates only its chronology and
+  // settlement evidence. It must not discard an independently valid Winbeast
+  // live score, clock, phase or dashboard statistics.
   const winbeastLive = winbeastMatchIsLive(winbeastMatch);
   const feedConstructLive = feedConstruct ? feedConstructMatchIsLive(feedConstructMatch) : false;
-  const providersFinal = Boolean(feedConstruct) && winbeastMatchIsFinished(winbeastMatch) &&
+  const providersFinal = feedConstructUsable && winbeastMatchIsFinished(winbeastMatch) &&
     feedConstructMatchIsFinished(feedConstructMatch);
   const teamNames = {
     home: winbeastMatch?.competitors?.home?.name,
@@ -745,11 +749,11 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
   const feedRows = feedDedupe.events;
   // Keep FeedConstruct's team statistics alongside the event list so the same
   // primary source can power live match statistics without a second provider fan-out.
-  const statistics = feedConstruct
+  const statistics = feedConstructUsable
     ? feedConstructMatchStatistics(feedConstruct.stats ?? feedConstruct.statistics ?? [], memberMap)
     : { home: {}, away: {} };
   const winbeastHasTimeline = winbeastEvents.length > 0;
-  const comparison = winbeastHasTimeline
+  const comparison = winbeastHasTimeline && feedConstructUsable
     ? reconcileProviderTimelines(winbeastEvents, feedConstructEvents, {
         feedConstructMemberMap: memberMap, teamNames
       })
@@ -861,8 +865,8 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     settlementEligible: verified,
     complete: verified,
     dualSourceVerified: verified,
-    mappingVerified: memberMap.verified === true,
-    fixtureIdentityVerified: memberMap.verified === true,
+    mappingVerified: feedConstructIdentityVerified,
+    fixtureIdentityVerified: feedConstructIdentityVerified,
     scoreVerified,
     winbeastScoreVerified,
     timelineComplete,
@@ -907,6 +911,7 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
       providersFinal
     },
     events: canonicalTimeline,
-    feedConstructMemberMap: memberMap
+    feedConstructMemberMap: memberMap,
+    feedConstructIdentityVerified
   };
 }
