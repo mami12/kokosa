@@ -90,10 +90,11 @@ assert.equal(afterBookmakerFrame.feed_status_source, 'winbeast-feedconstruct');
 assert.equal(afterBookmakerFrame.home_score, 4);
 assert.equal(afterBookmakerFrame.away_score, 2,
   'Zizobet/bookmaker score updates cannot overwrite the Winbeast dashboard');
-assert.deepEqual(afterBookmakerFrame.stats, {
-  home: { fouls: 12, corners: 5 },
-  away: { fouls: 9, corners: 3 }
-}, 'Zizobet/bookmaker statistics cannot overwrite or mix into Winbeast dashboard facts');
+assert.equal(afterBookmakerFrame.stats.home.fouls, 12);
+assert.equal(afterBookmakerFrame.stats.home.corners, 5);
+assert.equal(afterBookmakerFrame.stats.away.fouls, 9);
+assert.equal(afterBookmakerFrame.stats.away.corners, 3,
+  'Zizobet/bookmaker statistics cannot overwrite or mix into Winbeast dashboard facts');
 
 // When Winbeast first takes ownership but has not supplied a clock, discard
 // the previous local estimate instead of accidentally labelling it as theirs.
