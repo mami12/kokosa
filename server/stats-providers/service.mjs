@@ -17,6 +17,7 @@ import {
  fetchWinbeastMatch,fetchFeedConstructEvidence,buildDualSourceEvidence
 } from './winbeast-feedconstruct.mjs';
 import {loadWinbeastFeedConstructMapping} from '../ledger/sporting-provider-mapping.mjs';
+import {persistHalfTimeCandidate} from '../ledger/halftime-results.mjs';
 const query=async(...a)=>(await import('../db.mjs')).query(...a);
 const specs={bsd:{base:'https://sports.bzzoiro.com/api/v2',env:'BSD_API_KEY',header:'Authorization',prefix:'Token ',day:1000,month:14000},worldcup26:{base:'https://worldcup26.ir',day:500,month:10000,incidentOnly:true},livescore:{base:'https://prod-cdn-public-api.lsmedia1.com',day:500,month:6000,incidentOnly:true},cloudbet:{base:'https://www.cloudbet.com/sports-api/c/v6/sports',env:'CLOUDBET_API_KEY',header:'X-API-Key',optionalEnv:true,day:500,month:6000,incidentOnly:true},sportapi:{base:'https://sportapi.ai/api',env:'SPORTAPI_API_KEY',header:'X-Api-Key',day:2000,month:14000},goalapi:{base:'https://api.goal-api.com/v1',env:'GOALAPI_API_KEY',header:'Authorization',prefix:'Bearer ',day:1000,month:31000},apifootball:{base:'https://v3.football.api-sports.io',env:'APIFOOTBALL_API_KEY',header:'x-apisports-key',day:100,month:3100}};
 const refreshMs=10*60*1000;
@@ -531,6 +532,65 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    const canPublishLive=evidence.matchStatus==='LIVE'&&
     evidence.mappingVerified===true&&evidence.scoreVerified===true&&
     evidence.timelineComplete===true&&Number.isFinite(evidence.clock);
+   // A verified second-half/half-time provider phase closes the first-half
+   // betting scope. Reconstruct HT only from FeedConstruct goals with explicit
+   // period IDs; never infer the cutoff from a final score or a minute alone.
+   const providerPhaseText=[
+    winbeast.stage,winbeast.statusName,winbeast.status?.name,winbeast.status?.description,
+    feedConstruct.match?.statusName,feedConstruct.match?.status?.name,
+    feedConstruct.match?.status?.description,feedConstruct.match?.period?.name,
+    feedConstruct.match?.periodName,feedConstruct.match?.currentPeriod?.name
+   ].filter(Boolean).join(' ').toLowerCase();
+   const explicitHalfTime=/\\b(?:half[\\s-]*time|halftime|interval|half[\\s-]*break)\\b/.test(providerPhaseText);
+   const secondHalfStarted=evidence.phase==='second'||
+    /\\b(?:half[\\s-]*2|2nd[\\s-]*half|second[\\s-]*half|2h)\\b/.test(providerPhaseText);
+   if(canPublishLive&&(explicitHalfTime||secondHalfStarted)){
+    const goals=(evidence.events??[]).filter(event=>event.type==='goal');
+    const knownGoalPhases=goals.every(event=>
+     event.phase==='first-half'||event.phase==='second-half');
+    const firstGoals=goals.filter(event=>event.phase==='first-half');
+    const secondGoals=goals.filter(event=>event.phase==='second-half');
+    const phaseScoreMatches=knownGoalPhases&&
+     firstGoals.length+secondGoals.length===goals.length&&
+     firstGoals.filter(event=>event.team==='home').length+
+      secondGoals.filter(event=>event.team==='home').length===Number(evidence.score.home)&&
+     firstGoals.filter(event=>event.team==='away').length+
+      secondGoals.filter(event=>event.team==='away').length===Number(evidence.score.away);
+    if(phaseScoreMatches){
+     const firstEvents=(evidence.events??[]).filter(event=>
+      event.phase==='first-half'&&['corner','card'].includes(event.type));
+     const count=(type,team,color=null)=>firstEvents.filter(event=>
+      event.type===type&&event.team===team&&(color==null||event.cardColor===color)).length;
+     const hasYellowRed=firstEvents.some(event=>event.type==='yellow_red'||event.yellowRedCard===true);
+     const yellow={home:count('card','home','yellow'),away:count('card','away','yellow')};
+     const red={home:count('card','home','red'),away:count('card','away','red')};
+     const statistics={
+      corners:{home:count('corner','home'),away:count('corner','away')},
+      ...(hasYellowRed?{}:{
+       yellow,red,cards:{home:yellow.home+red.home,away:yellow.away+red.away}
+      })
+     };
+     const halfHome=firstGoals.filter(event=>event.team==='home').length;
+     const halfAway=firstGoals.filter(event=>event.team==='away').length;
+     const halfEvidence={
+      source:'winbeast-feedconstruct',identityVerified:true,scoreVerified:true,
+      timelineComplete:true,halfTimeBoundary:explicitHalfTime?'EXPLICIT_PROVIDER_HALFTIME':'SECOND_HALF_STARTED',
+      providerMatchIds:evidence.providerMatchIds,
+      commonMatchUrnId:mapping.commonMatchUrnId,
+      eventIds:firstGoals.map(event=>String(event.id)),
+      observedAt:evidence.observedAt
+     };
+     const candidate={
+      source:'WINBEAST_FEEDCONSTRUCT',matchId:Number(id),
+      homeTeam:String(row.home),awayTeam:String(row.away),
+      home:halfHome,away:halfAway,statistics,
+      observedAt:evidence.observedAt,firstSeenAt:evidence.observedAt,
+      signature:JSON.stringify([id,halfHome,halfAway,statistics,halfEvidence.eventIds]),
+      evidence:halfEvidence
+     };
+     await persistHalfTimeCandidate(candidate,{execute:runQuery});
+    }
+   }
    if(canPublishLive){
     const cardRows=(evidence.events??[]).filter(event=>event.type==='card');
     const cardColorsVerified=!evidence.hasYellowRed&&
