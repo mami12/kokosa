@@ -197,7 +197,8 @@ export function buildCanonicalMatchState(matchId,data={}) {
  const storedHalfSource=String(storedHalf?.source??'').toUpperCase();
  const storedHalfConfirmed=storedHalf?.confirmed_at!=null||storedHalf?.confirmedAt!=null;
  const validStoredHalf=storedHalfConfirmed&&(
-  storedHalfSource==='WINBEAST_FEEDCONSTRUCT'&&storedHalfProof.source==='winbeast-feedconstruct'
+  storedHalfSource==='WINBEAST_FEEDCONSTRUCT'&&storedHalfProof.source==='winbeast-feedconstruct'&&
+  storedHalfProof.identityVerified===true&&storedHalfProof.scoreVerified===true
  );
  const nativeResultHalf=validPair(pair(result?.half_home_score,result?.half_away_score))&&
   ['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(resultSource);
