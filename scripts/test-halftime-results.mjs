@@ -322,10 +322,8 @@ const derivedSecondHalf=deriveVerifiedSecondHalfStatistics(
  }},
  dashboardHalf.statistics
 );
-assert.deepEqual(derivedSecondHalf,{
- corners:{home:4,away:2},yellow:{home:1,away:1},red:{home:0,away:0},
- cards:{home:1,away:1},fouls:{home:6,away:4}
-},'Second-half counters require FT totals and HT cutoff from the same Winbeast + FeedConstruct evidence source');
+assert.deepEqual(derivedSecondHalf,{},
+ 'Zizobet Dashboard HT counters cannot be subtracted from Winbeast + FeedConstruct FT totals');
  // A Dashboard-derived HT reconstruction remains visible for audit, but it
  // cannot be combined with Winbeast + FeedConstruct FT counters for settlement.
  assert.deepEqual(deriveVerifiedSecondHalfStatistics(
