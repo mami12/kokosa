@@ -83,7 +83,12 @@ const saved=await registerWinbeastFeedConstructMapping(900,{
 assert.equal(saved.verified,true);
 assert.equal(saved.mapping.verified,true);
 assert.equal(saved.mapping.commonMatchUrnId,'bc:match:998877');
-assert.equal(saved.mapping.home.zizobet,'Home FC');
+assert.equal(saved.mapping.version,2);
+assert.equal(saved.mapping.kokosaMatchId,'900');
+assert.equal(saved.mapping.home.winbeast,'Home FC');
+assert.equal(saved.mapping.home.feedConstruct,'Home FC');
+assert.equal('zizobet' in saved.mapping.home,false,
+ 'Zizobet fixture names are not used in provider identity verification');
 assert.equal(saved.mapping.home.feedConstructMemberId,'11');
 assert.equal(saved.mapping.away.feedConstructMemberId,'22');
 assert.equal(requests,4);
@@ -101,8 +106,8 @@ await assert.rejects(
   },{execute,loadMatch:async()=>zizobet,request}),
   error=>error?.status===409&&String(error.message).includes('FEEDCONSTRUCT_TEAM_ORIENTATION_MISMATCH')
 );
-assert.equal((await loadWinbeastFeedConstructMapping(900,{execute,loadMatch:async()=>zizobet})).feedConstructMatchId,'456',
+assert.equal((await loadWinbeastFeedConstructMapping(900,{execute})).feedConstructMatchId,'456',
   'a failed remapping never overwrites the previously verified provider IDs');
 assert.equal(await deleteWinbeastFeedConstructMapping(900,{execute}),true);
-assert.equal(await loadWinbeastFeedConstructMapping(900,{execute,loadMatch:async()=>zizobet}),null);
+assert.equal(await loadWinbeastFeedConstructMapping(900,{execute}),null);
 console.log('Sporting provider mapping tests passed');
