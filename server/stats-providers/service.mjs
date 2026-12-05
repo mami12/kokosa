@@ -1504,8 +1504,11 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   const after=Number(cursorState?.matchId??0);
   const fetchBatch=async cursor=>(await runQuery(
    "select distinct l.match_id from app_ticket_line l join app_ticket t on t.id=l.ticket_id "+
-   "where l.status='PENDING' and t.status='PENDING' and l.match_id>$1 "+
-   "order by l.match_id limit $2",[cursor,batchSize])).rows;
+   "where l.status='PENDING' and t.status='PENDING' "+
+   "and not exists (select 1 from app_match_result r where r.match_id=l.match_id "+
+   " and upper(r.source)='FEED' and not exists (select 1 from app_match_snapshot s "+
+   "  where s.match_id=r.match_id and upper(coalesce(s.snapshot->'raw'->>'provider',''))='ZIZOBET')) "+
+   "and l.match_id>$1 order by l.match_id limit $2",[cursor,batchSize])).rows;
   // Round-robin by the last processed fixture. If the tail is exhausted,
   // wrap to the oldest pending IDs; the whole queue is never loaded at once.
   let selected=await fetchBatch(Number.isSafeInteger(after)&&after>0?after:0);
