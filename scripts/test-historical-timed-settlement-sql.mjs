@@ -234,7 +234,7 @@ try{
   }),final,{execute:run}),'WON',`${kind}: 90+N belongs to the 76-90 interval`);
  }
  assert.equal(await gradeStoredEventContract(stoppageBet('corner','sequence',{target:30,side:'home'}),
-  {home_score:0,away_score:0,corners_home:30,corners_away:0,cards_home:30,cards_away:0},
+  {source:'WINBEAST_FEEDCONSTRUCT',home_score:0,away_score:0,corners_home:30,corners_away:0,cards_home:30,cards_away:0},
   {execute:run}),'WON','90+15 is the last ordered corner');
 
  // Extra-time chronology must retain AET phase and 120-minute coverage.
