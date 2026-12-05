@@ -651,17 +651,17 @@ const listTickets = (scoped) =>
             for(const event of Array.isArray(payload.events)?payload.events:[]){
               const eventId=String(event.id??'').trim(),type=String(event.type??'').toLowerCase();
               const kind=type==='yellow_red'?'card':type;
-              const minute=Number(event.minute),added=Number(event.injury??0);
+              const minute=event.minute==null?null:Number(event.minute),added=Number(event.injury??0);
               if(!eventId||!['goal','corner','card','foul'].includes(kind)||
                  !['home','away'].includes(event.team)||
-                 !Number.isSafeInteger(minute)||minute<0||minute>130||
+                 minute!==null&&(!Number.isSafeInteger(minute)||minute<0||minute>130)||
                  !Number.isSafeInteger(added)||added<0||added>30)continue;
               if(current.some(item=>item.provider==='winbeast-feedconstruct'&&item.id===eventId))continue;
               current.push({
                 id:eventId,provider:'winbeast-feedconstruct',kind,team:String(event.team),
                 minute,addedMinute:added,
-                minuteLabel:added>0?`${minute}+${added}`:String(minute),
-                seconds:event.seconds==null?null:(minute+added)*60+Number(event.seconds),
+                minuteLabel:minute==null?'—':added>0?`${minute}+${added}`:String(minute),
+                seconds:event.seconds==null||minute==null?null:(minute+added)*60+Number(event.seconds),
                 playerName:event.player??null,cardColor:event.cardColor??null,
                 phase:event.phase??null,verified:false,displayOnly:true,
                 manualReviewReason:event.yellowRedCard===true?'YELLOW_RED_CARD_MANUAL_REVIEW':null,
