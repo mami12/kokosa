@@ -371,6 +371,9 @@ export async function applyMatchInfo(info) {
         periods_score = coalesce($4::jsonb, periods_score),
         odds_count    = coalesce($5, odds_count),
         stats         = coalesce($6::jsonb, stats),
+        raw           = case when $14::jsonb is not null
+                         then jsonb_set(coalesce(raw,'{}'::jsonb),'{eventTimeline}',$14::jsonb,true)
+                         else raw end,
         match_time_ms = case when $11::boolean then $7::bigint else match_time_ms end,
         clock_at      = case when $11::boolean then now()      else clock_at end,
         feed_status   = coalesce($8, feed_status),
@@ -401,6 +404,7 @@ export async function applyMatchInfo(info) {
       hasClock,
       typeof info.broadcastUrl === 'string' ? info.broadcastUrl : null,
       info.source==='WINBEAST_FEEDCONSTRUCT'?'winbeast-feedconstruct':null,
+      info.source==='WINBEAST_FEEDCONSTRUCT'&&Array.isArray(info.events)?JSON.stringify(info.events):null,
     ],
   );
   return res.rows[0] ?? null;
