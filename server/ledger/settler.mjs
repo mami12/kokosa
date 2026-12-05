@@ -1845,6 +1845,8 @@ export function firstHalfScoreOnly(line){
 export function gradeAtVerifiedHalfTime(line,half){
  if(isPlayerOfferMarket(line)||line?.accepted_contract?.settlementHold)return null;
  if(!firstHalfScoreOnly(line)||half?.confirmed_at==null)return null;
+ const cardsReconciled=half?.evidence?.cardsReconciled===true;
+ if(isCardSettlementMarket(line)&&!cardsReconciled)return null;
  // A live half-time quote taken AFTER the HT result was already archived
  // must never receive an automatic payout from that known past result.
  if(line?.placed_at!=null&&half?.first_seen_at!=null&&
@@ -1859,7 +1861,7 @@ export function gradeAtVerifiedHalfTime(line,half){
  const result={source:'WINBEAST_FEEDCONSTRUCT',home_team:half.home_team,away_team:half.away_team,
   home_score:home,away_score:away,half_home_score:home,half_away_score:away,
   corners_home:halfStatistics.corners?.home??null,corners_away:halfStatistics.corners?.away??null,
-  statistics:{...halfStatistics,periods:{firstHalf:halfStatistics}}};
+  statistics:{...halfStatistics,cardReviewRequired:isCardSettlementMarket(line)&&!cardsReconciled,periods:{firstHalf:halfStatistics}},\n  event_evidence:{cardsReconciled,hasYellowRed:half?.evidence?.hasYellowRed===true}};
  let status;
  if(line.live_contract?.kind==='period-goal-total')
   status=gradePeriodGoalTotal(line.live_contract,result);
@@ -1914,7 +1916,7 @@ export async function settleVerifiedHalftimes({
    unresolved.push({line,result:{...line,source:'WINBEAST_FEEDCONSTRUCT',_yellowRedCardManualReview:true}});
    held++;continue;
   }
-  const status=gradeAtVerifiedHalfTime(line,line);
+  const status=gradeAtVerifiedHalfTime(line,{...line,evidence:line.halftime_evidence});
   if(!status){held++;continue;}
   const auditResult={...line,source:'WINBEAST_FEEDCONSTRUCT',
     _halfTimeEvidenceSource:String(line.halftime_source??'WINBEAST_FEEDCONSTRUCT'),
