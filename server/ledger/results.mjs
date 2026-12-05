@@ -371,11 +371,12 @@ let evidenceWarningAt=0;
  */
 export function deriveVerifiedSecondHalfStatistics(result,resolved,firstHalf){
  const secondHalf={};
- if(String(result?.source??'').toUpperCase()!=='ZIZOBET')return secondHalf;
+ const finalSource=String(result?.source??'').toUpperCase();
+ if(finalSource!=='WINBEAST_FEEDCONSTRUCT')return secondHalf;
  for(const field of ['shots','shotsOnTarget','fouls','offsides','corners','yellow','red','cards']){
   const sources=resolved?._settlementSources?.[field];
   const sameSource=Array.isArray(sources)&&sources.length===1&&
-   String(sources[0]).toUpperCase()==='ZIZOBET';
+   String(sources[0]).toUpperCase()===finalSource;
   const full=sameSource?resolved.statistics?.[field]:null,half=firstHalf?.[field];
   if(full&&half&&['home','away'].every(side=>
     Number.isSafeInteger(Number(full[side]))&&Number.isSafeInteger(Number(half[side]))&&
@@ -420,8 +421,8 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
   try{
     halfEvidence=(await execute(
       "select half_home_score,half_away_score,statistics,source,first_seen_at,confirmed_at,evidence "+
-      "from app_match_half_result where match_id=$1 and source in ('ZIZOBET','ZIZOBET_DASHBOARD') "+
-      "and confirmed_at is not null order by case when source='ZIZOBET' then 0 else 1 end limit 1",
+      "from app_match_half_result where match_id=$1 and source='WINBEAST_FEEDCONSTRUCT' "+
+      "and confirmed_at is not null order by confirmed_at desc limit 1",
       [Number(matchId)]
     )).rows[0]??null;
     const value=halfEvidence?.statistics;
