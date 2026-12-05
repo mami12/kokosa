@@ -709,7 +709,8 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
   if (!scoreA || !scoreB) return { status: 'FINAL_SCORE_UNAVAILABLE', settlementEligible: false };
   const scoreMatches = String(scoreA.home ?? scoreA.homeScore) === String(scoreB.home ?? scoreB.homeScore)
     && String(scoreA.away ?? scoreA.awayScore) === String(scoreB.away ?? scoreB.awayScore);
-  if (!scoreMatches) return { status: 'FINAL_SCORE_MISMATCH', settlementEligible: false, scoreA, scoreB };
+  // A live Winbeast dashboard remains publishable when FeedConstruct is
+  // temporarily behind. The mismatch only blocks final settlement below.
   const winbeastEvents = providerEventRows(winbeast.events ?? winbeast.timeline ?? winbeastMatch?.matchEvents ?? []);
   const feedConstructEventListAvailable = hasProviderEventList(
     feedConstruct.events ?? feedConstruct.timeline ?? feedConstructMatch?.matchEvents
