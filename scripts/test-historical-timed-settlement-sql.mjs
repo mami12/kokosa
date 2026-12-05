@@ -246,10 +246,6 @@ try{
   timelineAvailable:true,throughMinute:120,homeCount:1,awayCount:0,events:[
    {id:'aet-corner-105',type:'corner',team:'home',minute:105,phase:'AET'}
   ]},1,1);
- /*
-  homeCount:1,awayCount:0,events:[
-   {id:'aet-corner-105',type:'corner',team:'home',minute:105,phase:'AET'}
-  ]};
  assert.equal((await persistHistoricalTimedEvents(aetId,aetPayload,{database})).stored,true);
  const aetCoverage=(await run(`select through_minute from app_match_event_coverage
   where match_id=$1 and provider='winbeast-feedconstruct' and kind='corner'`,[aetId])).rows[0];
