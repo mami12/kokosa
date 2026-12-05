@@ -648,7 +648,12 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    // the live match store. Zizobet remains fixture/market/odds only.
    if(evidence.mappingVerified===true&&evidence.scoreVerified===true&&
       ['LIVE','FINISHED'].includes(evidence.matchStatus)){
-    try{await sportingEvidencePublisher(row,evidence);}
+    const priorEvents=Array.isArray(previous.evidence?.events)?previous.evidence.events:null;
+    const priorIds=new Set((priorEvents??[]).map(event=>String(event.id??'')));
+    const newEvents=priorEvents?(evidence.events??[]).filter(event=>
+     event.id!=null&&!priorIds.has(String(event.id))):[];
+    try{await sportingEvidencePublisher(row,evidence,{newEvents,previousEvidence:previous.evidence??null,
+     changed:previous.liveSignature!==signature});}
     catch(error){health.providers.winbeastFeedConstruct={
      ...(health.providers.winbeastFeedConstruct??{}),
      publishError:/^SPORTING_[A-Z0-9_]+$/.test(String(error?.message??''))?
