@@ -487,7 +487,7 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
         ...secondHalf,
         ...(secondGoals?{goals:secondGoals}:{}),
         _evidence:{
-          source:'ZIZOBET_FT_MINUS_VERIFIED_HT',
+          source:'WINBEAST_FT_MINUS_VERIFIED_HT',
           confirmed:true,confirmedAt:halfEvidence.confirmed_at,
           firstSeenAt:halfEvidence.first_seen_at??null,
           derivation:'same_match_ft_minus_confirmed_ht',
