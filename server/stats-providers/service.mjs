@@ -486,7 +486,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  async function pollWinbeastFeedConstructEvidence(row,{force=false}={}){
   if(!enabled()||!row)return {skipped:'DISABLED'};
   const id=String(row.match_id??row.id??'');
-  if(!/^\\d+$/.test(id)||!(await activeTicketForMatch(id)))return {skipped:'NO_ACTIVE_TICKET'};
+  if(!/^\d+$/.test(id)||!(await activeTicketForMatch(id)))return {skipped:'NO_ACTIVE_TICKET'};
   if(sportingFlights.has(id))return sportingFlights.get(id);
   const flight=(async()=>{
    await init();
