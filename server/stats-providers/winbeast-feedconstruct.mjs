@@ -520,7 +520,15 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     hasYellowRed,
     timeline: { ...(comparison ?? { status: timelineRowsVerified ? 'FEEDCONSTRUCT_PRIMARY' : 'INCOMPLETE' }),
       canonicalTimeline },
-    reconciliation: comparison ?? { status: timelineRowsVerified ? 'FEEDCONSTRUCT_PRIMARY' : 'INCOMPLETE' },
+    reconciliation: comparison ?? {
+      status: verified ? 'MATCH' : timelineRowsVerified ? 'FEEDCONSTRUCT_PRIMARY' : 'INCOMPLETE',
+      mode: 'FEEDCONSTRUCT_TIMELINE_WINBEAST_SCORE',
+      timelineSource: 'FEEDCONSTRUCT',
+      scoreVerificationSource: 'WINBEAST+FEEDCONSTRUCT',
+      fixtureIdentityVerified: memberMap.verified === true,
+      scoreMatches,
+      providersFinal
+    },
     events: canonicalTimeline,
     feedConstructMemberMap: memberMap
   };
