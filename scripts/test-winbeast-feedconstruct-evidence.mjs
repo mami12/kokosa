@@ -81,6 +81,20 @@ assert.equal(reconcileProviderTimelines(
   [goal], [fcGoalWithoutClock], { feedConstructMemberMap: memberMap }
 ).status, 'MISMATCH');
 
+const rawPairEvidence = buildDualSourceEvidence({
+  mappingVerified: true,
+  winbeast: {
+    ...winbeastMatch,
+    statistics: { total_score: { home: 2, away: 1 } },
+    events: [ { type: 'goal', minute: '45+2', team: 'Persijap Jepara' } ]
+  },
+  feedConstruct: { match: feedConstructMatch, events: [fcGoalWithoutClock], stats: [] }
+});
+assert.deepEqual(rawPairEvidence.score, { home: 2, away: 1 });
+assert.equal(rawPairEvidence.feedConstructMemberMap.verified, true);
+assert.equal(rawPairEvidence.settlementEligible, false);
+
+
 assert.equal(buildDualSourceEvidence({ mappingVerified: false, winbeast: {}, feedConstruct: {} }).settlementEligible, false);
 assert.equal(buildDualSourceEvidence({
   mappingVerified: true,
