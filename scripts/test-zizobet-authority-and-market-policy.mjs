@@ -168,14 +168,14 @@ assert.equal(extractConfirmedHalfTimeCandidate(halftimeRow)?.home,1);
 for(const provider of ['WINBEAST_FEEDCONSTRUCT','FOTMOB','AISCORE','YBETS'])
  assert.equal(extractConfirmedHalfTimeCandidate({...halftimeRow,raw:{provider}}),null);
 
-// Secondary statistics can be shown to admins but cannot fill missing
-// Winbeast + FeedConstruct settlement statistics.
+// Secondary statistics can be shown to admins but cannot overwrite the
+// score/statistics already recorded in an explicit admin result.
 let resultQuery=0;
 const stored=await getResult(700,{
  execute:async sql=>{
   resultQuery++;
   if(sql.includes('app_match_result'))return {rows:[{
-   source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:0,
+   source:'ADMIN',home_score:1,away_score:0,
    statistics:{shots:{home:2,away:3}}
   }]};
   if(sql.includes('app_stat_review'))return {rows:[{payload:{
