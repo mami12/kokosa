@@ -1511,6 +1511,21 @@ export async function gradeStoredEventContract(line,result,{execute,canonicalSta
     !(line.live_contract.event==='corner'&&line.live_contract.half))
   return gradeHandicapContract(line.live_contract,result);
  const c=line?.live_contract;
+ const resultSource=String(result?.source??'').toUpperCase();
+ if(resultSource==='WINBEAST_FEEDCONSTRUCT'){
+  // Only the reconciled Winbeast score + FeedConstruct chronology is accepted.
+  // A combined yellow-red dismissal keeps every card selection in manual review.
+  if(c?.event==='card'&&result?.event_evidence?.hasYellowRed===true)return null;
+  const verified=await gradeSingleEventProvider(line,result,{execute,provider:'winbeast-feedconstruct'});
+  if(['WON','LOST','VOID'].includes(verified)){
+   result._settlementEventSources??={};
+   result._settlementEventSources[c?.event??'event']=['winbeast-feedconstruct'];
+  }
+  return verified;
+ }
+ // Zizobet is not an event/score verification source. Its board data may
+ // discover matches and offers, but cannot grade a goal/corner/card timeline.
+ if(resultSource==='ZIZOBET'||resultSource==='FEED'||resultSource==='RECOVERY')return null;
  const primary=await gradeSingleEventProvider(line,result,{execute,provider:'zizobet'});
  if(primary!==null){
   if(result&&c?.event){
