@@ -3,7 +3,7 @@ import {buildCanonicalMatchState} from '../server/ledger/canonical-match-state.m
 
 const state=buildCanonicalMatchState(8000079216911,{
  result:{
-  source:'ZIZOBET',home_team:'Cordobes FC II',away_team:'Ajolotes Lerma FC',
+  source:'WINBEAST_FEEDCONSTRUCT',home_team:'Cordobes FC II',away_team:'Ajolotes Lerma FC',
   home_score:2,away_score:1,half_home_score:null,half_away_score:null,
   corners_home:7,corners_away:4,cards_home:2,cards_away:1,
   finished_at:'2026-12-02T00:40:00Z',
@@ -17,9 +17,9 @@ const state=buildCanonicalMatchState(8000079216911,{
   }
  },
  halfTime:{
-  source:'ZIZOBET_DASHBOARD',half_home_score:2,half_away_score:0,
+  source:'WINBEAST_FEEDCONSTRUCT',half_home_score:2,half_away_score:0,
   first_seen_at:'2026-12-01T21:44:58Z',confirmed_at:'2026-12-02T00:45:00Z',
-  evidence:{source:'zizobet-dashboard'}
+  evidence:{source:'winbeast-feedconstruct',identityVerified:true,scoreVerified:true}
  },
  penalties:{
   home_team:'Cordobes FC II',away_team:'Ajolotes Lerma FC',
