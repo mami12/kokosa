@@ -968,6 +968,11 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    if(result)final=true;
    const pendingMarkets=final?(await runQuery("select distinct l.market_name from app_ticket_line l join app_ticket t on t.id=l.ticket_id where l.match_id=$1 and l.status='PENDING' and t.status='PENDING'",[Number(id)])).rows:[];
    const settlementFields=[...new Set(pendingMarkets.flatMap(line=>settlementStatisticFields(line)))];
+   // Some accepted aggregate-stat titles are not yet present in the current
+   // bookmaker market dictionary. A pending ticket still requires final stats
+   // verification; do not silently skip the provider pass when its catalog lags.
+   const pendingAggregateStatisticMarket=pendingMarkets.some(line=>
+    /(?:total|team|home|away|over|under)[^a-z]*(?:corner|card|shots?|fouls?|possession|offsides?)|(?:corner|card|shots?|fouls?|possession|offsides?)[^a-z]*(?:total|over|under|team)/i.test(String(line.market_name??'')));
    // Create the event-fact/coverage tables before querying final coverage.
    await init();
    let pendingEventRows=[];
@@ -1143,7 +1148,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    // Final statistic providers run only when a pending market needs aggregate
    // statistics. Event-only markets use the dedicated verified timeline recovery
    // below, avoiding unrelated statistics calls and quota consumption.
-   const statisticsProviders=(final&&settlementFields.length>0)||!matchStatsReady(entry)?await providerOrder('statistics'):[];
+   const statisticsProviders=(final&&(settlementFields.length>0||pendingAggregateStatisticMarket))||!matchStatsReady(entry)?await providerOrder('statistics'):[];
    for(const provider of statisticsProviders){
     if(!final&&matchStatsReady(entry))break;
     if(specs[provider].env&&!env[specs[provider].env])continue;
