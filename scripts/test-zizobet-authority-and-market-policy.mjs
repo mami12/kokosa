@@ -45,74 +45,42 @@ const redCardsContract=liveContract({market_name:'Total Red Cards',outcome_name:
 assert.equal(redCardsContract?.event,'card');
 assert.equal(redCardsContract?.cardColor,'red');
 
-// At half-time, the first goal exists but goal #2 has not happened. The 50+
-// interval is still ahead, so a half-time snapshot cannot mark it LOST.
-const observed=new Date('2026-11-16T19:00:00.000Z');
-const calls=[];
-const halftime=await gradeStoredEventContract({
- id:'line-50-plus',match_id:123,
- live_contract:interval
- },null,{execute:async(sql)=>{
-  calls.push(sql);
-  if(sql.includes("provider='zizobet-dashboard'"))return {rows:[]};
-  return {rows:[{
-   total:1,home:1,away:0,color_total:0,color_home:0,color_away:0,
-   window_count:0,color_window_count:0,window_home:0,window_away:0,
-   rolling_boundary_uncertain:false,ambiguous_order:false,minute_only:false,
-   through_minute:45,count_home:1,count_away:0,complete:false,
-   observed_at:observed,confirmed_at:observed,card_colors_verified:false,
-   second_poll_at:observed,archive_poll_at:null,open_recovery_gap:false,
-   last_team:'home',last_same_time:1,nth_team:null,nth_minute:null,nth_same_time:null,
-   race_home:null,race_away:null,race_home_time:null,race_away_time:null
-  }]};
- }});
-assert.equal(halftime,null,'50+ stays pending at half-time');
-assert.equal(calls.filter(sql=>sql.startsWith('with covered as')).length,1,
- 'the primary Zizobet evidence query runs once');
-assert.equal(calls.some(sql=>sql.includes('app_match_event_source_state')),true,
- 'the primary timeline authority gate is checked after incomplete evidence');
+// Bookmaker source identity is valid for markets/odds, never for sporting-event settlement.
+const legacyZizobetQueries=[];
+const legacyZizobetResult=await gradeStoredEventContract({
+ id:'legacy-zizobet-event-line',match_id:123,live_contract:interval
+ },{source:'ZIZOBET',home_score:1,away_score:1},{
+  execute:async sql=>{legacyZizobetQueries.push(sql);return {rows:[]};}
+ });
+assert.equal(legacyZizobetResult,null,
+ 'Zizobet Timeline and Dashboard can never settle event contracts');
+assert.equal(legacyZizobetQueries.length,0,
+ 'Zizobet evidence is rejected before any event-fact or Dashboard query');
 
-// A later Zizobet timeline proves the second goal occurred inside 50+.
-const later=await gradeStoredEventContract({
- id:'line-50-plus',match_id:123,live_contract:interval
- },null,{execute:async()=>({rows:[{
-  total:2,home:1,away:1,color_total:0,color_home:0,color_away:0,
-  window_count:1,color_window_count:0,window_home:0,window_away:1,
-  rolling_boundary_uncertain:false,ambiguous_order:false,minute_only:false,
-  through_minute:61,count_home:1,count_away:1,complete:false,
-  observed_at:observed,confirmed_at:observed,card_colors_verified:false,
-  second_poll_at:observed,archive_poll_at:null,open_recovery_gap:false,
-  last_team:'away',last_same_time:1,nth_team:'away',nth_minute:55,nth_same_time:1,
-  race_home:null,race_away:null,race_home_time:null,race_away_time:null
- }]})});
-assert.equal(later,'WON','a Zizobet-confirmed goal #2 in 50+ wins');
-
-// Missing primary chronology triggers a read-only lookup for a separately verified historical provider timeline.
-const providerQueries=[];
-const noPrimary=await gradeStoredEventContract({
- id:'line-primary-only',match_id:124,
+// Winbeast + FeedConstruct evidence is the only accepted sporting source.
+// A missing verified event-fact row remains pending; it cannot be filled by Zizobet.
+const sportingQueries=[];
+const missingSportingFacts=await gradeStoredEventContract({
+ id:'missing-sporting-event-line',match_id:124,
  live_contract:{version:1,kind:'window-total',event:'goal',from:50,to:60,choice:'over',threshold:0.5}
- },{home_score:1,away_score:0},{execute:async(sql)=>{
-  providerQueries.push(sql);
-  return {rows:[]};
- }});
-assert.equal(noPrimary,null,'No complete verified secondary timeline means the selection remains pending');
-assert.equal(providerQueries.length,4,
- 'The grader checks primary facts, primary Timeline, stable Dashboard fallback, then historical fallback');
-assert.match(providerQueries[0],/provider=\$16::text/);
-assert.match(providerQueries[1],/app_match_event_source_state/);
-assert.match(providerQueries[2],/provider='zizobet-dashboard'/);
-assert.match(providerQueries[3],/app_match_event_coverage/);
+ },{source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:0},{
+  execute:async sql=>{sportingQueries.push(sql);return {rows:[]};}
+ });
+assert.equal(missingSportingFacts,null,
+ 'missing Winbeast + FeedConstruct event facts leave the selection pending');
+assert.ok(sportingQueries.length>0,
+ 'the verified sporting-event fact path is queried for Winbeast + FeedConstruct evidence');
+assert.ok(sportingQueries.every(sql=>!sql.includes("provider='zizobet-dashboard'")&&!sql.includes("app_zizobet_dashboard_observation")),
+ 'the verified sporting-event grader never falls back to Zizobet Dashboard');
 
-// The legacy event-evidence path is also pinned to Zizobet. A complete
-// secondary timeline is not a settlement source.
 assert.equal(gradeEventLine({
  market_name:'First Goal',outcome_name:'Home'
  },{
- home_score:1,away_score:0,
- event_evidence:{source:'fotmob',complete:true,events:[
-  {id:'secondary-goal',type:'goal',team:'home',minute:20}
- ]}
+  source:'WINBEAST_FEEDCONSTRUCT',
+  home_score:1,away_score:0,
+  event_evidence:{source:'fotmob',complete:true,events:[
+   {id:'secondary-goal',type:'goal',team:'home',minute:20}
+  ]}
 }),null,'secondary provider timelines cannot grade legacy event contracts');
 let evidenceQueries=0;
 const evidenceStore=createEventEvidenceStore({runQuery:async()=>{
