@@ -66,12 +66,10 @@ let requests=0;
 const request=async url=>{
   requests++;
   let data;
-  if(url==='https://sports.winbeast.com/api/v2/matches/123')data=winbeast;
-  else if(url.startsWith('https://stats-web-api.feedconstruct.com/api/v1/matches/456/events'))data=[];
-  else if(url.startsWith('https://stats-web-api.feedconstruct.com/api/v1/match/456/stats'))data=[];
+  if(url==='https://sports.winbeast.com/api/v2/matches')data=[winbeast];
+  else if(url.startsWith('https://stats-web-api.feedconstruct.com/api/v1/matches?'))data=[feedConstruct];
+  else if(url==='https://sports.winbeast.com/api/v2/matches/123')data=winbeast;
   else if(url.startsWith('https://stats-web-api.feedconstruct.com/api/v1/matches/456?'))data=feedConstruct;
-  else if(url.startsWith('https://stats-web-api.feedconstruct.com/api/v1/matches/457/events'))data=[];
-  else if(url.startsWith('https://stats-web-api.feedconstruct.com/api/v1/match/457/stats'))data=[];
   else if(url.startsWith('https://stats-web-api.feedconstruct.com/api/v1/matches/457?'))data=wrongOrientation;
   else throw new Error('Unexpected provider URL: '+url);
   return {ok:true,status:200,json:async()=>data};
@@ -91,7 +89,7 @@ assert.equal('zizobet' in saved.mapping.home,false,
  'Zizobet fixture names are not used in provider identity verification');
 assert.equal(saved.mapping.home.feedConstructMemberId,'11');
 assert.equal(saved.mapping.away.feedConstructMemberId,'22');
-assert.equal(requests,4);
+assert.equal(requests,2);
 
 const loaded=await loadWinbeastFeedConstructMapping(900,{
   execute,loadMatch:async()=>zizobet
@@ -110,4 +108,17 @@ assert.equal((await loadWinbeastFeedConstructMapping(900,{execute})).feedConstru
   'a failed remapping never overwrites the previously verified provider IDs');
 assert.equal(await deleteWinbeastFeedConstructMapping(900,{execute}),true);
 assert.equal(await loadWinbeastFeedConstructMapping(900,{execute}),null);
+
+// No provider IDs are entered by an administrator. The worker discovers a
+// unique Winbeast fixture by teams/kickoff, then joins FeedConstruct by the
+// shared externalId/URN and verifies member IDs and home/away orientation.
+const automatic=await loadWinbeastFeedConstructMapping(900,{
+  execute,loadMatch:async()=>zizobet,request
+});
+assert.equal(automatic.verified,true);
+assert.equal(automatic.mappingMethod,'AUTOMATIC_SHARED_MATCH_URN');
+assert.equal(automatic.commonMatchUrnId,'bc:match:998877');
+assert.equal(automatic.winbeastMatchId,'123');
+assert.equal(automatic.feedConstructMatchId,'456');
+assert.equal(requests,6,'automatic mapping performs two cached list requests and two verified detail requests');
 console.log('Sporting provider mapping tests passed');
