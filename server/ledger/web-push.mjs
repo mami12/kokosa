@@ -114,7 +114,7 @@ export async function sendDashboardPushNotifications(payload){
  const changes=Array.isArray(payload?.changes)?payload.changes.filter(change=>
   ['goal','corner','card'].includes(change?.kind)&&Number.isSafeInteger(Number(change.delta))&&Number(change.delta)>0
  ): [];
- if(!configured()||payload?.source!=='zizobet-dashboard'||!changes.length)return {sent:0};
+ if(!configured()||payload?.source!=='winbeast-feedconstruct'||!changes.length)return {sent:0};
  await ensureWebPushSchema();
  const subscriptions=(await pool.query('select id,user_id,endpoint,p256dh,auth from app_web_push_subscription')).rows??[];
  if(!subscriptions.length)return {sent:0};
