@@ -1855,7 +1855,7 @@ export function gradeAtVerifiedHalfTime(line,half){
  // Synthetic HT-only context for the vetted score and aggregate-stat subset.
  // It never enters app_match_result or a full-time audit.
  const halfStatistics=typeof half.statistics==='string'?JSON.parse(half.statistics||'{}'):(half.statistics??{});
- const result={source:'ZIZOBET',home_team:half.home_team,away_team:half.away_team,
+ const result={source:'WINBEAST_FEEDCONSTRUCT',home_team:half.home_team,away_team:half.away_team,
   home_score:home,away_score:away,half_home_score:home,half_away_score:away,
   corners_home:halfStatistics.corners?.home??null,corners_away:halfStatistics.corners?.away??null,
   statistics:{...halfStatistics,periods:{firstHalf:halfStatistics}}};
@@ -1916,7 +1916,7 @@ export async function settleVerifiedHalftimes({
   const status=gradeAtVerifiedHalfTime(line,line);
   if(!status){held++;continue;}
   const auditResult={...line,source:'WINBEAST_FEEDCONSTRUCT',
-   _halfTimeEvidenceSource:String(line.halftime_source??'ZIZOBET'),
+    _halfTimeEvidenceSource:String(line.halftime_source??'WINBEAST_FEEDCONSTRUCT'),
    _halfTimeEvidenceFirstSeenAt:line.signature_first_seen_at??null,
    _halfTimeEvidenceConfirmedAt:line.confirmed_at??null,
    _halfTimeEvidence:line.halftime_evidence??null};
@@ -1950,12 +1950,12 @@ export async function updatePendingLine(lineId,status,ticketId,{database=pool,se
 function settlementAuditForLine(line,result,status){
  const fields=settlementStatisticFields(line),review=result?.statistics_review??{};
  const statistics={};
- const primarySource=String(result?.source??'ZIZOBET').toUpperCase();
+ const primarySource=String(result?.source??'UNKNOWN').toUpperCase();
  const eventKind=String(line?.live_contract?.event??'');
  const eventSources=eventKind?(result?._settlementEventSources?.[eventKind]??[]):[];
  const penaltySource=String(result?.penaltyShootout?.source??'').toUpperCase();
  const halfTimeSource=String(result?._halfTimeEvidenceSource??'').toUpperCase();
- const sources=new Set([primarySource==='FEED'?'ZIZOBET':primarySource,...eventSources,penaltySource,halfTimeSource]);
+ const sources=new Set([primarySource,...eventSources,penaltySource,halfTimeSource]);
  for(const field of fields){
   const stat=result?.statistics?.[field]??(field==='corners'?{home:result?.corners_home,away:result?.corners_away}:field==='cards'?{home:result?.cards_home,away:result?.cards_away}:null);
   const providerFacts=result?._settlementSources?.[field]??[];
@@ -1991,7 +1991,7 @@ function settlementAuditForLine(line,result,status){
   }:evidence?{source:evidence.source??null,complete:evidence.complete===true,
    coverage:evidence.coverage??null,eventCount:Array.isArray(evidence.events)?evidence.events.length:null}:null
  };
- const source=[...sources].filter(Boolean).join('+')||'ZIZOBET';
+ const source=[...sources].filter(Boolean).join('+')||'UNKNOWN';
  return {source,
   reason:result?.penaltyShootout?'VERIFIED_PENALTY_SHOOTOUT_MATCHED_ACCEPTED_MARKET_RULE':
    'VERIFIED_FACTS_MATCHED_ACCEPTED_MARKET_RULE',
@@ -2381,9 +2381,8 @@ export async function settleMatch(matchId) {
     const aggregateCornerTotal=!!fullTimeAggregateCornerContract(settlementLine);
     const aggregateStatistic=isAggregateStatisticSettlement(settlementLine,result);
     // Always consult the frozen event contract, even when the market also
-    // has an aggregate-stat parser. Dashboard counters reconciled against the
-    // final Zizobet totals are valid proof for aggregate goal/corner/card/foul
-    // contracts; skipping this path left those accepted tickets PENDING.
+    // has an aggregate-stat parser. The mapped Winbeast + FeedConstruct
+    // result and chronology are the only automated event-settlement evidence.
     if(!dashboardHalfHandled&&settlementLine.live_contract?.kind==='half-parity'&&
        settlementLine.live_contract.event==='goal'){
       // Goal odd/even consumes the verified period score, not incident order.
@@ -2426,7 +2425,7 @@ export async function settleMatch(matchId) {
   if (graded === lines.length) {
     await query(
       `update app_match_result set settled_at = now()
-        where match_id = $1 and source in ('ZIZOBET','ADMIN','WINBEAST_FEEDCONSTRUCT') and not exists
+        where match_id = $1 and source in ('WINBEAST_FEEDCONSTRUCT','ADMIN') and not exists
           (select 1 from app_ticket_line
             where match_id = $1 and status = 'PENDING')`,
       [Number(matchId)],
@@ -2524,7 +2523,7 @@ export async function settleClosedCornerWindows({runQuery=query,loadEvidence=loa
 
 /** A watched live frame may refresh diagnostics and SHADOW previews only.
  * No irreversible live payment is allowed before WB+FC final evidence has
- * passed the five-minute recheck and Zizobet Timeline reconciliation.
+ * passed the five-minute recheck and Winbeast + FeedConstruct reconciliation.
  */
 export async function settleLiveMatchMilestones(matchId){
  const id=Number(matchId);
