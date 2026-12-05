@@ -306,8 +306,8 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
   const scoreMatches = String(scoreA.home ?? scoreA.homeScore) === String(scoreB.home ?? scoreB.homeScore)
     && String(scoreA.away ?? scoreA.awayScore) === String(scoreB.away ?? scoreB.awayScore);
   if (!scoreMatches) return { status: 'FINAL_SCORE_MISMATCH', settlementEligible: false, scoreA, scoreB };
-  const winbeastEvents = providerEventRows(winbeast.events ?? winbeast.timeline ?? []);
-  const feedConstructEvents = providerEventRows(feedConstruct.events ?? feedConstruct.timeline ?? []);
+  const winbeastEvents = providerEventRows(winbeast.events ?? winbeast.timeline ?? winbeastMatch?.matchEvents ?? []);
+  const feedConstructEvents = providerEventRows(feedConstruct.events ?? feedConstruct.timeline ?? feedConstructMatch?.matchEvents ?? []);
   const timeline = reconcileProviderTimelines(winbeastEvents, feedConstructEvents, { feedConstructMemberMap: memberMap });
   return {
     status: timeline.status,
