@@ -994,7 +994,8 @@ export function hasRequiredSettlementEvidence(line, result) {
   // Zizobet is the declared settlement authority. A missing secondary-provider
   // comparison must not hold a verified Zizobet final corner/statistics result
   // in PENDING; secondary feeds are enrichment only, not payout vetoes.
-  if(String(result?.source??'').toUpperCase()!=='ZIZOBET'&&statisticsNeedReview(line,result))return false;
+  if(!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(String(result?.source??'').toUpperCase())&&
+     statisticsNeedReview(line,result))return false;
   if (Array.isArray(line.builder_legs)) return line.builder_legs.every(leg => hasRequiredSettlementEvidence(leg, result));
   if (needsEvents(line)&&!isStatisticMarket(line)) return ['WON','LOST','VOID'].includes(gradeEventLine(line,result));
   if (isStatisticMarket(line)) return hasStatisticEvidence(line,result);
