@@ -345,8 +345,15 @@ try{
     _evidence:{source:'WINBEAST_FT_MINUS_VERIFIED_HT',confirmed:true}}
   }
  }};
-  assert.equal(await gradeStoredEventContract(unknown45Race,{...lateResult,home_score:1},{execute:run}),null,
-   'An unlabelled 45th-minute event cannot decide event-race ordering');
+  assert.equal(await gradeStoredEventContract({
+   match_id:matchId,live_contract:firstHalfOver
+  },inconsistent,{execute:noTimeline}),null,
+   'A conflicting Winbeast + FeedConstruct HT/2H breakdown stays pending');
+  const wrongSource={...officialCorners,source:'ZIZOBET'};
+  assert.equal(await gradeStoredEventContract({
+   match_id:matchId,live_contract:firstHalfOver
+  },wrongSource,{execute:noTimeline}),null,
+   'Zizobet final statistics cannot authorize halftime corner settlement');
 
  console.log('PASS real PostgreSQL engine: taken-corner evidence, primary event races/windows/interval totals, stoppage-time and extra-time phase safeguards');
 }finally{await db.close();}
