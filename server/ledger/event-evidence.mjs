@@ -48,10 +48,9 @@ export function createEventEvidenceStore({runQuery=query,now=Date.now,cacheMs=10
          (select count(*)::int from expired_snapshots) as snapshots`);
  },async saveEventEvidence(id,payload){
   if(!payload||!Array.isArray(payload.events)||payload.events.length>20000)throw new Error('Invalid event evidence');
-  // Keep legacy snapshots for audit/display compatibility, but the financial
-  // grader below no longer accepts Zizobet as event-timeline proof.
-  const dualSource = isVerifiedWinbeastFeedConstructEvidence(payload);
-  if(payload.source!=='zizobet'&&!dualSource)return false;
+  // Zizobet is never an event-evidence source. Only fully reconciled
+  // Winbeast + FeedConstruct sporting evidence may enter this store.
+  if(!isVerifiedWinbeastFeedConstructEvidence(payload))return false;
   if(!(await acceptedBetWatchIds()).has(String(id)))return false;
   await init();
   const saved=await runQuery(`insert into app_match_event_evidence(match_id,payload)
