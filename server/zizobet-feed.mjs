@@ -369,7 +369,9 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
    // snapshot before archiving the first Dashboard baseline. The lightweight
    // header may not include every counter yet. If history archiving is disabled,
    // preserve the ordinary header-observation behavior.
-   if(!historyEnabled||hadLive&&!historyBootstrapIds.has(id))observeHeaderEvents(id,r,g);
+   // The bookmaker row only discovers fixtures and quotes. Score/counter
+   // changes from Zizobet must not trigger Timeline fetches or enter chronology.
+   if(historyEnabled&&(!hadLive||!historyBootstrapIds.has(id)))observeHeaderEvents(id,r,g);
    const entry=previous??{};entry.row=r;entry.raw={...entry.raw,...g};entry.live=true;
    entry.seenAt=now();delete entry.transitionAt;transitions.delete(id);games.set(id,entry);
    if(hadLive&&fullObserved.has(id)&&r.status!=='ended'){
