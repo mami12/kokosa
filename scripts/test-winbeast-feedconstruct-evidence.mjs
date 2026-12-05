@@ -578,6 +578,70 @@ assert.equal(boardDiscoveryCalls,1,
  'Winbeast + FeedConstruct live dashboard discovery is not ticket-scoped and is not disabled with supplemental stats');
 assert.equal(dashboardOnlyService.health().sportingEvidenceEnabled,true);
 
+// Full poll regression: the fixture is found directly in Winbeast even
+// when no FeedConstruct mapping exists. Dashboard publication is Winbeast-only.
+const winbeastBoardFixture={
+ id:50388054,
+ urn_id:'bc:match:31651316',
+ status:1,
+ stage:'Half 1',
+ start_time:'2026-12-05T10:00:00Z',
+ competitors:{
+  home:{name:'Home FC',urn_id:'bc:team:1001'},
+  away:{name:'Away FC',urn_id:'bc:team:1002'}
+ },
+ statistics:{
+  clock:{match_time:'29:49',period:'Half 1'},
+  total_score:{home:1,away:0},
+  home:{corners:4,yellowCards:1,redCards:0},
+  away:{corners:2,yellowCards:2,redCards:0}
+ }
+};
+const publicBoardRequests=[];
+const publishedWinbeastFrames=[];
+const storedStatsCache=new Map();
+const serviceOnlyWinbeast=createStatsService({
+ runQuery:async(sql,params=[])=>{
+  if(/^select payload from app_stats_cache/.test(sql))
+   return {rows:storedStatsCache.has(params[0])?[{payload:storedStatsCache.get(params[0])}]:[]};
+  if(/^insert into app_stats_cache/.test(sql)){
+   storedStatsCache.set(params[0],JSON.parse(params[1]));
+   return {rows:[]};
+  }
+  if(/select mapping,verified,verified_at,winbeast_match_id,feedconstruct_match_id from app_sporting_provider_mapping/.test(sql))
+   return {rows:[]};
+  return {rows:[]};
+ },
+ env:{STATS_PROVIDERS_ENABLED:'false'},
+ request:async(url)=>{
+  publicBoardRequests.push(String(url));
+  if(!String(url).startsWith('https://sports.winbeast.com/api/v2/matches?'))
+   throw new Error('Unexpected non-Winbeast request: '+url);
+  return new Response(JSON.stringify({matches:[winbeastBoardFixture]}),{
+   status:200,headers:{'content-type':'application/json'}
+  });
+ },
+ getLiveMatchRows:async()=>[{
+  match_id:990001,home:'Home FC',away:'Away FC',
+  service:'LIVE',start_at:'2026-12-05T10:00:00Z'
+ }]
+});
+serviceOnlyWinbeast.setSportingEvidencePublisher(async(row,evidence)=>{
+ publishedWinbeastFrames.push({row,evidence});
+});
+await serviceOnlyWinbeast.tick();
+assert.equal(publicBoardRequests.length,1,'Winbeast is requested even with no ticket and no FeedConstruct mapping');
+assert.equal(publishedWinbeastFrames.length,1,'a Winbeast dashboard snapshot is published independently of FeedConstruct');
+assert.equal(publishedWinbeastFrames[0].evidence.dashboard.matchStatus,'LIVE');
+assert.deepEqual(publishedWinbeastFrames[0].evidence.dashboard.score,{home:1,away:0});
+assert.deepEqual(publishedWinbeastFrames[0].evidence.dashboard.stats,{
+ home:{corners:4,yellow:1,red:0},away:{corners:2,yellow:2,red:0}
+});
+assert.equal(publishedWinbeastFrames[0].evidence.mappingConfigured,false);
+assert.equal(publishedWinbeastFrames[0].evidence.mappingVerified,false);
+assert.deepEqual(publishedWinbeastFrames[0].evidence.events,[],
+ 'FeedConstruct is unavailable, so no FeedConstruct timeline events are fabricated');
+
 // Winbeast-only dashboard snapshots remain available when the
 // FeedConstruct mapping does not exist. No FeedConstruct values are required.
 const winbeastOnlyNoMapping=buildDualSourceEvidence({
