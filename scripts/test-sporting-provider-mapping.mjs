@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {
   registerWinbeastFeedConstructMapping,
   loadWinbeastFeedConstructMapping,
-  deleteWinbeastFeedConstructMapping
+  deleteWinbeastFeedConstructMapping,
+  findWinbeastMatchForFixture
 } from '../server/ledger/sporting-provider-mapping.mjs';
 
 const kickoff='2026-12-05T12:00:00.000Z';
