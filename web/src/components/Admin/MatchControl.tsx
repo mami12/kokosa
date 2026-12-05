@@ -62,10 +62,6 @@ export default function MatchControl() {
   const [visibilityTournament, setVisibilityTournament] = useState('');
   const [visibilityBusy, setVisibilityBusy] = useState(false);
   const [providerMapping, setProviderMapping] = useState<any>(null);
-  const [winbeastMatchId, setWinbeastMatchId] = useState('');
-  const [feedConstructMatchId, setFeedConstructMatchId] = useState('');
-  const [mappingBusy, setMappingBusy] = useState(false);
-  const [mappingError, setMappingError] = useState('');
   const mounted = useRef(true);
   const selection = useRef<string | null>(null);
   const epoch = useRef(0);
@@ -129,28 +125,6 @@ export default function MatchControl() {
     await loadList();
     if (selection.current) await loadDetail(selection.current);
   }, [loadList, loadDetail]);
-  const saveProviderMapping = async () => {
-    if (!selectedId || mappingBusy) return;
-    const wb = winbeastMatchId.trim(), fc = feedConstructMatchId.trim();
-    if (!/^\d+$/.test(wb) || !/^\d+$/.test(fc)) {
-      setMappingError(tr('Vendos ID numerike për të dy burimet.'));
-      return;
-    }
-    setMappingBusy(true);
-    setMappingError('');
-    try {
-      const response = await apiClient.post(
-        '/admin/matches/' + encodeURIComponent(selectedId) + '/sporting-provider-mapping',
-        { winbeastMatchId: wb, feedConstructMatchId: fc }
-      );
-      setProviderMapping(response.data.mapping?.mapping ?? response.data.mapping ?? null);
-      setNotice('Mapping-u u verifikua dhe u ruajt.');
-    } catch (failure: any) {
-      setMappingError(errorMessage(failure, tr('Mapping-u nuk u verifikua. Kontrollo ID-të dhe ekipet.')));
-    } finally {
-      if (mounted.current) setMappingBusy(false);
-    }
-  };
   useEffect(() => {
     mounted.current = true;
     void loadList();
@@ -163,20 +137,14 @@ export default function MatchControl() {
   useEffect(() => {
     let active = true;
     setProviderMapping(null);
-    setWinbeastMatchId('');
-    setFeedConstructMatchId('');
-    setMappingError('');
     if (!selectedId) return () => { active = false; };
     apiClient.get('/admin/matches/' + encodeURIComponent(selectedId) + '/sporting-provider-mapping')
       .then(response => {
         if (!active || !mounted.current || selection.current !== selectedId) return;
-        const mapping = response.data.mapping ?? null;
-        setProviderMapping(mapping);
-        setWinbeastMatchId(mapping?.winbeastMatchId ?? '');
-        setFeedConstructMatchId(mapping?.feedConstructMatchId ?? '');
+        setProviderMapping(response.data.mapping ?? null);
       })
       .catch(() => {
-        if (active && mounted.current) setMappingError(tr('Nuk u lexua konfigurimi i burimeve për këtë ndeshje.'));
+        if (active && mounted.current) setProviderMapping(null);
       });
     return () => { active = false; };
   }, [selectedId]);
@@ -414,26 +382,11 @@ export default function MatchControl() {
               <div className="mc-provider-mapping-heading">
                 <strong>{tr('Winbeast + FeedConstruct')}</strong>
                 <span className={providerMapping?.verified ? 'mc-provider-mapped' : 'mc-provider-unmapped'}>
-                  {providerMapping?.verified ? tr('Mapping i verifikuar') : tr('Pa mapping')}
+                  {providerMapping?.verified ? tr('Mapping automatik i verifikuar') : tr('Në pritje të mapping-ut automatik')}
                 </span>
               </div>
-              <p>{tr('Fut ID-të e ndeshjes në të dy burimet. Serveri kontrollon URN-in e përbashkët, ekipet dhe renditjen home/away para ruajtjes.')}</p>
-              <div className="mc-provider-mapping-fields">
-                <label>{tr('Winbeast Match ID')}<input inputMode="numeric" value={winbeastMatchId}
-                  onChange={event => setWinbeastMatchId(event.target.value)} disabled={mappingBusy || busy}
-                  placeholder="31688824" /></label>
-                <label>{tr('FeedConstruct Match ID')}<input inputMode="numeric" value={feedConstructMatchId}
-                  onChange={event => setFeedConstructMatchId(event.target.value)} disabled={mappingBusy || busy}
-                  placeholder="3653170" /></label>
-                <button type="button" className="mc-button mc-secondary"
-                  disabled={mappingBusy || busy || !winbeastMatchId.trim() || !feedConstructMatchId.trim()}
-                  onClick={() => void saveProviderMapping()}>
-                  {mappingBusy ? <Loader2 size={15} className="mc-spin" /> : <ShieldCheck size={15} />}
-                  {mappingBusy ? tr('Po verifikohen ID-të…') : tr('Verifiko dhe ruaj')}
-                </button>
-              </div>
+              <p>{tr('Serveri kërkon automatikisht ndeshjen vetëm kur ka bileta aktive dhe verifikon URN-in e përbashkët, ID-të e ekipeve dhe orientimin home/away. Nuk kërkohen ID manuale.')}</p>
               {providerMapping?.commonMatchUrnId && <small>{tr('Match URN i përbashkët')}: {providerMapping.commonMatchUrnId}</small>}
-              {mappingError && <p className="mc-provider-mapping-error" role="alert">{mappingError}</p>}
             </section>
             <div className="mc-fixture-actions">
               <button className={`mc-button ${ownLock('match', selected.id) ? 'mc-warning' : 'mc-secondary'}`} data-admin-toggle-match={selected.id} aria-pressed={ownLock('match', selected.id)} disabled={controlsBlocked} onClick={() => toggle('match', selected.id)}>{ownLock('match', selected.id) ? <Unlock size={15} /> : <Lock size={15} />}{ownLock('match', selected.id) ? tr('Hiq pezullimin') : tr('Pezullo ndeshjen')}</button>
