@@ -166,7 +166,7 @@ async function discoverAndPersist(matchId,row,{
  const winbeastList=await winbeastMatchList({request,winbeastHeaders,now});
  const winbeastCandidates=providerMatchRows(winbeastList).map(normalizeWinbeastCandidate)
   .filter(candidate=>candidate.id!=null&&candidate.home&&candidate.away&&candidate.start);
- const selectedWinbeast=uniqueFixture(row,winbeastCandidates);
+ const selectedWinbeast=uniqueFixture(row,winbeastCandidates,{maxKickoffDifferenceMs:6*60*60*1000});
  if(!selectedWinbeast)return null;
  const winbeastId=String(selectedWinbeast.id);
  // The filtered live list already carries the shared match URN and
