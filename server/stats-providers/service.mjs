@@ -441,29 +441,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   incidentFlights.set(id,flight);
   return flight;
  };
- const observeDashboardIncident=async payload=>{
-  if(!enabled()||!realtime()||!payload)return {scheduled:false,reason:'DISABLED'};
-  const id=String(payload.matchId??'');
-  if(!/^\d+$/.test(id)||Number(id)<=0)return {scheduled:false,reason:'INVALID_MATCH'};
-  const changes=await dashboardIncidentChanges(payload);
-  if(!changes.length)return {scheduled:false,reason:'NO_INCIDENT_DELTA'};
-  if(!await activeTicketForMatch(id)){
-   const timer=incidentTimers.get(id);if(timer)clearTimeoutFn(timer);
-   incidentTimers.delete(id);incidentPending.delete(id);
-   return {scheduled:false,reason:'NO_ACTIVE_TICKET'};
-  }
-  let job=incidentPending.get(id);
-  if(!job){job={kinds:new Set(),changes:[],firstObservedAt:payload.observedAt??new Date(now()).toISOString()};
-   incidentPending.set(id,job);}
-  for(const change of changes){job.kinds.add(change.kind);job.changes.push(change);}
-  job.lastPayload=payload;
-  if(!incidentTimers.has(id)){
-   const timer=setTimeoutFn(()=>void dispatchIncidentJob(id),incidentDebounceMs());
-   timer?.unref?.();
-   incidentTimers.set(id,timer);
-  }
-  return {scheduled:true,matchId:id,delayMs:incidentDebounceMs(),kinds:[...job.kinds]};
- };
+ const observeDashboardIncident=async()=>({scheduled:false,reason:'ZIZOBET_NOT_A_SPORTING_EVIDENCE_SOURCE'});;
 
  const init=()=>initFlight??=(async()=>{
   await runQuery('create table if not exists app_stats_cache(cache_key text primary key,payload jsonb not null,updated_at timestamptz not null default now())');
@@ -959,7 +937,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    realtime()&&prematchSoon(row,now(),env);
   if(!displayEligible)return;
   let final=finished(row);
-  const primary=teamStatisticsFromRow(row),id=String(row.match_id??row.id),identity=identityOf(row),localTtl=refreshFor(row);
+  const primary={},id=String(row.match_id??row.id),identity=identityOf(row),localTtl=refreshFor(row);
   const dataTtl=urgent.has(id)?0:localTtl;
   const cached=displayCache.get(id);
   const statsReady=(entry,fields=requiredStats)=>fields.every(field=>['home','away'].every(side=>entry.values[field]?.[side]!=null));
@@ -1509,9 +1487,6 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   const fetchBatch=async cursor=>(await runQuery(
    "select distinct l.match_id from app_ticket_line l join app_ticket t on t.id=l.ticket_id "+
    "where l.status='PENDING' and t.status='PENDING' "+
-   "and not exists (select 1 from app_match_result r where r.match_id=l.match_id "+
-   " and upper(r.source)='FEED' and not exists (select 1 from app_match_snapshot s "+
-   "  where s.match_id=r.match_id and upper(coalesce(s.snapshot->'raw'->>'provider',''))='ZIZOBET')) "+
    "and l.match_id>$1 order by l.match_id limit $2",[cursor,batchSize])).rows;
   // Round-robin by the last processed fixture. If the tail is exhausted,
   // wrap to the oldest pending IDs; the whole queue is never loaded at once.
