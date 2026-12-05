@@ -499,7 +499,7 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     : feedRows;
   const canonicalTimeline = canonicalSourceRows?.map(event => {
     const added = String(event.minute ?? '').match(/^(\d{1,3})\+(\d{1,2})$/);
-    const minute = added ? Number(added[1]) : Number(event.minute);
+    const minute = event.minute == null ? null : added ? Number(added[1]) : Number(event.minute);
     const side = event.teamSide ?? (event.team === 'home' || event.team === 'away' ? event.team : null);
     const providerIds = event.providerEventIds ?? {
       winbeast: null, feedConstruct: event.providerEventId
