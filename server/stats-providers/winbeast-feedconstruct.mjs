@@ -150,12 +150,12 @@ export function feedConstructMatchStatistics(payload, memberMap) {
   const rows = providerEventRows(payload);
   const stats = { home: {}, away: {} };
   const aliases = [
-    ['goals', /\\bgoal(s)?\\b/i],
-    ['corners', /\\bcorner(s)?\\b/i],
-    ['shotsOnTarget', /shots? on target/i],
-    ['fouls', /\\bfoul(s)?\\b/i],
-    ['yellowCards', /yellow card/i],
-    ['redCards', /red card/i]
+    ['goals', 'goal'],
+    ['corners', 'corner'],
+    ['shotsOnTarget', 'shots on target'],
+    ['fouls', 'foul'],
+    ['yellowCards', 'yellow card'],
+    ['redCards', 'red card']
   ];
   const byTypeId = new Map([
     [1, 'goals'],
@@ -167,7 +167,7 @@ export function feedConstructMatchStatistics(payload, memberMap) {
     const member = memberMap.byMatchMemberId?.[String(row?.matchMemberId ?? '')];
     if (!member) continue;
     const label = String(row?.matchEventType?.name ?? row?.matchEventType?.description ?? '');
-    const alias = aliases.find(([, pattern]) => pattern.test(label));
+    const alias = aliases.find(([, token]) => label.toLowerCase().includes(token));
     const field = byTypeId.get(Number(row?.matchEventTypeId)) ?? alias?.[0] ?? null;
     const value = Number(row?.value);
     if (!field || !Number.isFinite(value) || row?.value == null) continue;
