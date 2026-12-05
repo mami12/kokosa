@@ -69,7 +69,8 @@ const buildMapping=(matchId,winbeastMatchId,feedConstructMatchId,match,winbeast,
  verifiedAt:new Date().toISOString()
 });
 export async function registerWinbeastFeedConstructMapping(matchId,input,{
- execute=query,loadMatch=getMatchById,request=fetch,actorId=null
+ execute=query,loadMatch=getMatchById,request=fetch,actorId=null,
+ winbeastHeaders={},feedConstructHeaders={}
 }={}){
  const id=Number(matchId),winbeastMatchId=String(input?.winbeastMatchId??'').trim(),
   feedConstructMatchId=String(input?.feedConstructMatchId??'').trim();
@@ -79,8 +80,8 @@ export async function registerWinbeastFeedConstructMapping(matchId,input,{
  if(!match?.home||!match?.away||!Number.isFinite(kickoffOf(match.start_at??match.startAt)))
   throw Object.assign(new Error('SPORTING_MAPPING_ZIZOBET_FIXTURE_NOT_FOUND'),{status:404});
  const [winbeast,feedConstructEvidence]=await Promise.all([
-  fetchWinbeastMatch(winbeastMatchId,{request}),
-  fetchFeedConstructEvidence(feedConstructMatchId,{request})
+  fetchWinbeastMatch(winbeastMatchId,{request,headers:winbeastHeaders}),
+  fetchFeedConstructEvidence(feedConstructMatchId,{request,headers:feedConstructHeaders})
  ]);
  const feedConstruct=feedConstructEvidence.match;
  const memberMap=resolveFeedConstructMemberMap({
