@@ -2544,17 +2544,22 @@ export async function settleLiveMatchMilestones(matchId){
  let previews={examined:0,proposed:0,held:0};
  let live={enabled:false,examined:0,graded:0,closed:[]};
  try{events=await settleVerifiedEventFacts({matchId:id});}
- catch(error){console.error('[settle] immediate event facts failed for',id,error.message);}
+ catch(error){console.error('[settle] verified final event facts failed for',id,error.message);}
  try{windows=await settleClosedCornerWindows({matchId:id});}
- catch(error){console.error('[settle] immediate corner windows failed for',id,error.message);}
+ catch(error){console.error('[settle] verified final corner windows failed for',id,error.message);}
  try{previews=await createLiveSettlementPreviews({matchId:id});}
- catch(error){console.error('[settle] immediate live preview failed for',id,error.message);}
- // Intentionally disabled: even a two-poll LIVE milestone must not pay
- // before Winbeast + FeedConstruct has independently confirmed the final result.
- live={enabled:false,examined:0,graded:0,closed:[]};
+ catch(error){console.error('[settle] Winbeast + FeedConstruct live preview failed for',id,error.message);}
+ // Only mapped Winbeast + FeedConstruct frames can create a live proposal.
+ // The writer requires a second independent poll after the five-minute hold,
+ // unchanged correction revision and frozen purchase baselines for timed/race markets.
+ try{live=await settleVerifiedLiveProposals({
+  matchId:id,updateLine:updatePendingLine,closeTicket:recalcTicket
+ });}
+ catch(error){console.error('[settle] verified live milestone commit failed for',id,error.message);}
  return {matchId:String(id),events:events.graded,windows:windows.graded,
   previews:previews.proposed,graded:events.graded+windows.graded+live.graded,
-  closed:events.closed.length+windows.closed.length+live.closed.length};
+  closed:events.closed.length+windows.closed.length+live.closed.length,
+  live:{enabled:live.enabled,examined:live.examined,graded:live.graded}};
 }
 
 /** Line grading commits before ticket payment. A crash or transient database
