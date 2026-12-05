@@ -541,9 +541,9 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     feedConstruct.match?.status?.description,feedConstruct.match?.period?.name,
     feedConstruct.match?.periodName,feedConstruct.match?.currentPeriod?.name
    ].filter(Boolean).join(' ').toLowerCase();
-   const explicitHalfTime=/\\b(?:half[\\s-]*time|halftime|interval|half[\\s-]*break)\\b/.test(providerPhaseText);
+   const explicitHalfTime=/\b(?:half[\s-]*time|halftime|interval|half[\s-]*break)\b/.test(providerPhaseText);
    const secondHalfStarted=evidence.phase==='second'||
-    /\\b(?:half[\\s-]*2|2nd[\\s-]*half|second[\\s-]*half|2h)\\b/.test(providerPhaseText);
+    /\b(?:half[\s-]*2|2nd[\s-]*half|second[\s-]*half|2h)\b/.test(providerPhaseText);
    if(canPublishLive&&(explicitHalfTime||secondHalfStarted)){
     const goals=(evidence.events??[]).filter(event=>event.type==='goal');
     const knownGoalPhases=goals.every(event=>
