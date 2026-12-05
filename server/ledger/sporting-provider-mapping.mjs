@@ -3,7 +3,7 @@ import {
  fetchWinbeastMatchList,fetchFeedConstructMatchList,fetchWinbeastMatch,
  fetchFeedConstructMatch,providerMatchRows,resolveFeedConstructMemberMap
 } from '../stats-providers/winbeast-feedconstruct.mjs';
-import {uniqueFixture} from '../stats-providers/adapters.mjs';
+import {uniqueFixture,providerKickoffMs} from '../stats-providers/adapters.mjs';
 
 export const SPORTING_PROVIDER_MAPPING_SQL=String.raw`
 create table if not exists app_sporting_provider_mapping (
@@ -32,7 +32,7 @@ const json=value=>{
  return value&&typeof value==='object'?value:null;
 };
 const validId=value=>/^\d+$/.test(String(value??'').trim());
-const kickoffOf=value=>Date.parse(value??'');
+const kickoffOf=value=>providerKickoffMs(value);
 const extractStart=match=>match?.start_time??match?.startTime??match?.start_date??
  match?.startDate??match?.kickoff??match?.date??match?.start??null;
 const commonMatchId=value=>{
