@@ -24,7 +24,8 @@ export function hasYellowRedCardManualReview(value) {
   if (value === true) return true;
   if (value._yellowRedCardManualReview === true ||
       value.yellowRedCardManualReview === true ||
-      value.yellow_red_card_manual_review === true) return true;
+      value.yellow_red_card_manual_review === true ||
+      value.hasYellowRed === true) return true;
   const collections = [
     value.events,
     value.rawTimeline,
@@ -67,6 +68,12 @@ export function yellowRedCardReviewExistsSql(matchIdExpression) {
           ) as yrc_normalized_event(value)
           where yrc_normalized_event.value->'yellowRedCard'='true'::jsonb
             or yrc_normalized_event.value->>'manualReviewReason'='YELLOW_RED_CARD_MANUAL_REVIEW'
+        )
+        or exists (
+          select 1 from app_match_event_evidence yrc_evidence
+          where yrc_evidence.match_id=${matchIdExpression}
+            and yrc_evidence.payload->>'source'='winbeast-feedconstruct'
+            and yrc_evidence.payload->'hasYellowRed'='true'::jsonb
         )
       )
   )`;
