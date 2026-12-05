@@ -591,8 +591,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    });
    evidence.kokosaMatchId=Number(id);
    evidence.providerMatchIds={
-    winbeast:String(mapping?.winbeastMatchId),
-    feedConstruct:String(mapping?.feedConstructMatchId)
+    winbeast:String(mapping?.winbeastMatchId??winbeastMatchId??'')||null,
+    feedConstruct:mapping?.feedConstructMatchId?String(mapping.feedConstructMatchId):null
    };
    evidence.mappingConfigured=Boolean(mapping);
    evidence.mapping=mapping??null;
