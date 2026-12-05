@@ -954,11 +954,16 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   return d.events?.find(x=>String(x.id)===String(m.id))?.competitions?.[0]?.status?.type?.completed===true;
  }
  async function warmStatistics(row){
-  if(!enabled()||!row||(!live(row)&&!finished(row)&&!viewed.has(String(row.match_id??row.id))&&!(realtime()&&prematchSoon(row,now(),env))))return;
-  // The only automatic event/score verification path is Winbeast + FeedConstruct.
-  // This function is reached only from ticket-scoped watch IDs or an opened
-  // detail; the poller rechecks for an active ticket before issuing requests.
+  if(!enabled()||!row)return;
+  // Poll mapped, ticket-backed fixtures independently of Zizobet's LIVE/FT
+  // labels. The bookmaker board can lag behind both sporting providers; it
+  // must not decide when the primary chronology starts or stops being polled.
+  // The worker checks for an active pending ticket before any provider request.
   await pollWinbeastFeedConstructEvidence(row);
+  const displayEligible=live(row)||finished(row)||
+   viewed.has(String(row.match_id??row.id))||
+   realtime()&&prematchSoon(row,now(),env);
+  if(!displayEligible)return;
   let final=finished(row);
   const primary=teamStatisticsFromRow(row),id=String(row.match_id??row.id),identity=identityOf(row),localTtl=refreshFor(row);
   const dataTtl=urgent.has(id)?0:localTtl;
