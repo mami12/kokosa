@@ -224,24 +224,26 @@ export async function archiveFinishedMatch(row) {
  */
 export async function storeWinbeastFeedConstructResult(matchId,evidence,{execute=query}={}){
  const id=Number(matchId),score=evidence?.score??{},counts=evidence?.counts??{};
- if(!Number.isSafeInteger(id)||id<=0||!isVerifiedWinbeastFeedConstructEvidence(evidence))
-  return {recorded:false,reason:'UNVERIFIED_WINBEAST_FEEDCONSTRUCT_EVIDENCE'};
+ if(!Number.isSafeInteger(id)||id<=0||!isVerifiedWinbeastFeedConstructEvidence(evidence)||
+    evidence.zizobetReconciled!==true)
+  return {recorded:false,reason:'WINBEAST_FEEDCONSTRUCT_ZIZOBET_RECONCILIATION_REQUIRED'};
  const whole=value=>value!=null&&Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):null;
  const home=whole(score.home),away=whole(score.away);
  const cornersHome=whole(counts.corner?.home),cornersAway=whole(counts.corner?.away);
  const hasYellowRed=evidence.hasYellowRed===true;
- const cardsHome=hasYellowRed?null:whole(counts.card?.home);
- const cardsAway=hasYellowRed?null:whole(counts.card?.away);
+ const cardsReconciled=evidence.cardsReconciled===true;
+ const cardsHome=hasYellowRed||!cardsReconciled?null:whole(counts.card?.home);
+ const cardsAway=hasYellowRed||!cardsReconciled?null:whole(counts.card?.away);
  if(home===null||away===null||home!==evidence.events.filter(event=>event.type==='goal'&&event.team==='home').length||
     away!==evidence.events.filter(event=>event.type==='goal'&&event.team==='away').length||
-    cornersHome===null||cornersAway===null||(!hasYellowRed&&(cardsHome===null||cardsAway===null)))
+    cornersHome===null||cornersAway===null||(cardsReconciled&&!hasYellowRed&&(cardsHome===null||cardsAway===null)))
   return {recorded:false,reason:'FINAL_PROVIDER_COUNTERS_INCOMPLETE'};
  const statistics={
   goals:{home,away},corners:{home:cornersHome,away:cornersAway},
   cards:hasYellowRed?null:{home:cardsHome,away:cardsAway},
   yellow:hasYellowRed?null:(counts.yellow??null),
   red:hasYellowRed?null:(counts.red??null),
-  cardReviewRequired:hasYellowRed,
+  cardReviewRequired:hasYellowRed||!cardsReconciled,
   source:'WINBEAST_FEEDCONSTRUCT'
  };
  const result=await execute(`insert into app_match_result
@@ -399,7 +401,8 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
   let primaryEvidence=null;
   if(source==='WINBEAST_FEEDCONSTRUCT'){
     try{primaryEvidence=await readEvidence(matchId);}catch{return null;}
-    if(!isVerifiedWinbeastFeedConstructEvidence(primaryEvidence))return null;
+    if(!isVerifiedWinbeastFeedConstructEvidence(primaryEvidence)||
+       primaryEvidence.zizobetReconciled!==true)return null;
   }else if(source!=='ADMIN'){
     // Zizobet and legacy FEED rows only discover the fixture/result candidate.
     // They are never a financial verification source; wait for the verified
