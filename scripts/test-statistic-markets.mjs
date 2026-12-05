@@ -202,7 +202,8 @@ const zizoFinalStats={
  statistics_review:{conflicts:{
   shotsOnTarget:{ZIZOBET:{home:4,away:2},fotmob:{home:3,away:2}},
   fouls:{ZIZOBET:{home:9,away:11},fotmob:{home:8,away:11}}
- }}
+ }},
+ event_evidence:{cardsReconciled:true,hasYellowRed:false}
 };
 const fullTimeMarkets=[
  {market_name:'Total Corners',line:'12.5',outcome_key:'over',outcome_name:'Over'},
