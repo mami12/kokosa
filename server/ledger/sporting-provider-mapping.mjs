@@ -105,7 +105,7 @@ const buildMapping=(matchId,winbeastMatchId,feedConstructMatchId,winbeast,feedCo
 async function persistMapping(matchId,winbeastMatchId,feedConstructMatchId,winbeast,feedConstruct,{
  execute=query,actorId=null
 }={}){
- const memberMap=resolveFeedConstructMemberMap({winbeastMatch,feedConstructMatch:feedConstruct});
+ const memberMap=resolveFeedConstructMemberMap({winbeastMatch:winbeast,feedConstructMatch:feedConstruct});
  if(!memberMap.verified)
   throw Object.assign(new Error('SPORTING_MAPPING_PROVIDER_IDENTITY_'+memberMap.reason),{status:409});
  const winbeastKickoff=kickoffOf(extractStart(winbeast));
