@@ -359,7 +359,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
  const perMarketReadiness={
   fullTimeScore:scoreConfirmed,
   firstHalfScore:validHt&&(nativeResultHalf||validStoredHalf||
-   result?._halfTimeEvidenceSource==='ZIZOBET_DASHBOARD'&&result?._halfTimeEvidenceConfirmedAt!=null),
+   result?._halfTimeEvidenceSource==='WINBEAST_FEEDCONSTRUCT'&&result?._halfTimeEvidenceConfirmedAt!=null),
   secondHalfScore:validPair(second),
   penalties:penaltyConfirmed,
   counters:countReadiness,
