@@ -493,6 +493,13 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     counts.goals[side] === Number(side === 'home'
       ? scoreA.home ?? scoreA.homeScore : scoreA.away ?? scoreA.awayScore));
   const hasYellowRed = canonicalTimeline.some(event => event.type === 'yellow_red');
+  const cardEvents=canonicalTimeline.filter(event=>event.type==='card');
+  const cardColorsVerified=!hasYellowRed&&
+    cardEvents.every(event=>['yellow','red'].includes(String(event.cardColor??'')))&&
+    ['home','away'].every(side=>
+      cardEvents.filter(event=>event.team===side&&event.cardColor==='yellow').length===counts.yellow[side]&&
+      cardEvents.filter(event=>event.team===side&&event.cardColor==='red').length===counts.red[side]&&
+      counts.yellow[side]+counts.red[side]===counts.card[side]);
   const comparisonMatches = !winbeastHasTimeline || comparison?.status === 'MATCH';
   const rawClock = winbeastMatch?.statistics?.clock?.match_time ??
     winbeastMatch?.statistics?.clock?.matchTime ??
@@ -537,6 +544,7 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     counts,
     coverage: verified ? { cornersThrough: 91, cardsThrough: 91, goalsThrough: 91 } : {},
     hasYellowRed,
+    cardColorsVerified,
     timeline: { ...(comparison ?? { status: timelineRowsVerified ? 'FEEDCONSTRUCT_PRIMARY' : 'INCOMPLETE' }),
       canonicalTimeline },
     reconciliation: comparison ?? {
