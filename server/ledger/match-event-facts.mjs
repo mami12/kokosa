@@ -551,9 +551,14 @@ export function gradeOfficialCornerPeriodContract(contract,result){
   }
   return value;
  };
- const firstLegacy=event==='corner'?read(stats.cornerPeriods?.firstHalf):null;
- const secondLegacy=event==='corner'?read(stats.cornerPeriods?.secondHalf):null;
- const fullLegacy=event==='corner'?read(stats.cornerPeriods?.fullTime):null;
+ // Older rows may carry Zizobet-derived cornerPeriods inside a newer result
+ // envelope. The outer result.source does not prove the nested aggregate's
+ // provenance. Trust this legacy shape only when its own source is verified.
+ const legacyCornerSource=String(stats.cornerPeriods?.source??'').toUpperCase();
+ const trustedLegacyCorners=['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(legacyCornerSource);
+ const firstLegacy=event==='corner'&&trustedLegacyCorners?read(stats.cornerPeriods?.firstHalf):null;
+ const secondLegacy=event==='corner'&&trustedLegacyCorners?read(stats.cornerPeriods?.secondHalf):null;
+ const fullLegacy=event==='corner'&&trustedLegacyCorners?read(stats.cornerPeriods?.fullTime):null;
  let first=firstLegacy,second=secondLegacy,full=fullLegacy;
  if(!first||!second||!full){
   const firstProof=stats.periods?.firstHalf?._evidence;
