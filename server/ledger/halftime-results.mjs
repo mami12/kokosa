@@ -70,9 +70,13 @@ export function extractConfirmedHalfTimeCandidate(row){
   signature:JSON.stringify([primaryHome,primaryAway,home,away,statistics])};
 }
 export async function persistHalfTimeCandidate(candidate,{execute=query}={}) {
- const acceptedSources=new Set(['ZIZOBET','ZIZOBET_DASHBOARD','WINBEAST_FEEDCONSTRUCT']);
- if(!candidate||!acceptedSources.has(String(candidate.source??'')))return {stored:false,confirmed:false};
- const source=String(candidate.source);
+ const source=String(candidate?.source??'');
+ if(source!=='WINBEAST_FEEDCONSTRUCT')return {stored:false,confirmed:false};
+ if(candidate.evidence?.source!=='winbeast-feedconstruct'||
+    candidate.evidence?.identityVerified!==true||
+    candidate.evidence?.scoreVerified!==true||
+    candidate.evidence?.timelineComplete!==true)
+  return {stored:false,confirmed:false};
  if(source==='WINBEAST_FEEDCONSTRUCT'&&
     (candidate.evidence?.source!=='winbeast-feedconstruct'||
      candidate.evidence?.identityVerified!==true||
@@ -89,11 +93,11 @@ export async function persistHalfTimeCandidate(candidate,{execute=query}={}) {
   'signature=excluded.signature,source=excluded.source,',
   "first_seen_at=case when app_match_half_result.source=excluded.source then app_match_half_result.first_seen_at else excluded.first_seen_at end,",
   "signature_first_seen_at=case when app_match_half_result.source=excluded.source and app_match_half_result.signature=excluded.signature then app_match_half_result.signature_first_seen_at else excluded.observed_at end,",
-  "confirmed_at=case when app_match_half_result.source=excluded.source and app_match_half_result.signature=excluded.signature and excluded.observed_at-app_match_half_result.signature_first_seen_at>=interval '5 seconds' then coalesce(app_match_half_result.confirmed_at,now()) else null end,",
+  "confirmed_at=case when app_match_half_result.source=excluded.source and app_match_half_result.signature=excluded.signature and excluded.observed_at-app_match_half_result.signature_first_seen_at>=interval '5 minutes' then coalesce(app_match_half_result.confirmed_at,now()) else null end,",
   "statistics=case when app_match_half_result.source=excluded.source and app_match_half_result.signature=excluded.signature then coalesce(app_match_half_result.statistics,'{}'::jsonb)||excluded.statistics else excluded.statistics end,",
   "evidence=case when app_match_half_result.source=excluded.source and app_match_half_result.signature=excluded.signature then coalesce(app_match_half_result.evidence,'{}'::jsonb)||excluded.evidence else excluded.evidence end,",
   'observed_at=excluded.observed_at',
-  "where excluded.observed_at>app_match_half_result.observed_at and not (app_match_half_result.source='ZIZOBET' and excluded.source='ZIZOBET_DASHBOARD')",
+  "where excluded.observed_at>app_match_half_result.observed_at and (app_match_half_result.source in ('ZIZOBET','ZIZOBET_DASHBOARD','UNVERIFIED_LEGACY') or app_match_half_result.source=excluded.source)",
   'returning confirmed_at,correction_count'
  ].join(' ');
  const r=await execute(statement,[candidate.matchId,candidate.homeTeam,candidate.awayTeam,
