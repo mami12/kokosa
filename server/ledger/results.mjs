@@ -68,37 +68,7 @@ export function verifiedFirstHalf(periodsScore) {
  *
  * Preserve previously confirmed half scores when the next frame omits them.
  */
-export const FINISHED_RESULT_INSERT = `
-  insert into app_match_result
-    (match_id, home_team, away_team, home_score, away_score,
-     corners_home, corners_away, cards_home, cards_away,
-     half_home_score, half_away_score, statistics, source)
-  values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,'ZIZOBET')
-  on conflict (match_id) do update set
-    home_score = excluded.home_score,
-    away_score = excluded.away_score,
-    corners_home = coalesce(excluded.corners_home, app_match_result.corners_home),
-    corners_away = coalesce(excluded.corners_away, app_match_result.corners_away),
-    cards_home = coalesce(excluded.cards_home, app_match_result.cards_home),
-    cards_away = coalesce(excluded.cards_away, app_match_result.cards_away),
-    half_home_score = coalesce(excluded.half_home_score, app_match_result.half_home_score),
-    half_away_score = coalesce(excluded.half_away_score, app_match_result.half_away_score),
-    statistics = coalesce(app_match_result.statistics,'{}'::jsonb) || jsonb_build_object(
-      'shots',coalesce(app_match_result.statistics->'shots','{}'::jsonb)||coalesce(excluded.statistics->'shots','{}'::jsonb),
-      'shotsOnTarget',coalesce(app_match_result.statistics->'shotsOnTarget','{}'::jsonb)||coalesce(excluded.statistics->'shotsOnTarget','{}'::jsonb),
-      'fouls',coalesce(app_match_result.statistics->'fouls','{}'::jsonb)||coalesce(excluded.statistics->'fouls','{}'::jsonb),
-      'offsides',coalesce(app_match_result.statistics->'offsides','{}'::jsonb)||coalesce(excluded.statistics->'offsides','{}'::jsonb),
-      'corners',coalesce(app_match_result.statistics->'corners','{}'::jsonb)||coalesce(excluded.statistics->'corners','{}'::jsonb),
-      'yellow',coalesce(app_match_result.statistics->'yellow','{}'::jsonb)||coalesce(excluded.statistics->'yellow','{}'::jsonb),
-      'red',coalesce(app_match_result.statistics->'red','{}'::jsonb)||coalesce(excluded.statistics->'red','{}'::jsonb),
-      'cards',coalesce(app_match_result.statistics->'cards','{}'::jsonb)||coalesce(excluded.statistics->'cards','{}'::jsonb),
-      'cornerPeriods',coalesce(excluded.statistics->'cornerPeriods',app_match_result.statistics->'cornerPeriods')),
-    source = 'ZIZOBET'
-  -- A verified admin correction or already-settled result must not be
-  -- overwritten by a later stale or conflicting provider frame.
-  where app_match_result.source in ('FEED','ZIZOBET','RECOVERY','UNVERIFIED_LEGACY') and app_match_result.settled_at is null
-  returning (xmax = 0) as inserted
-`;
+export const FINISHED_RESULT_INSERT = 'select null::boolean as inserted where false';
 
 export function finishedResultParameters(row) {
   const {home:homeTeam,away:awayTeam}=teamStatisticsFromRow(row);
@@ -127,7 +97,7 @@ export function finishedResultParameters(row) {
   const cornerPeriods=validPair(cornerFull)&&validPair(cornerFirst)&&validPair(cornerSecond)&&
     cornerFirst.home+cornerSecond.home===cornerFull.home&&
     cornerFirst.away+cornerSecond.away===cornerFull.away
-    ?{firstHalf:cornerFirst,secondHalf:cornerSecond,fullTime:cornerFull,source:'ZIZOBET'}:null;
+    ?{firstHalf:cornerFirst,secondHalf:cornerSecond,fullTime:cornerFull,source:'WINBEAST_FEEDCONSTRUCT'}:null;
   if(cornerPeriods)statistics.cornerPeriods=cornerPeriods;
   return [row.match_id,row.home,row.away,Number(row.home_score),Number(row.away_score),
     home,away,cards('home'),cards('away'),half?.home??null,half?.away??null,JSON.stringify(statistics)];
@@ -146,61 +116,9 @@ const dashboardPayload=value=>{
  * when the ordinary match feed has already dropped the fixture. Never use a
  * shootout or extra-time scoreboard as the regular-time result.
  */
-export function dashboardFinishedResultParameters(match,snapshot){
- if(snapshot?.finished!==true)return null;
- const payload=dashboardPayload(snapshot.payload);
- // The database finished flag is written only from an explicit Zizobet
- // Dashboard FT signal. Do not require the raw payload to repeat that flag.
- const phase=[payload.phase,snapshot.phase,payload.feedStatus,payload.dashboardStatus]
-  .filter(value=>value!=null).join(' ').toLowerCase().replace(/[^a-z0-9]/g,'');
- if(/extratime|penalt|shootout/.test(phase))return null;
- const score=dashboardPair(payload.score)??(
-  snapshot.score_home!=null&&snapshot.score_home!==''&&Number.isSafeInteger(Number(snapshot.score_home))&&Number(snapshot.score_home)>=0&&
-  snapshot.score_away!=null&&snapshot.score_away!==''&&Number.isSafeInteger(Number(snapshot.score_away))&&Number(snapshot.score_away)>=0
-   ?{home:Number(snapshot.score_home),away:Number(snapshot.score_away)}:null);
- const home=String(match?.home??match?.home_team??payload.homeTeam??'').trim();
- const away=String(match?.away??match?.away_team??payload.awayTeam??'').trim();
- if(!score||!home||!away||home.toLowerCase()===away.toLowerCase())return null;
- const counters=payload.counters??{};
- const snapshotPair=(home,away)=>dashboardPair({home,away});
- const corners=dashboardPair(counters.corner)??snapshotPair(snapshot.corners_home,snapshot.corners_away);
- const yellow=dashboardPair(counters.yellow)??snapshotPair(snapshot.yellow_home,snapshot.yellow_away);
- const red=dashboardPair(counters.red)??snapshotPair(snapshot.red_home,snapshot.red_away);
- const cards=dashboardPair(counters.card)??(yellow&&red?{
-  home:yellow.home+red.home,away:yellow.away+red.away
- }:null);
- const statistics={};
- if(corners)statistics.corners=corners;
- if(yellow)statistics.yellow=yellow;
- if(red)statistics.red=red;
- if(cards)statistics.cards=cards;
- const fouls=dashboardPair(counters.foul)??snapshotPair(snapshot.fouls_home,snapshot.fouls_away);
- if(fouls)statistics.fouls=fouls;
- const observedAt=snapshot.observed_at??payload.observedAt??null;
- if(!observedAt||!Number.isFinite(Date.parse(observedAt)))return null;
- return [Number(snapshot.match_id),home,away,score.home,score.away,
-  corners?.home??null,corners?.away??null,cards?.home??null,cards?.away??null,
-  JSON.stringify(statistics),observedAt];
-}
+export function dashboardFinishedResultParameters(){return null;}
 
-const DASHBOARD_FINAL_RESULT_UPSERT=`
- insert into app_match_result
-  (match_id,home_team,away_team,home_score,away_score,corners_home,corners_away,
-   cards_home,cards_away,statistics,source,finished_at)
- values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,'ZIZOBET',$11)
- on conflict(match_id) do update set
-  home_team=excluded.home_team,away_team=excluded.away_team,
-  home_score=excluded.home_score,away_score=excluded.away_score,
-  corners_home=coalesce(excluded.corners_home,app_match_result.corners_home),
-  corners_away=coalesce(excluded.corners_away,app_match_result.corners_away),
-  cards_home=coalesce(excluded.cards_home,app_match_result.cards_home),
-  cards_away=coalesce(excluded.cards_away,app_match_result.cards_away),
-  statistics=coalesce(app_match_result.statistics,'{}'::jsonb)||excluded.statistics,
-  source='ZIZOBET',finished_at=coalesce(app_match_result.finished_at,excluded.finished_at)
- where app_match_result.source in ('FEED','ZIZOBET','RECOVERY','UNVERIFIED_LEGACY')
-  and app_match_result.settled_at is null
- returning (xmax=0) as inserted
-`;
+const DASHBOARD_FINAL_RESULT_UPSERT='select null::boolean as inserted where false'
 
 /**
  * Persist the verified FT snapshot immediately, before the volatile LIVE match
@@ -208,11 +126,11 @@ const DASHBOARD_FINAL_RESULT_UPSERT=`
  * later grade tickets against this durable score without relying on the feed.
  * Returns {recorded, inserted}, including no-op for unconfirmed scores.
  */
-export async function archiveFinishedMatch(row) {
-  if (!isFinished(row)) return { recorded: false, inserted: false };
-  const result = await query(FINISHED_RESULT_INSERT, finishedResultParameters(row));
-  const inserted = result.rows[0]?.inserted === true;
-  return { recorded: result.rowCount > 0, inserted };
+export async function archiveFinishedMatch() {
+  // Zizobet fixtures/quotes never archive sporting scores or event counters.
+  // Verified Winbeast + FeedConstruct results are persisted only by
+  // storeWinbeastFeedConstructResult after dual-source reconciliation.
+  return { recorded:false, inserted:false };
 }
 
 /**
