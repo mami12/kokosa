@@ -286,6 +286,14 @@ const normalizedFcGoal = normalizeProviderEvent(fcGoalWithoutClock, 'FEEDCONSTRU
 assert.equal(normalizedFcGoal.event, 'goal');
 assert.equal(normalizedFcGoal.team, 'Persijap Jepara');
 assert.equal(normalizedFcGoal.minute, null);
+const feedConstructZeroClockRow=normalizeProviderEvent({
+  id: 88001,time:'00:00:00',minute:0,periodId:2,
+  matchMemberId:7293738,matchEventTypeId:2,
+  matchEventType:{id:2,name:'Corner Kicks'}
+},'FEEDCONSTRUCT',{memberMap});
+assert.equal(feedConstructZeroClockRow.minute,null,
+  '00:00:00 is an untimed FeedConstruct placeholder even if minute:0 is also present');
+assert.equal(feedConstructZeroClockRow.seconds,null);
 
 const firstHalfStoppage = normalizeProviderEvent({
   type: 'goal', time: '00:47:12', periodId: 1, matchMemberId: 7293738,
