@@ -587,7 +587,7 @@ export async function withOdds(rows, now = Date.now(),{board=false,displayStats=
     if (!byMatch.has(o.match_id)) byMatch.set(o.match_id, []);
     byMatch.get(o.match_id).push(o);
   }
-  const matches=rows.map((r) => ({...serializeMatch({...r,stats:statsProviders.displayStatistics(r)}, byMatch.get(r.match_id) ?? [], now),marketCount:counts.get(r.match_id)?.size??0}));
+  const matches=rows.map((r) => ({...serializeMatch(r, byMatch.get(r.match_id) ?? [], now),marketCount:counts.get(r.match_id)?.size??0}));
   // Never access the detailed incident tables for multi-match board calls.
   // Detail reads take actor labels only from Zizobet facts or a fixture-matched,
   // source-labelled supplemental event archive.
