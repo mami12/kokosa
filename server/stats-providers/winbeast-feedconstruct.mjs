@@ -86,9 +86,9 @@ export function normalizeProviderEvent(raw, source) {
 }
 const eventKey = event => [
   event.event,
-  String(event.team ?? '').trim().toLowerCase(),
-  String(event.minute ?? '').replace(/\s/g, '').toLowerCase(),
-  String(event.player ?? '').trim().toLowerCase()
+  event.teamKey || teamKey(event.team),
+  normalizeMinute(event.minute) ?? '',
+  normalizeText(event.player)
 ].join('|');
 export function reconcileProviderTimelines(winbeastEvents = [], feedConstructEvents = []) {
   const a = winbeastEvents.map(row => normalizeProviderEvent(row, 'WINBEAST')).filter(row => row.event);
