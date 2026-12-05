@@ -226,20 +226,34 @@ const halfStats={
  offsides:{home:1,away:0},corners:{home:6,away:0},
  yellow:{home:1,away:1},red:{home:0,away:0},cards:{home:1,away:1}
 };
+const periodEvidence={
+ source:'winbeast-feedconstruct',dualSourceVerified:true,mappingVerified:true,
+ complete:true,reconciliation:{status:'MATCH'},matchStatus:'FINISHED',
+ events:[{id:'verified-goal-1',type:'goal',team:'home',minute:17,seconds:30}]
+};
 const periodResult=await getResult(900,{
  execute:async sql=>{
-  if(sql.startsWith('select * from app_match_result'))return {rows:[{...zizoFinalStats,corners_home:13,corners_away:0}]};
+  if(sql.startsWith('select * from app_match_result'))
+   return {rows:[{...zizoFinalStats,source:'WINBEAST_FEEDCONSTRUCT',corners_home:13,corners_away:0}]};
   if(sql.includes('from app_stat_review'))return {rows:[]};
   if(sql.includes('from app_match_half_result'))return {rows:[{
-    source:'ZIZOBET',half_home_score:1,half_away_score:0,
+    source:'WINBEAST_FEEDCONSTRUCT',half_home_score:1,half_away_score:0,
     first_seen_at:at,confirmed_at:at,statistics:halfStats
    }]};
   throw new Error('Unexpected getResult query '+sql);
  },
- readEvidence:async()=>null
+ readEvidence:async()=>periodEvidence
 });
 assert.deepEqual(periodResult.statistics.periods.secondHalf.shots,{home:5,away:3});
 assert.deepEqual(periodResult.statistics.periods.secondHalf.corners,{home:7,away:0});
+const unverifiedZizobetResult=await getResult(901,{
+ execute:async sql=>sql.startsWith('select * from app_match_result')
+  ?{rows:[{...zizoFinalStats,source:'ZIZOBET'}]}
+  :{rows:[]},
+ readEvidence:async()=>null
+});
+assert.equal(unverifiedZizobetResult,null,
+ 'Zizobet final snapshots are not a financial result or event-verification source');
 const secondHalfShots={market_name:'2nd half - Total Shots',line:'7.5',outcome_key:'over',outcome_name:'Over',period:2};
 const secondHalfCorners={market_name:'2nd half - Total Corners',line:'6.5',outcome_key:'over',outcome_name:'Over',period:2};
 assert.equal(hasRequiredSettlementEvidence(secondHalfShots,periodResult),true);
