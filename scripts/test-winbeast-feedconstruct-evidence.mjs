@@ -96,11 +96,12 @@ assert.equal(normalizeProviderEvent({ type: 'yellow_red_card', minute: 62, team:
 const feedStats = feedConstructMatchStatistics([
   { matchMemberId: 7293738, matchEventType: { name: 'Shots On Target' }, value: 4 },
   { matchMemberId: 7293737, matchEventType: { name: 'Foul' }, value: 7 },
-  { matchMemberId: 7293738, matchEventType: { name: 'Corners' }, value: 3 }
+  { matchMemberId: 7293738, matchEventType: { name: 'Corners' }, value: 3 },
+  { matchMemberId: 7293737, matchEventType: { name: 'Foul' }, value: 1 }
 ], memberMap);
 assert.deepEqual(feedStats, {
   home: { shotsOnTarget: 4, corners: 3 },
-  away: { fouls: 7 }
+  away: { fouls: 8 }
 });
 assert.equal(reconcileProviderTimelines(
   [goal], [fcGoalWithoutClock], { feedConstructMemberMap: memberMap }
