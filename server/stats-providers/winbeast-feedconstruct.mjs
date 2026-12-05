@@ -485,8 +485,15 @@ export async function fetchWinbeastMatch(providerMatchId, options = {}) {
 }
 
 const feedConstructMatchIncludes = 'languageId=1&TeamInclude=true&SportInclude=true&RegionInclude=true&PeriodInclude=true&CompetitionInclude=true&MatchMembersInclude=true&MatchResultsInclude=true&SportDictionaryInclude=true&MatchResultTypeInclude=true&SeasonTreeInclude=true&RefereeInclude=true&MatchRefereesInclude=true';
-export async function fetchFeedConstructMatchList(options = {}) {
-  return fetchJson(`${FEEDCONSTRUCT}/matches?${feedConstructMatchIncludes}`, { ...options, providerSource: 'FEEDCONSTRUCT_MATCH_LIST' });
+export async function fetchFeedConstructMatchList(externalMatchId, options = {}) {
+  const id = String(externalMatchId ?? '').trim();
+  if (!/^\d+$/.test(id)) throw new Error('FEEDCONSTRUCT_MATCH_LIST_EXTERNAL_ID_REQUIRED');
+  const query = new URLSearchParams(feedConstructMatchIncludes);
+  query.set('externalId', id);
+  return fetchJson(`${FEEDCONSTRUCT}/matches?${query.toString()}`, {
+    ...options,
+    providerSource: 'FEEDCONSTRUCT_MATCH_LIST'
+  });
 }
 export async function fetchFeedConstructMatch(providerMatchId, options = {}) {
   const id = String(providerMatchId ?? '').trim();
