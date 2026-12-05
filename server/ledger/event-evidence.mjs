@@ -158,7 +158,9 @@ const completeByTeam=(events,home,away)=>confirmedPair(home,away)&&events.every(
 export function isVerifiedWinbeastFeedConstructEvidence(evidence){
  return evidence?.source==='winbeast-feedconstruct' &&
   evidence.dualSourceVerified===true && evidence.mappingVerified===true &&
-  evidence.complete===true && evidence.reconciliation?.status==='MATCH' &&
+  evidence.fixtureIdentityVerified===true && evidence.scoreVerified===true &&
+  evidence.complete===true && evidence.settlementEligible===true &&
+  evidence.reconciliation?.status==='MATCH' &&
   evidence.matchStatus==='FINISHED' && evidence.timelineComplete===true &&
   Array.isArray(evidence.events);
 }
@@ -169,8 +171,7 @@ export function gradeEventLine(line,result){
  const evidence=result?.event_evidence;
  if(isCardSettlementMarket(line)&&evidence?.cardsReconciled!==true)return null;
  const candidates=[evidence,...(evidence?.alternatives??[])].filter(item=>
-  isVerifiedWinbeastFeedConstructEvidence(item)&&item.zizobetReconciled===true&&
-  (!isCardSettlementMarket(line)||item.cardsReconciled===true));
+  isVerifiedWinbeastFeedConstructEvidence(item)&&(!isCardSettlementMarket(line)||item.cardsReconciled===true));
  const statuses=new Set(candidates.map(event_evidence=>{
   const score=event_evidence.score??{},counts=event_evidence.counts??{};
   const verifiedResult={
@@ -187,7 +188,7 @@ export function gradeEventLine(line,result){
 function gradeSingleEventLine(line,result){
  if(!needsEvents(line))return undefined;
  const ev=result?.event_evidence;
- if(!isVerifiedWinbeastFeedConstructEvidence(ev)||ev.zizobetReconciled!==true||
+ if(!isVerifiedWinbeastFeedConstructEvidence(ev)||
     isCardSettlementMarket(line)&&ev.cardsReconciled!==true)return null;
  const contract=eventContract(line),name=contract.name??'',label=String(line.outcome_name??''),key=String(line.outcome_key??'').toLowerCase();
  if(!supportedContract(line))return null;
@@ -286,7 +287,7 @@ export function gradeClosedCornerWindow(line,evidence){
  const contract=eventContract(line);
  if(!contract.valid||!contract.window||contract.half||!/^(?:total corners)$/.test(contract.name))return null;
  const through=Number(evidence?.coverage?.cornersThrough);
- if(!isVerifiedWinbeastFeedConstructEvidence(evidence)||evidence.zizobetReconciled!==true||
+ if(!isVerifiedWinbeastFeedConstructEvidence(evidence)||
     evidence.coverage?.cornersThrough==null||
     !Number.isFinite(through)||through<=contract.window.to||!Array.isArray(evidence.events))return null;
  const label=String(line.outcome_name??line.outcomeName??'').trim().toLowerCase();
