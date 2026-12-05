@@ -31,7 +31,7 @@ const json=value=>{
  if(typeof value==='string'){try{return JSON.parse(value);}catch{return null;}}
  return value&&typeof value==='object'?value:null;
 };
-const validId=value=>/^\\d+$/.test(String(value??'').trim());
+const validId=value=>/^\d+$/.test(String(value??'').trim());
 const kickoffOf=value=>Date.parse(value??'');
 const extractStart=match=>match?.start_time??match?.startTime??match?.start_date??
  match?.startDate??match?.kickoff??match?.date??null;
