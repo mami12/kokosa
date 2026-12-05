@@ -14,7 +14,7 @@ const foldTeam=s=>String(s??'')
  .toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();
 const CLUB_TAGS=new Set([
  'fc','fk','cf','afc','sc','ac','as','sk','bsc','cs','cd','ss','us','sv',
- 'vfb','tsv','spvgg','rb','hnk','nk','club','clube','futbol','futebol',
+ 'vfb','tsv','spvgg','rb','ssc','hnk','nk','club','clube','futbol','futebol',
  'kulubu','kulub','calcio','sd'
 ]);
 const CONNECTORS=new Set(['de','del','di','da','do','the']);

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {
   registerWinbeastFeedConstructMapping,
   loadWinbeastFeedConstructMapping,
-  deleteWinbeastFeedConstructMapping
+  deleteWinbeastFeedConstructMapping,
+  findWinbeastMatchForFixture
 } from '../server/ledger/sporting-provider-mapping.mjs';
 
 const kickoff='2026-12-05T12:00:00.000Z';
@@ -138,7 +139,7 @@ const napoliWinbeast={
 const discoveredNapoli=await findWinbeastMatchForFixture(napoliRow,{
  request:async url=>{
   assert.ok(url.startsWith('https://sports.winbeast.com/api/v2/matches?'));
-  return {ok:true,status:200,json:async()=>({matches:[napoliWinbeast]})};
+  return {ok:true,status:200,json:async()=>({matches:[winbeast,napoliWinbeast]})};
  }
 });
 assert.equal(discoveredNapoli.id,987654);
@@ -158,5 +159,5 @@ assert.equal(automatic.mappingMethod,'AUTOMATIC_SHARED_MATCH_URN');
 assert.equal(automatic.commonMatchUrnId,'bc:match:998877');
 assert.equal(automatic.winbeastMatchId,'123');
 assert.equal(automatic.feedConstructMatchId,'456');
-assert.equal(requests,7,'automatic mapping uses filtered provider lists, avoids Winbeast detail when the list is complete, and fetches FeedConstruct details for orientation proof');
+assert.equal(requests,6,'automatic mapping reuses the cached all-fixture Winbeast list, avoids detail lookup when complete, and fetches FeedConstruct details for orientation proof');
 console.log('Sporting provider mapping tests passed');
