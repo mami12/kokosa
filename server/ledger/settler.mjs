@@ -991,9 +991,9 @@ export function hasRequiredSettlementEvidence(line, result) {
   if(isParityLikeMarket(line))return gradeParityMarket(line,result)!==null;
   if(isHandicapMarket(line))return legacyHandicapResult(line,result)!==null;
   // A final aggregate card count cannot tell red from yellow cards.
-  // Zizobet is the declared settlement authority. A missing secondary-provider
-  // comparison must not hold a verified Zizobet final corner/statistics result
-  // in PENDING; secondary feeds are enrichment only, not payout vetoes.
+  // Winbeast + FeedConstruct are the only automated sporting evidence pair.
+  // Supplemental feeds may enrich display fields but cannot authorize payouts
+  // or replace missing primary-provider event/statistic proof.
   if(!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(String(result?.source??'').toUpperCase())&&
      statisticsNeedReview(line,result))return false;
   if (Array.isArray(line.builder_legs)) return line.builder_legs.every(leg => hasRequiredSettlementEvidence(leg, result));
