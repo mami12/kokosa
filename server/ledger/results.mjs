@@ -424,7 +424,7 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
   let firstHalf={},halfEvidence=null;
   try{
     halfEvidence=(await execute(
-      "select half_home_score,half_away_score,statistics,source,first_seen_at,confirmed_at,evidence "+
+      "select half_home_score,half_away_score,statistics,source,signature_first_seen_at as first_seen_at,confirmed_at,evidence "+
       "from app_match_half_result where match_id=$1 and source='WINBEAST_FEEDCONSTRUCT' "+
       "and confirmed_at is not null order by confirmed_at desc limit 1",
       [Number(matchId)]
