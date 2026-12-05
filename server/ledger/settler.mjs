@@ -2512,8 +2512,8 @@ export async function settleClosedCornerWindows({runQuery=query,loadEvidence=loa
   const status=gradeClosedCornerWindow(line,cache.get(id));
   if(status!== 'WON'&&status!=='LOST')continue;
   proposals.push({lineId:line.id,ticketId:line.ticket_id,status,line,
-   result:{source:'ZIZOBET',event_evidence:cache.get(id)},
-   audit:settlementAuditForLine(line,{source:'ZIZOBET',event_evidence:cache.get(id)},status)});
+   result:{source:'WINBEAST_FEEDCONSTRUCT',event_evidence:cache.get(id)},
+   audit:settlementAuditForLine(line,{source:'WINBEAST_FEEDCONSTRUCT',event_evidence:cache.get(id)},status)});
  }
  const changed=await applyLineUpdates(proposals,{update});
  const graded=changed.length,tickets=[...new Set(changed.map(row=>row.ticket_id))];
@@ -2546,7 +2546,7 @@ export async function settleLiveMatchMilestones(matchId){
  try{previews=await createLiveSettlementPreviews({matchId:id});}
  catch(error){console.error('[settle] immediate live preview failed for',id,error.message);}
  // Intentionally disabled: even a two-poll LIVE milestone must not pay
- // before the final WB+FC vs Zizobet Timeline comparison is complete.
+ // before Winbeast + FeedConstruct has independently confirmed the final result.
  live={enabled:false,examined:0,graded:0,closed:[]};
  return {matchId:String(id),events:events.graded,windows:windows.graded,
   previews:previews.proposed,graded:events.graded+windows.graded+live.graded,
@@ -2631,7 +2631,7 @@ export async function settleAll({onProgress=()=>{}}={}) {
   catch(error){console.error('[settle] elapsed corner windows failed:',error.message);}
   progress('corner windows checked');
   // Irreversible live settlement is disabled. All payouts now wait for the
-  // reconciled final WB+FC result and the confirmed Zizobet Timeline.
+  // reconciled result and complete chronology from Winbeast + FeedConstruct.
   const verifiedLive={enabled:false,examined:0,graded:0,closed:[]};
   progress('live milestones held until final source reconciliation');
   let preview={examined:0,proposed:0,held:0,mode:'SHADOW_ONLY'};
