@@ -436,6 +436,11 @@ assert.deepEqual(elcheLiveEvidence.counts, {
   yellow: { home: 2, away: 1 },
   red: { home: 0, away: 0 }
 });
+assert.deepEqual(elcheLiveEvidence.dashboard.stats, {
+  home: { corners: 1, yellow: 2, red: 0 },
+  away: { corners: 1, yellow: 1, red: 0 }
+}, 'When Winbeast omits counters, the dashboard receives corner/card counts from the verified FeedConstruct chronology');
+assert.equal(elcheLiveEvidence.dashboard.statsSource,'WINBEAST+FEEDCONSTRUCT_TIMELINE');
 
 // A final decision requires explicit FT from BOTH providers and matching, clocked timelines.
 const finishedWinbeast = {
@@ -529,6 +534,8 @@ assert.equal(emptyFinishedEvidence.status,'MATCH');
 assert.equal(emptyFinishedEvidence.settlementEligible,true);
 assert.equal(emptyFinishedEvidence.timelineComplete,true);
 assert.deepEqual(emptyFinishedEvidence.events,[]);
+assert.equal(emptyFinishedEvidence.dashboard.stats,null,
+ 'An empty but valid timeline must not fabricate dashboard statistic fields when Winbeast supplied none');
 assert.equal(isVerifiedWinbeastFeedConstructEvidence(emptyFinishedEvidence),true,
  'A verified empty final timeline is not the same as an unavailable timeline');
 
