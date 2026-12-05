@@ -38,7 +38,7 @@ export function providerEventRows(payload) {
     const value = payload?.[key];
     if (Array.isArray(value)) return value;
     if (value && typeof value === 'object') {
-      for (const nested of ['events','incidents','timeline','items','results'])
+      for (const nested of ['events','incidents','timeline','matchEvents','items','results'])
         if (Array.isArray(value[nested])) return value[nested];
     }
   }
@@ -138,6 +138,7 @@ export function feedConstructScore(match, memberMap) {
 }
 
 export function feedConstructMatchStatistics(payload, memberMap) {
+  if (memberMap?.verified !== true) return { home: {}, away: {} };
   const rows = providerEventRows(payload);
   const stats = { home: {}, away: {} };
   const aliases = [
