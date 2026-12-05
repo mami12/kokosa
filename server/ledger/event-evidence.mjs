@@ -166,7 +166,17 @@ export function gradeEventLine(line,result){
  if(isCardSettlementMarket(line)&&hasYellowRedCardManualReview(result?.event_evidence))return null;
  const evidence=result?.event_evidence;
  const candidates=[evidence,...(evidence?.alternatives??[])].filter(isVerifiedWinbeastFeedConstructEvidence);
- const statuses=new Set(candidates.map(event_evidence=>gradeSingleEventLine(line,{...result,event_evidence})).filter(x=>['WON','LOST','VOID'].includes(x)));
+ const statuses=new Set(candidates.map(event_evidence=>{
+  const score=event_evidence.score??{},counts=event_evidence.counts??{};
+  const verifiedResult={
+   ...result,source:'WINBEAST_FEEDCONSTRUCT',
+   home_score:score.home,away_score:score.away,
+   corners_home:counts.corner?.home,corners_away:counts.corner?.away,
+   cards_home:counts.card?.home,cards_away:counts.card?.away,
+   event_evidence
+  };
+  return gradeSingleEventLine(line,verifiedResult);
+ }).filter(x=>['WON','LOST','VOID'].includes(x)));
  return statuses.size===1?[...statuses][0]:null;
 }
 function gradeSingleEventLine(line,result){
