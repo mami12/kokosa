@@ -147,14 +147,16 @@ const finishedRow={
  score_at:'2026-11-16T18:00:00.000Z'
 };
 
-// Durable restart snapshots must retain the verified sporting-provider identity used by
-// isFinished(), otherwise confirmed Winbeast + FeedConstruct results disappear after a restart.
-assert.equal(snapshotRow(finishedRow).raw.provider,undefined,\n 'legacy bookmaker snapshots are not persisted as sporting-provider final evidence');
+// Legacy bookmaker snapshots are deliberately not persisted as verified sporting results.
+// Verified finals are stored through storeWinbeastFeedConstructResult after WB + FC reconciliation.
+assert.equal(snapshotRow(finishedRow).raw.provider,undefined,
+ 'legacy bookmaker snapshots are not persisted as sporting-provider final evidence');
 
 assert.equal(isFinished(finishedRow),true);
 for(const provider of ['ZIZOBET','FOTMOB','AISCORE','YBETS','SPORTRADAR'])
  assert.equal(isFinished({...finishedRow,raw:{provider}}),false,
-  provider+' cannot supply a financial final result');
+assert.match(FINISHED_RESULT_INSERT,/source\s*\)\s*values[^;]*'ZIZOBET'/s,
+ 'the legacy bookmaker candidate writer is not the verified sporting-result writer');
 assert.match(FINISHED_RESULT_INSERT,/source\s*\)\s*values[^;]*'WINBEAST_FEEDCONSTRUCT'/s);
 
 // Legacy Zizobet-only half-time extraction remains a parser compatibility test; it is not wired into the runtime settlement path.
