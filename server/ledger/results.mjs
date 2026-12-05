@@ -229,15 +229,19 @@ export async function storeWinbeastFeedConstructResult(matchId,evidence,{execute
  const whole=value=>value!=null&&Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):null;
  const home=whole(score.home),away=whole(score.away);
  const cornersHome=whole(counts.corner?.home),cornersAway=whole(counts.corner?.away);
- const cardsHome=whole(counts.card?.home),cardsAway=whole(counts.card?.away);
+ const hasYellowRed=evidence.hasYellowRed===true;
+ const cardsHome=hasYellowRed?null:whole(counts.card?.home);
+ const cardsAway=hasYellowRed?null:whole(counts.card?.away);
  if(home===null||away===null||home!==evidence.events.filter(event=>event.type==='goal'&&event.team==='home').length||
     away!==evidence.events.filter(event=>event.type==='goal'&&event.team==='away').length||
-    cornersHome===null||cornersAway===null||cardsHome===null||cardsAway===null)
+    cornersHome===null||cornersAway===null||(!hasYellowRed&&(cardsHome===null||cardsAway===null)))
   return {recorded:false,reason:'FINAL_PROVIDER_COUNTERS_INCOMPLETE'};
  const statistics={
   goals:{home,away},corners:{home:cornersHome,away:cornersAway},
-  cards:{home:cardsHome,away:cardsAway},
-  yellow:counts.yellow??null,red:counts.red??null,
+  cards:hasYellowRed?null:{home:cardsHome,away:cardsAway},
+  yellow:hasYellowRed?null:(counts.yellow??null),
+  red:hasYellowRed?null:(counts.red??null),
+  cardReviewRequired:hasYellowRed,
   source:'WINBEAST_FEEDCONSTRUCT'
  };
  const result=await execute(`insert into app_match_result
