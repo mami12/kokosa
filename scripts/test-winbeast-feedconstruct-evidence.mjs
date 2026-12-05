@@ -669,9 +669,7 @@ assert.equal(publishedWinbeastFrames.length,1,
 releaseMapping(null);
 await dashboardTick;
 assert.equal(publishedWinbeastFrames.length,1,
- 'Winbeast score, clock and statistics publish before a slow FeedConstruct timeline request finishes');
-releaseFeedConstructRequest();
-await dashboardTick;
+ 'Winbeast score, clock and statistics publish before FeedConstruct mapping resolves');
 assert.equal(publishedWinbeastFrames.length,1,'a Winbeast dashboard snapshot is published independently of FeedConstruct');
 assert.equal(publishedWinbeastFrames[0].evidence.dashboard.source,'WINBEAST');
 assert.equal(publishedWinbeastFrames[0].evidence.dashboard.matchStatus,'LIVE');
