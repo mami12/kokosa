@@ -16,9 +16,12 @@ import {liveScoreFixtures,cloudbetFixtures,worldCupScoreboardFixtures,worldCupMe
 const query=async(...a)=>(await import('../db.mjs')).query(...a);
 const specs={bsd:{base:'https://sports.bzzoiro.com/api/v2',env:'BSD_API_KEY',header:'Authorization',prefix:'Token ',day:1000,month:14000},worldcup26:{base:'https://worldcup26.ir',day:500,month:10000,incidentOnly:true},livescore:{base:'https://prod-cdn-public-api.lsmedia1.com',day:500,month:6000,incidentOnly:true},cloudbet:{base:'https://www.cloudbet.com/sports-api/c/v6/sports',env:'CLOUDBET_API_KEY',header:'X-API-Key',optionalEnv:true,day:500,month:6000,incidentOnly:true},sportapi:{base:'https://sportapi.ai/api',env:'SPORTAPI_API_KEY',header:'X-Api-Key',day:2000,month:14000},goalapi:{base:'https://api.goal-api.com/v1',env:'GOALAPI_API_KEY',header:'Authorization',prefix:'Bearer ',day:1000,month:31000},apifootball:{base:'https://v3.football.api-sports.io',env:'APIFOOTBALL_API_KEY',header:'x-apisports-key',day:100,month:3100}};
 const refreshMs=10*60*1000;
-// Zizobet owns the bookmaker offers, prices, live status, score and goal chronology.
-// Active-ticket event recovery uses configured LiveScore, Cloudbet, WorldCup26
-// and BSD/other historical feeds. Zizobet remains authoritative.
+// Zizobet owns fixture discovery, bookmaker markets and odds only.
+// Winbeast + FeedConstruct are the primary sports-evidence pair: FeedConstruct
+// supplies the chronology; Winbeast verifies fixture identity, score and state.
+// Do not use Zizobet Timeline/Dashboard as event-settlement evidence or fallback.
+// The ticket-scoped WB/FC poller and durable fixture mapping are still being wired;
+// legacy providers below must not be promoted to the new primary source.
 const supplementalStats=['shotsOnTarget','fouls','shots','possession','corners','goalKicks','yellow','red','cards'];
 const requiredStats=['shotsOnTarget','fouls','shots'];
 const supplementalSnapshot=values=>Object.fromEntries(supplementalStats
@@ -389,8 +392,10 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
   if(!(await activeTicketForMatch(row.match_id)))return {skipped:'NO_ACTIVE_TICKET'};
   const kinds=[...new Set(job.kinds??[])].filter(kind=>['goal','corner','card'].includes(kind));
   if(!kinds.length)return {skipped:'NO_SUPPORTED_DASHBOARD_INCIDENT'};
-  // Both incident feeds must see every Dashboard goal, corner and card delta.
-  // They have different event coverage, so event kind must not choose the URL.
+  // Legacy backup-only trigger path. The Zizobet Dashboard delta is a wake-up
+  // signal here, not financial evidence; LiveScore/Cloudbet are not the new
+  // primary timeline. The WB/FC ticket-scoped poller replaces this path once
+  // the persistent provider fixture mapping is available.
   const results=await Promise.all([
    collectLiveScoreIncident(row,kinds),
    collectCloudbetIncident(row,kinds)
