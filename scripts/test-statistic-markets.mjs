@@ -49,7 +49,7 @@ assert.equal(isAggregateStatisticSettlement(intervalCards,result),false,
  'Interval card markets must reach their chronological event-fact grader');
 const fullCards={market_name:'Total Cards',line:'3.5',outcome_key:'Over',outcome_name:'Over'};
 const halfCards={market_name:'1st half - Total Cards',line:'1.5',outcome_key:'Over',outcome_name:'Over',period:1};
-const cardResult={...result,source:'ZIZOBET',statistics:{
+const cardResult={...result,source:'WINBEAST_FEEDCONSTRUCT',statistics:{
  ...result.statistics,cards:{home:2,away:1},
  periods:{firstHalf:{cards:{home:1,away:0}}}
 }};
@@ -64,7 +64,7 @@ assert.equal(isAggregateStatisticSettlement(halfCards,result),false,
 
 const fullCorners={market_name:'Total Corners',line:'8.5',outcome_key:'Over',outcome_name:'Over'};
 const halfCorners={market_name:'1st half - Total Corners',line:'2.5',outcome_key:'Over',outcome_name:'Over',period:1};
-const cornerResult={...result,source:'ZIZOBET',corners_home:5,corners_away:4,
+const cornerResult={...result,source:'WINBEAST_FEEDCONSTRUCT',corners_home:5,corners_away:4,
  statistics:{corners:{home:5,away:4},periods:{firstHalf:{corners:{home:2,away:1}}}}};
 assert.equal(isAggregateStatisticSettlement(fullCorners,cornerResult),true,
  'Full-match corners use verified final counters');
@@ -132,7 +132,7 @@ const primaryColorResult=resolveSettlementStatistics({
  },statistics_review:null
 });
 assert.deepEqual(primaryColorResult.statistics.cards,{home:3,away:1},
- 'a complete Zizobet yellow+red pair supplies full-time total cards even without secondary review');
+ 'a complete reconciled Winbeast + FeedConstruct yellow+red pair supplies full-time total cards');
 assert.equal(statisticsNeedReview({market_name:'Total Cards',line:'3.5'},primaryColorResult),false);
 const missingZizoReview=compareFinalStatistics([{
  provider:'fotmob',final:true,fixtureId:'fm-900',observedAt:at,
@@ -158,11 +158,11 @@ assert.equal(statisticMarketContract(totalRed).stat,'red');
 assert.equal(hasRequiredSettlementEvidence(totalCorners,fallbackResult),true);
 assert.equal(gradeLine(totalCorners,fallbackResult),'WON', 'the existing total-corner parser uses the resolved final Zizobet/FotMob counters');
 const authoritativeCornerResult={
- source:'ZIZOBET',home_score:1,away_score:0,corners_home:13,corners_away:0,
+ source:'WINBEAST_FEEDCONSTRUCT',home_score:1,away_score:0,corners_home:13,corners_away:0,
  statistics:{corners:{home:13,away:0}},
  // A secondary-feed disagreement must not veto the primary final counters.
  statistics_review:{conflicts:{corners:{
-  ZIZOBET:{home:13,away:0},fotmob:{home:12,away:0}
+  WINBEAST_FEEDCONSTRUCT:{home:13,away:0},fotmob:{home:12,away:0}
  }}}
 };
 const settledCornerOver={
@@ -172,7 +172,7 @@ const settledCornerOver={
  live_contract:{kind:'window-total',event:'corner',choice:'over',threshold:12.5}
 };
 assert.equal(hasRequiredSettlementEvidence(settledCornerOver,authoritativeCornerResult),true,
- 'a completed Zizobet match plus its final aggregate corner count is sufficient');
+ 'a reconciled WB+FC final result plus its final aggregate corner count is sufficient');
 assert.equal(gradeLine(settledCornerOver,authoritativeCornerResult),'WON',
  '13 total corners wins Over 12.5 even when event timeline confirmation is absent or secondary stats conflict');
 assert.equal(gradeLine({...settledCornerOver,outcome_key:'under',outcome_name:'Under'},authoritativeCornerResult),'LOST');
