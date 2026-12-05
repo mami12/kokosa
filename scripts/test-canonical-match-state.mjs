@@ -139,10 +139,21 @@ assert.deepEqual(explicitPeriods.events.map(event=>event.phase),
 
 
 const regulationEtShootoutState=buildCanonicalMatchState(1301,{
- result:{source:'ZIZOBET',home_team:'Home',away_team:'Away',
-  home_score:3,away_score:2,half_home_score:1,half_away_score:1,
+ result:{source:'WINBEAST_FEEDCONSTRUCT',home_team:'Home',away_team:'Away',
+  home_score:3,away_score:2,half_home_score:null,half_away_score:null,
   corners_home:7,corners_away:6,cards_home:4,cards_away:4,
-  statistics:{yellow:{home:2,away:2},red:{home:0,away:0}}},
+  statistics:{
+   yellow:{home:2,away:2},red:{home:0,away:0},
+   periods:{
+    firstHalf:{corners:{home:5,away:4},cards:{home:2,away:2}},
+    secondHalf:{corners:{home:2,away:2},cards:{home:2,away:2}}
+   }
+  }},
+ halfTime:{
+  source:'WINBEAST_FEEDCONSTRUCT',half_home_score:1,half_away_score:1,
+  first_seen_at:'2026-12-02T10:00:00Z',confirmed_at:'2026-12-02T10:05:00Z',
+  evidence:{source:'winbeast-feedconstruct',identityVerified:true,scoreVerified:true}
+ },
  penalties:{home_score:4,away_score:3,base_home_score:3,base_away_score:2,
   source:'ZIZOBET',home_team:'Home',away_team:'Away'},
  dashboardSnapshots:[
