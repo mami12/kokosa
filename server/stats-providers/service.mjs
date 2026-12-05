@@ -467,6 +467,9 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
  const init=()=>initFlight??=(async()=>{
   await runQuery('create table if not exists app_stats_cache(cache_key text primary key,payload jsonb not null,updated_at timestamptz not null default now())');
   await runQuery('create table if not exists app_stats_usage(provider text not null,period text not null,calls int not null,primary key(provider,period))');
+  await runQuery('create table if not exists app_live_event_frame (id bigserial primary key,match_id bigint not null,fingerprint text not null,payload jsonb not null,observed_at timestamptz not null default now())');
+  await runQuery('create index if not exists app_live_event_frame_latest_idx on app_live_event_frame(match_id,observed_at desc)');
+  await runQuery('create table if not exists app_live_event_cursor (match_id bigint primary key,last_seen_at timestamptz not null)');
   // The embedded local PostgreSQL adapter prepares every query; it rejects
   // multi-command prepared statements. Create the tables one at a time.
   for(const statement of SUPPLEMENTAL_INCIDENT_SQL.split(';').map(s=>s.trim()).filter(Boolean))
@@ -522,6 +525,59 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    evidence.mapping=mapping;
    evidence.observedAt=new Date(currentTime).toISOString();
    const signature=sportingSignature(evidence);
+   const liveRevision=previous.liveSignature===signature
+    ?Number(previous.liveCorrectionRevision??1)
+    :Math.max(1,Number(previous.liveCorrectionRevision??0)+1);
+   const canPublishLive=evidence.matchStatus==='LIVE'&&
+    evidence.mappingVerified===true&&evidence.scoreVerified===true&&
+    evidence.timelineComplete===true&&Number.isFinite(evidence.clock);
+   if(canPublishLive){
+    const cardRows=(evidence.events??[]).filter(event=>event.type==='card');
+    const cardColorsVerified=!evidence.hasYellowRed&&
+     cardRows.every(event=>['yellow','red'].includes(String(event.cardColor??'')));
+    const frame={
+     source:'winbeast-feedconstruct',
+     matchId:Number(id),
+     mappingVerified:true,scoreVerified:true,timelineComplete:true,
+     clock:Number(evidence.clock),phase:evidence.phase??null,
+     ended:false,observedAt:evidence.observedAt,
+     correctionRevision:liveRevision,
+     teams:{
+      goal:evidence.score,
+      corner:evidence.counts?.corner??null,
+      card:evidence.counts?.card??null,
+      yellowCard:evidence.counts?.yellow??null,
+      redCard:evidence.counts?.red??null
+     },
+     counts:{goal:evidence.score,corner:evidence.counts?.corner??null,
+      card:evidence.counts?.card??null},
+     cardColorsVerified,
+     hasYellowRed:evidence.hasYellowRed===true,
+     yellowRedCardManualReview:evidence.hasYellowRed===true,
+     coverage:{
+      goalThrough:Number(evidence.clock),
+      cornerThrough:Number(evidence.clock),
+      cardThrough:Number(evidence.clock)
+     },
+     events:(evidence.events??[]).map(event=>({
+      id:String(event.id),type:event.type,team:event.team,
+      minute:Number(event.minute),injury:Number(event.injury??0),
+      seconds:event.seconds==null?null:Number(event.seconds),
+      sequence:event.sequence??null,cardColor:event.cardColor??null,
+      phase:event.phase??null,player:event.player??null,
+      yellowRedCard:event.yellowRedCard===true
+     }))
+    };
+    await runQuery(
+     'insert into app_live_event_frame(match_id,fingerprint,payload,observed_at) values($1,$2,$3::jsonb,$4::timestamptz)',
+     [Number(id),signature,JSON.stringify(frame),evidence.observedAt]
+    );
+    await runQuery(
+     'insert into app_live_event_cursor(match_id,last_seen_at) values($1,$2::timestamptz) '+
+     'on conflict(match_id) do update set last_seen_at=excluded.last_seen_at',
+     [Number(id),evidence.observedAt]
+    );
+   }
    const isFinal=evidence.matchStatus==='FINISHED'&&
     evidence.status==='MATCH'&&evidence.settlementEligible===true;
    const sameFinal=isFinal&&previous.finalSignature===signature;
@@ -531,6 +587,8 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     mappingConfigured:true,
     mappingVerified:true,
     evidence,
+    liveSignature:signature,
+    liveCorrectionRevision:liveRevision,
     status:evidence.status,
     matchStatus:evidence.matchStatus,
     observedAt:evidence.observedAt,
