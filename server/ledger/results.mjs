@@ -22,7 +22,7 @@ import {resolveSettlementStatistics,statisticsNeedReview,settlementStatisticFiel
  */
 export const isFinished = (row) => {
   if (!row) return false;
-  if(String(row.raw?.provider??'').toUpperCase()!=='ZIZOBET')return false;
+  if(!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(String(row.source??row.raw?.provider??'').toUpperCase()))return false;
   if (!row.score_at || row.home_score == null || row.away_score == null) return false;
   const score = [Number(row.home_score), Number(row.away_score)];
   if (!score.every(n => Number.isInteger(n) && n >= 0)) return false;
@@ -286,87 +286,11 @@ export function preferVerifiedFinal(current,snapshot){
 }
 /** copies every verified FT result into the durable result table (idempotent) */
 export async function captureFinishedMatches() {
-  const rows = await getMatches({ includeEnded: true, limit: 2000 });
-
-  // Specifically check matches from any currently pending ticket lines
-  const pendingLines = await query(`select l.match_id,
-      max(nullif(l.accepted_contract->>'homeTeamName','')) as home_team,
-      max(nullif(l.accepted_contract->>'awayTeamName','')) as away_team
-    from app_ticket_line l join app_ticket t on t.id=l.ticket_id
-    where l.status='PENDING' and t.status='PENDING'
-    group by l.match_id order by l.match_id`);
-  const pendingMatchIds = new Set(pendingLines.rows.map((r) => Number(r.match_id)));
-  const pendingTeamNames = new Map(pendingLines.rows.map(r=>[Number(r.match_id),{
-    home:r.home_team??null,away:r.away_team??null
-  }]));
-
-  const candidateMatches = new Map(rows.map(row => [Number(row.match_id), row]));
-  for(const persisted of await matchSnapshots.load([...pendingMatchIds])){
-    const id=Number(persisted.match_id);
-    if(isFinished(persisted))
-      candidateMatches.set(id,preferVerifiedFinal(candidateMatches.get(id),persisted));
-    else if(!candidateMatches.has(id))
-      // Even a non-final cached row carries the fixture's verified team names.
-      // The separate Dashboard snapshot below is the authority for FT status.
-      candidateMatches.set(id,persisted);
-  }
-  for (const matchId of pendingMatchIds) {
-    if (!candidateMatches.has(matchId)) {
-      const match = await getMatchById(matchId);
-      if (match) candidateMatches.set(matchId, match);
-    }
-  }
-
-  const finished = [...candidateMatches.values()].filter(
-    (r) => isFinished(r) && r.home_score !== null && r.away_score !== null,
-  );
-  let stored = 0;
-  for (const row of finished) {
-    try {
-      const result = await archiveFinishedMatch(row);
-      if (result.recorded) stored++;
-    } catch (e) {
-      // A single malformed feed record may not block settlement of hundreds
-      // of unrelated football fixtures already saved to the ledger.
-      console.error('[settle] result archive failed for match', row.match_id, e.message);
-    }
-  }
-
-  // The match catalogue can drop a finished fixture before the ordinary
-  // FT archiver sees it. Recover only explicit, finished Zizobet Dashboard
-  // snapshots for matches that still have pending player tickets.
-  if(pendingMatchIds.size){
-    try{
-      const snapshots=(await query(`select distinct on(match_id) *
-       from app_zizobet_dashboard_snapshot
-       where match_id=any($1::bigint[]) and finished=true
-        and score_home is not null and score_away is not null
-       order by match_id,observed_at desc,id desc`,[[...pendingMatchIds]])).rows;
-      for(const snapshot of snapshots){
-        const id=Number(snapshot.match_id);
-        let match=candidateMatches.get(id)??null;
-        if(!match)match=await getMatchById(id);
-        if(!match){
-          const names=pendingTeamNames.get(id)??{};
-          match={home:names.home,away:names.away};
-        }
-        const params=dashboardFinishedResultParameters(match,snapshot);
-        if(!params)continue;
-        try{
-          const saved=await query(DASHBOARD_FINAL_RESULT_UPSERT,params);
-          if((saved.rowCount??saved.rows?.length??0)>0)stored++;
-        }catch(error){
-          console.error('[settle] Dashboard final result archive failed for match',id,error.message);
-        }
-      }
-    }catch(error){
-      // Older database snapshots may predate the Dashboard archive migration.
-      console.warn('[settle] Dashboard final result recovery unavailable:',error.message);
-    }
-  }
-
-  // No secondary provider may manufacture a financial final result.
-  return stored;
+  // Zizobet is a fixture/market/odds source only. Its LIVE/FT labels,
+  // Dashboard snapshots and counters must never be archived as score or
+  // settlement evidence. Winbeast + FeedConstruct persist verified finals
+  // directly through storeWinbeastFeedConstructResult().
+  return 0;
 }
 
 let evidenceWarningAt=0;
