@@ -333,8 +333,8 @@ const finishedFeedConstructMatch = {
   actualEndDate: '2026-12-05T11:35:00Z',
   betInfo: { isLive: false },
   matchResults: [
-    { value: '0', matchMemberId: 7094324, description: 'Football_Full_Time_Result' },
-    { value: '1', matchMemberId: 7094333, description: 'Football_Full_Time_Result' }
+    { value: '0', matchMemberId: 7293738, description: 'Football_Full_Time_Result' },
+    { value: '1', matchMemberId: 7293737, description: 'Football_Full_Time_Result' }
   ]
 };
 const finishedEvidence = buildDualSourceEvidence({
@@ -343,7 +343,7 @@ const finishedEvidence = buildDualSourceEvidence({
   feedConstruct: {
     match: finishedFeedConstructMatch,
     events: [{
-      id: 265444062, time: '00:17:45', matchMemberId: 7094333, periodId: 1,
+      id: 265444062, time: '00:17:45', matchMemberId: 7293737, periodId: 1,
       matchEventTypeId: 1, matchEventType: { id: 1, name: 'Goal' }
     }]
   }
