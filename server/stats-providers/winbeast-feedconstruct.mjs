@@ -342,10 +342,12 @@ export function normalizeProviderEvent(raw, source, options = {}) {
     const elapsed = Number(feedConstructMinute), periodId = Number(row.periodId);
     if (periodId === 1 && elapsed > 45) feedConstructMinute = `45+${elapsed - 45}`;
     else if (periodId === 2 && elapsed > 90) feedConstructMinute = `90+${elapsed - 90}`;
+    else if (periodId === 2 && elapsed < 45) feedConstructMinute = String(45 + elapsed);
   }
-  const minuteRaw = row.minute ?? row.eventMinute ?? row.matchTime ??
-    row.matchMinute ?? row.clock ?? row.periodTime ??
-    (source === 'FEEDCONSTRUCT' ? (feedConstructMinute ?? row.time ?? null) : row.time ?? null);
+  const minuteRaw = source === 'FEEDCONSTRUCT' && feedConstructMinute != null
+    ? feedConstructMinute
+    : row.minute ?? row.eventMinute ?? row.matchTime ??
+      row.matchMinute ?? row.clock ?? row.periodTime ?? row.time ?? null;
   const minute = normalizeMinute(minuteRaw);
   const member = options.memberMap?.byMatchMemberId?.[String(row.matchMemberId ?? '')] ?? null;
   const team = row.team ?? row.teamName ?? row.participant ??
@@ -416,8 +418,70 @@ const eventKey = event => [
   event.event,
   event.teamSide || event.teamKey || teamKey(event.team),
   normalizeMinute(event.minute) ?? '',
+  event.seconds ?? '',
   normalizeText(event.player)
 ].join('|');
+
+const eventRichness = event =>
+  Number(Boolean(event.player)) + Number(Boolean(event.cardColor)) +
+  Number(event.seconds != null) + Number(event.providerEventId != null);
+
+function dedupeFeedConstructEvents(events = []) {
+  const byId = new Map();
+  let conflictingIds = false;
+  for (const event of events) {
+    const id = String(event.providerEventId ?? '').trim();
+    if (!id) {
+      byId.set('missing:' + byId.size, event);
+      continue;
+    }
+    const previous = byId.get(id);
+    if (!previous) {
+      byId.set(id, event);
+      continue;
+    }
+    const sameFact = eventKey(previous) === eventKey(event) &&
+      String(previous.clock ?? '') === String(event.clock ?? '');
+    if (!sameFact) conflictingIds = true;
+    if (eventRichness(event) >= eventRichness(previous)) byId.set(id, event);
+  }
+
+  const byClock = new Map();
+  const output = [];
+  let semanticDuplicates = 0;
+  for (const event of byId.values()) {
+    // A provider may expose the same incident under more than one row ID.
+    // Only collapse exact second-level duplicates. Minute-only events remain
+    // separate because two corners can legitimately occur in the same minute.
+    const semanticKey = event.seconds == null ? null : JSON.stringify([
+      event.event, event.teamSide, normalizeMinute(event.minute),
+      Number(event.seconds), event.cardColor ?? null, normalizeText(event.player)
+    ]);
+    if (!semanticKey) {
+      output.push(event);
+      continue;
+    }
+    const previous = byClock.get(semanticKey);
+    if (!previous) {
+      byClock.set(semanticKey, event);
+      output.push(event);
+      continue;
+    }
+    semanticDuplicates++;
+    if (eventRichness(event) > eventRichness(previous)) {
+      const index = output.indexOf(previous);
+      if (index >= 0) output[index] = event;
+      byClock.set(semanticKey, event);
+    }
+  }
+  output.sort((a, b) =>
+    (Number(normalizeMinute(a.minute)?.match(/^\d+/)?.[0] ?? 0) -
+      Number(normalizeMinute(b.minute)?.match(/^\d+/)?.[0] ?? 0)) ||
+    Number(a.seconds ?? 0) - Number(b.seconds ?? 0) ||
+    String(a.providerEventId ?? '').localeCompare(String(b.providerEventId ?? ''))
+  );
+  return { events: output, conflictingIds, semanticDuplicates };
+}
 export function reconcileProviderTimelines(winbeastEvents = [], feedConstructEvents = [], options = {}) {
   const allA = winbeastEvents.map(row => normalizeProviderEvent(row, 'WINBEAST', {
     teamNames: options.teamNames
