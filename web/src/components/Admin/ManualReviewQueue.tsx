@@ -151,12 +151,12 @@ const labels: Record<string, string> = {
   CONFLICTING_API_STATISTICS: 'Mospërputhje mes burimeve të statistikave të ndeshjes',
   MISSING_EVENT_TIMELINE: 'Mungon kronologjia e ngjarjeve (gol, korner ose interval)',
   MISSING_GOAL_METHOD_EVIDENCE: 'Mungon prova e llojit të golit nga burimi kryesor (penallti, kokë ose këmbë)',
-  NATIVE_CONTRACT_REVIEW: 'Tregu pranohet nga Zizobet, por kërkon rregull të verifikuar për shlyerje',
+  NATIVE_CONTRACT_REVIEW: 'Tregu u pranua nga burimi i kuotave, por kërkon rregull të verifikuar për shlyerje',
   MISSING_MARKET_STATISTICS: 'Mungojnë statistikat e nevojshme për mbylljen e tregut',
   UNRESOLVED_FINAL_SELECTION: 'Ndeshja ka përfunduar, por përzgjedhja ende nuk është zgjidhur automatikisht',
   MISSING_FINAL_RESULT: 'Mungon rezultati përfundimtar i konfirmuar nga burimi sportiv',
   AWAITING_RESULT: 'Në pritje të rezultatit ose provës së mjaftueshme nga burimi sportiv',
-  FINAL_COUNTER_EVIDENCE_UNVERIFIED: 'Mungon konfirmimi i numëruesit final nga Dashboard dhe rezultati Zizobet',
+  FINAL_COUNTER_EVIDENCE_UNVERIFIED: 'Mungon konfirmimi i numëruesit final nga Winbeast + FeedConstruct',
   PERIOD_RESULT_OR_STATISTICS_UNVERIFIED: 'Mungojnë provat për rezultatin ose statistikat e periudhës përkatëse',
   PENALTY_SHOOTOUT_RESULT_UNVERIFIED: 'Mungon rezultati i veçantë i gjuajtjeve të penalltive',
   GOAL_ATTRIBUTION_UNVERIFIED: 'Mungon verifikimi i atributit të golit',
@@ -378,28 +378,23 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
   const coverage = canonicalEvidence?.eventCoverage
     ? Object.values(canonicalEvidence.eventCoverage) as EventCoverage[]
     : item.eventCoverage ?? [];
-  const canonicalDashboardObservations = canonicalEvidence?.dashboardObservations;
-  const dashboardObservations = Array.isArray(canonicalDashboardObservations) && canonicalDashboardObservations.length > 0
-    ? canonicalDashboardObservations : item.dashboardObservations ?? [];
   const supplementalStatistics = Array.isArray(canonicalEvidence?.supplementalStatistics)
     ? canonicalEvidence.supplementalStatistics : [];
   const coverageLabels: Record<string, string> = { goal: 'Gola', corner: 'Kornera', card: 'Kartona', foul: 'Faulle' };
   const providerLabels: Record<string, string> = {
-    zizobet: 'ZIZOBET · burimi kryesor',
-    'zizobet-dashboard': 'ZIZOBET DASHBOARD · numëruesi kryesor',
-    livescore: 'LIVESCORE · verifikim alternativ',
-    cloudbet: 'CLOUDBET · verifikim alternativ',
-    worldcup26: 'WORLDCUP26 · arkiv alternativ'
+    'winbeast-feedconstruct': 'WINBEAST + FEEDCONSTRUCT · burimi sportiv',
+    winbeast: 'WINBEAST · verifikim i rezultatit',
+    feedconstruct: 'FEEDCONSTRUCT · kronologjia'
   };
   const providers = [...new Set([
-    ...coverage.map(entry => String(entry.provider ?? 'zizobet').toLowerCase()),
-    ...events.map(event => String(event.provider ?? 'zizobet').toLowerCase()),
-  ])].sort((a,b) => (a === 'zizobet' ? -1 : b === 'zizobet' ? 1 : a.localeCompare(b)));
+    ...coverage.map(entry => String(entry.provider ?? 'winbeast-feedconstruct').toLowerCase()),
+    ...events.map(event => String(event.provider ?? 'winbeast-feedconstruct').toLowerCase()),
+  ])].sort((a,b) => (a === 'winbeast-feedconstruct' ? -1 : b === 'winbeast-feedconstruct' ? 1 : a.localeCompare(b)));
   const eventOrdinals = new Map<string, number>();
   const scoreAfterGoal = new Map<string, string>();
   for (const provider of providers) {
-    const sourceEvents = events.filter(event => String(event.provider ?? 'zizobet').toLowerCase() === provider);
-    const sourceCoverage = coverage.filter(entry => String(entry.provider ?? 'zizobet').toLowerCase() === provider);
+    const sourceEvents = events.filter(event => String(event.provider ?? 'winbeast-feedconstruct').toLowerCase() === provider);
+    const sourceCoverage = coverage.filter(entry => String(entry.provider ?? 'winbeast-feedconstruct').toLowerCase() === provider);
     for (const kind of ['goal', 'corner', 'card', 'foul']) {
       const proof = sourceCoverage.find(entry => entry.kind === kind);
       const kindEvents = sourceEvents.filter(event => event.kind === kind);
@@ -428,8 +423,8 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
         <span className="text-[11px] text-text-secondary">{events.length} ngjarje të arkivuara</span>
       </div>
       {providers.length > 0 ? providers.map(provider => {
-        const sourceEvents = events.filter(event => String(event.provider ?? 'zizobet').toLowerCase() === provider);
-        const sourceCoverage = coverage.filter(entry => String(entry.provider ?? 'zizobet').toLowerCase() === provider);
+        const sourceEvents = events.filter(event => String(event.provider ?? 'winbeast-feedconstruct').toLowerCase() === provider);
+        const sourceCoverage = coverage.filter(entry => String(entry.provider ?? 'winbeast-feedconstruct').toLowerCase() === provider);
         return (
           <div key={provider} className="space-y-3 rounded-lg border border-tertiary/70 bg-secondary/30 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -595,151 +590,19 @@ function MatchTimeline({ item }: { item: Pick<ReviewItem, 'matchName' | 'homeTea
           </div>
         </section>
       )}
-      <section className="rounded-lg border border-tertiary bg-secondary/50 p-3 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs font-bold text-white">Vëzhgimet e Dashboard-it Zizobet</div>
-          <span className="text-[10px] text-text-secondary">{dashboardObservations.length} regjistrime</span>
+      <section className="rounded-lg border border-tertiary bg-secondary/50 p-3 space-y-2">
+        <div className="text-xs font-bold text-white">Verifikimi i burimeve sportive</div>
+        <p className="text-[11px] leading-relaxed text-text-secondary">
+          Winbeast verifikon identitetin, ekipet, rezultatin dhe statusin e ndeshjes. FeedConstruct furnizon kronologjinë me minutë dhe sekondë. Ngjarjet live shfaqen si të pakonfirmuara deri në verifikimin final.
+        </p>
+        <div className="flex flex-wrap items-center gap-2 text-[10px]">
+          <span className="rounded bg-sky-500/10 px-2 py-1 text-sky-200">Winbeast · rezultat/status</span>
+          <span className="rounded bg-sky-500/10 px-2 py-1 text-sky-200">FeedConstruct · kronologji</span>
+          <span className="rounded bg-secondary px-2 py-1 text-text-secondary">{events.filter(event => event.verified).length}/{events.length} evente të verifikuara</span>
         </div>
-        {dashboardObservations.length > 0 ? (
-          <div className="space-y-2">
-            <p className="text-[10px] text-text-secondary">
-              Këto janë prova të lexuara nga Dashboard-i, jo evente të dyta në kronologjinë kanonike.
-            </p>
-            {dashboardObservations.map(observation => {
-              const labels: Record<string, string> = {
-                provisional: 'E përkohshme · në pritje të Timeline',
-                'timeline-confirmed': 'Konfirmuar nga Timeline',
-                'confirmed-by-stable-dashboard': 'Konfirmuar nga snapshot i qëndrueshëm i Dashboard-it',
-                'confirmed-by-final-result': 'Konfirmuar nga RESULT_FT + statistikat finale',
-                reversed: 'U korrigjua / u hoq nga Dashboard',
-                conflict: 'Mospërputhje · kërkon kontroll manual',
-                'manual-review': 'Kontroll manual',
-              };
-              const status = String(observation.status ?? 'provisional');
-              const statusClass = status === 'timeline-confirmed' || status === 'confirmed-by-final-result' || status === 'confirmed-by-stable-dashboard'
-                ? 'text-emerald-300'
-                : status === 'conflict' || status === 'reversed' || status === 'manual-review'
-                  ? 'text-rose-300' : 'text-amber-300';
-              const kindLabel = observation.kind === 'goal' ? 'Gol'
-                : observation.kind === 'corner' ? 'Korner'
-                  : observation.kind === 'card'
-                    ? (observation.cardColor === 'red' ? 'Kartoni i kuq'
-                      : observation.cardColor === 'yellow' ? 'Kartoni i verdhë' : 'Karton')
-                    : observation.kind;
-              const aggregateCorrection = observation.observationType === 'aggregate_dashboard_correction';
-              const timelineProof = coverage.find(entry => String(entry.provider ?? '').toLowerCase() === 'zizobet' && entry.kind === observation.kind);
-              const dashboardProof = coverage.find(entry => String(entry.provider ?? '').toLowerCase() === 'zizobet-dashboard' && entry.kind === observation.kind);
-              const timelineSideCount = timelineProof ? asNumber(observation.team === 'home' ? timelineProof.countHome : timelineProof.countAway) : null;
-              const timelineExpectedCount = observation.kind === 'card'
-                ? observation.cardColor ? null
-                  : asNumber(observation.team === 'home' ? dashboardProof?.dashboardCountHome : dashboardProof?.dashboardCountAway)
-                : asNumber(observation.afterCount);
-              const timelineGap = aggregateCorrection && timelineSideCount !== null && timelineExpectedCount !== null
-                ? timelineExpectedCount - timelineSideCount : null;
-              const aggregateReasons: Record<string, string> = {
-                first_dashboard_snapshot_has_no_zero_baseline: 'Monitorimi filloi pasi ndeshja ishte live; nuk ekzistonte një snapshot fillestar me zero.',
-                dashboard_counter_baseline_missing: 'Snapshot-i paraardhës i Dashboard-it nuk kishte këtë numërues.',
-                dashboard_counter_jump_missing_intermediate_snapshots: 'Numëruesi u rrit me disa njësi ndërmjet snapshot-eve; minutat individuale nuk mund të nxirren.',
-                counter_decreased_without_matching_dashboard_event: 'Numëruesi u ul pa një ngjarje individuale përkatëse në arkiv.',
-              };
-              const shootoutBase = observation.team === 'home'
-                ? item.penaltyShootoutResult?.baseHomeScore : item.penaltyShootoutResult?.baseAwayScore;
-              const shootoutOrdinal = observation.phase === 'penalties' && shootoutBase != null
-                ? observation.counterOrdinal - shootoutBase : null;
-              const eventLabel = observation.kind === 'goal' && observation.phase === 'penalties'
-                ? (shootoutOrdinal != null && shootoutOrdinal > 0
-                  ? 'Penallti #' + shootoutOrdinal : 'Gjuajtje penalltish')
-                : aggregateCorrection
-                  ? 'Korrigjim agregat · ' + kindLabel
-                  : kindLabel + ' #' + observation.counterOrdinal;
-              const clockMinute = observation.observedClockMinute;
-              const clockSecond = observation.observedClockSecond;
-              const observedClock = clockMinute == null ? 'Ora nuk u ruajt'
-                : formatMatchMinute(clockMinute, observation.phase) + "'" +
-                  (clockSecond == null ? '' : ':' + String(clockSecond).padStart(2, '0'));
-              const eventTime = observation.eventMinute == null ? null
-                : formatMatchMinute(observation.eventMinute, observation.phase) + "'" +
-                  (observation.eventSeconds == null ? '' : ':' + String(Math.floor(observation.eventSeconds) % 60).padStart(2, '0'));
-              return (
-                <div key={observation.id} className="rounded-md border border-tertiary bg-primary/70 px-3 py-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-white">
-                      {eventLabel} · {observation.team === 'home'
-                        ? item.homeTeamName || 'Vendasit' : item.awayTeamName || 'Miqtë'}
-                    </span>
-                    <span className="text-[10px] tabular-nums text-white">
-                      Dashboard: {observedClock}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
-                    <span className={statusClass}>{labels[status] ?? status}</span>
-                    <span className="text-text-secondary">Vërejtur: {formatDateTime(observation.observedAt)}</span>
-                    {eventTime && <span className="text-emerald-200">Koha e ngjarjes: {eventTime}</span>}
-                    {aggregateCorrection && (
-                      <span className="text-amber-200">
-                        Numëruesi: {observation.beforeCount ?? '—'} → {observation.afterCount ?? '—'}.
-                        Ngjarjet individuale nuk u hamendësuan.
-                      </span>
-                    )}
-                    {aggregateCorrection && observation.reason && (
-                      <span className="text-text-secondary">Arsyeja: {aggregateReasons[observation.reason] ?? observation.reason}</span>
-                    )}
-                    {aggregateCorrection && timelineSideCount !== null && timelineExpectedCount !== null && (
-                      <span className={timelineGap === 0 && timelineProof?.complete === true ? 'text-emerald-200' : 'text-amber-200'}>
-                        Timeline: {timelineSideCount}/{timelineExpectedCount} {coverageLabels[observation.kind] ?? observation.kind}
-                        {timelineGap > 0 ? ` · mungojnë ${timelineGap}` : timelineGap < 0 ? ` · ${Math.abs(timelineGap)} më shumë se Dashboard-i` : timelineProof?.complete !== true ? ' · totali përputhet, por kronologjia nuk është konfirmuar' : ' · përputhet'}.
-                      </span>
-                    )}
-                    {aggregateCorrection && (timelineSideCount === null || timelineExpectedCount === null) && (
-                      <span className="text-amber-200">Timeline: nuk ka ende numërues të krahasueshëm për këtë kategori.</span>
-                    )}
-                    {observation.phase && <span className="text-text-secondary">Faza: {eventPhaseLabel(observation.phase)}</span>}
-                    {observation.retractionReason && (
-                      <span className="text-rose-200">Korrigjimi: {observation.retractionReason}</span>
-                    )}
-                    {observation.retractedAt && (
-                      <span className="text-text-secondary">U tërhoq: {formatDateTime(observation.retractedAt)}</span>
-                    )}
-                    {(observation.playerName || observation.supplementalPlayerName) && (
-                      <span className="text-white">
-                        {observation.playerName || observation.supplementalPlayerName}
-                        {!observation.playerName && observation.supplementalPlayerName && (
-                          <span className="ml-1 text-text-secondary">
-                            ({observation.supplementalActorProvider?.toUpperCase() || 'API'} · emër ndihmës)
-                          </span>
-                        )}
-                      </span>
-                    )}
-                    {observation.providerEventId && <span className="text-text-secondary">ID: {observation.providerEventId}</span>}
-                    {observation.confirmationSource && <span className="text-text-secondary">Prova: {observation.confirmationSource}</span>}
-                    {observation.primarySource && <span className="text-text-secondary">Burimi parësor: {observation.primarySource}</span>}
-                    {observation.canonicalEventId && <span className="text-text-secondary">ID kanonike: {observation.canonicalEventId}</span>}
-                    {observation.finalConfirmation && <span className="text-emerald-200">Konfirmim final: {observation.finalConfirmation}</span>}
-                    {observation.finalConfirmedAt && <span className="text-text-secondary">Konfirmuar më: {formatDateTime(observation.finalConfirmedAt)}</span>}
-                    {observation.supplementalMethodVerified && (
-                      <span className={observation.supplementalMethodConflict ? 'text-rose-200' : 'text-sky-200'}>
-                        Metoda nga {observation.supplementalMethodProvider?.toUpperCase() || 'API'}:
-                        {observation.supplementalOwnGoal === true ? ' autogol'
-                          : observation.supplementalPenalty === true ? ' gol nga penalltia'
-                            : ' gol i zakonshëm'}
-                        {observation.supplementalMethodConflict ? ' · mospërputhje me Zizobet' : ' · provë plotësuese'}
-                      </span>
-                    )}
-                    {observation.eventMinute == null && (status === 'confirmed-by-final-result' || status === 'provisional') &&
-                      <span className="text-text-secondary">Minuta reale e eventit nuk u dha nga Timeline.</span>}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="text-[11px] text-text-secondary">
-            Nuk ka vëzhgime të ruajtura nga Dashboard-i për këtë ndeshje.
-          </p>
-        )}
       </section>
       <p className="text-[10px] leading-relaxed text-text-secondary">
-        ZIZOBET mbetet burimi kryesor. LiveScore, Cloudbet, WorldCup26 dhe BSD shfaqen veçmas si burime ndihmëse; kronologjia e tyre përdoret për verifikim vetëm kur përputhet me ndeshjen dhe numëruesit ZIZOBET. Ngjarjet e burimeve të ndryshme nuk bashkohen në një kronologji të vetme.
+        Zizobet përdoret vetëm për listën e ndeshjeve, tregjet dhe kuotat. Winbeast verifikon identitetin, rezultatin dhe statusin; FeedConstruct furnizon kronologjinë. Mungesa ose mospërputhja e provave i lë tregjet në pritje, pa fallback te Zizobet.
       </p>
     </section>
   );
