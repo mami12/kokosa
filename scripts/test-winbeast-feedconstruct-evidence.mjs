@@ -128,6 +128,25 @@ const fetchedEvidence = await fetchFeedConstructEvidence(3653170, {
 });
 assert.equal(Array.isArray(fetchedEvidence.events), true);
 assert.equal(fetchedEvidence.events.length, 1);
+
+const reconciledSampleEvent = buildDualSourceEvidence({
+  mappingVerified: true,
+  winbeast: {
+    ...winbeastMatch,
+    statistics: { total_score: { home: 2, away: 1 } },
+    events: [{ type: 'goal', minute: '17', team: 'Arema FC' }]
+  },
+  feedConstruct: {
+    match: feedConstructMatch,
+    events: fetchedEvidence.events,
+    stats: fetchedEvidence.stats
+  }
+});
+assert.equal(reconciledSampleEvent.status, 'MATCH');
+assert.equal(reconciledSampleEvent.settlementEligible, true);
+assert.equal(reconciledSampleEvent.timeline.canonicalTimeline[0].minute, '17');
+assert.equal(reconciledSampleEvent.timeline.canonicalTimeline[0].seconds, 45);
+
 assert.equal(requestedUrls.some(url => url.endsWith('/matches/3653170/events?languageId=1')), true);
 
 const normalizedFcGoal = normalizeProviderEvent(fcGoalWithoutClock, 'FEEDCONSTRUCT', { memberMap });
