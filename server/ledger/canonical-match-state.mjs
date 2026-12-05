@@ -263,7 +263,7 @@ export function buildCanonicalMatchState(matchId,data={}) {
    status:'confirmed',confirmed:true,observedAt:row.observedAt,
    observedClockMinute:row.observedClockMinute,observedClockSecond:row.observedClockSecond,
    counterOrdinal:row.counterOrdinal,canonicalEventId:row.canonicalEventId??null,
-   minuteSource:row.minuteSource??'zizobet_dashboard'
+   minuteSource:row.minuteSource??'provider_evidence'
   };
  });
  const combinedEvents=[...eventFacts,...timelineEvents,...dashboardEvents];
