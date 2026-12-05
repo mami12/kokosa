@@ -566,7 +566,7 @@ Ky udhëzim i shprehur nga përdoruesi përcakton hierarkinë e re të burimeve 
 - Ruaj vonesën minimale 5-minutëshe dhe rikontrollin para shlyerjes pas një ngjarjeje live. Kartoni `yellow_red_card` mbetet në verifikim manual për tregjet e kartonëve.
 - Kjo hierarki nuk autorizon ndryshim të frontend/UI/UX, tregjeve/kuotave, rregullave të kombinimit, bilanceve apo historikut financiar.
 
-**Gjendja e integrimit në momentin e këtij shënimi:** adapteri në PR #103 përdor FeedConstruct si kronologji kanonike dhe Winbeast si verifikim të pavarur të identitetit, rezultatit dhe statusit; nëse ekziston kronologji Winbeast, ajo krahasohet shtesë. Testet mbulojnë mapping-un real Elche Ilicitano – Real Murcia B, eventet numerike, sekondat dhe bllokimin e shlyerjes gjatë LIVE. Lidhja me mapping-un e qëndrueshëm dhe worker-in automatik me ticket-scope ende nuk është përfunduar. Mungesa e provës nuk zëvendësohet me Zizobet.
+**Gjendja e integrimit — 2026-12-05:** adapteri përdor FeedConstruct si kronologji kanonike dhe Winbeast si verifikim të pavarur të identitetit, rezultatit dhe statusit; nëse Winbeast kthen evente, ato krahasohen shtesë. Mapping-u zbulohet automatikisht vetëm për ndeshjet me bileta aktive nga listat e të dy ofruesve dhe ruhet vetëm pas verifikimit të URN-it të përbashkët, ekipeve, `matchMemberId`, kickoff dhe orientimit home/away. Admin nuk kërkon ID manuale. Worker-i me ticket-scope, pritja 5-minutëshe, rikontrolli final dhe lidhja me ruajtjen e fakteve/settlement janë të integruara. Mungesa e provës nuk zëvendësohet me Zizobet.
 
 
 ## Kërkesa detyruese për burimet sportive — 2026-12-05 (përditësim përfundimtar)
