@@ -68,7 +68,12 @@ export function newlyConfirmedHistoryKinds(previous=[],current=[]){
  return [...new Set(Array.isArray(current)?current:[])].filter(kind=>!before.has(kind));
 }
 export {isZizoId};
-export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDefinitions=()=>{},onFixtureDiscovered=()=>{},onHistoryConfirmed=()=>{},onDashboardObservation=()=>{},selectRows=r=>r,getWatchedIds=()=>[],request=get,connectMqtt=startMqtt,autoStart=true,now=()=>Date.now(),transitionGraceMs=120000,retentionMs=21600000,historyEnabled=autoStart,archiveHistory=archiveZizobetMatchHistory}={}){
+export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDefinitions=()=>{},onFixtureDiscovered=()=>{},onHistoryConfirmed=()=>{},onDashboardObservation=()=>{},selectRows=r=>r,getWatchedIds=()=>[],request=get,connectMqtt=startMqtt,autoStart=true,now=()=>Date.now(),transitionGraceMs=120000,retentionMs=21600000,historyEnabled=false,archiveHistory=archiveZizobetMatchHistory}={}){
+ // Zizobet is a fixture/market/odds transport only. Never archive or publish
+ // its Dashboard observations, Timeline rows, scores, clocks or event facts.
+ historyEnabled=false;
+ onDashboardObservation=()=>{};
+ onHistoryConfirmed=()=>{};
  const meta={teams:new Map(),regions:new Map(),champs:new Map(),liveMarkets:new Map(),preMarkets:new Map(),positions:new Map(),statuses:new Map()};
  const footballLiveMarkets=new Map();
  const state={provider:'ZIZOBET',transport:'MQTT cache invalidations + HTTP snapshots',running:false,cycles:0,syncedAt:null,lastError:null,received:0,kept:0,paused:false,pauses:0,resumes:0,watchdogRecoveries:0,lastWatchdogRecoveryAt:null};
@@ -292,24 +297,11 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
  async function publish(row,game,rows,{complete=false,startedAt=++revision}={}){
   if(startedAt<(versions.get(row.match_id)??0))return;versions.set(row.match_id,startedAt);
   const entry=games.get(Number(row.raw?.nativeId));
-  const eventRows=zizobetStatisticsEventRows(game);
-  const received=providerTimeline(row.match_id,eventRows,game);
-  const previousTimeline=entry?.row?.raw?.eventTimeline??row.raw?.eventTimeline;
-  let timeline;
-  if(Array.isArray(received)){
-   // A partially populated or delayed TimeLines response must not wipe the
-   // last observed goal/corner/card. Replace only kinds reconciled to this
-   // exact Zizobet snapshot's counters.
-   const frame=normalizeLiveFrame({Match:game,
-    ...(Array.isArray(eventRows)?{TimeLines:eventRows}:{})});
-   const verifiedKinds=['goal','corner','card','foul']
-    .filter(kind=>frame.coverage?.[kind+'Through']!=null);
-   const incoming=inheritEventPlayers(received,previousTimeline);
-   timeline=mergeProviderTimeline(previousTimeline,incoming,{
-    verifiedKinds,rawTimelineTruncated:frame.rawTimelineTruncated
-   });
-  }else timeline=previousTimeline;
-  if(Array.isArray(timeline))row={...row,raw:{...row.raw,eventTimeline:timeline}};
+  const cleanRaw={...(row.raw??{})};
+  delete cleanRaw.eventTimeline;
+  delete cleanRaw.TimeLines;
+  delete cleanRaw.timeline;
+  row={...row,raw:cleanRaw};
   if(entry)entry.row=row;
   await onMatch(row);const previousSignal=headerEventSignals.get(Number(row.raw?.nativeId));const previousPhase=(()=>{try{return JSON.parse(previousSignal?.phase??'null');}catch{return null;}})();const info=infoOf(row,game,meta,{penaltyPhase:previousPhase==='penalties'});if(Array.isArray(row.raw?.eventTimeline))info.events=row.raw.eventTimeline;await onInfo(info);
   if(entry&&info.hasOpenOdds!==undefined)entry.pricesSuspended=info.hasOpenOdds===false;
@@ -543,10 +535,7 @@ export function startZizoFeed({onMatch,onInfo,onOdds,onStatus,onCycle,onMarketDe
       console.warn('[zizobet] match history',row.match_id,error?.message);
      }
     }
-    if(autoStart&&(full||needsTicketEvidence))
-     void collectEventEvidence(row,{...data,Match:game},{
-       observedAt:sampledAt,factsPersisted:archiveFactsPersisted
-     }).catch(()=>{});
+    // Sporting chronology is polled exclusively from Winbeast + FeedConstruct.
     await queue(async()=>{const published=await publish(row,game,historyOnly?[]:normalizeQuotes(row,full?data.gmk:mainQuotes(data.gmk,true),true,infoOf(row,game,meta).hasOpenOdds!==false&&row.status!=='ended',{full}),{complete:historyOnly?false:full,startedAt});if(startedAt>=(versions.get(row.match_id)??0)){observeHeaderEvents(Number(id),row,game,{updateSignal:true,triggerRefresh:false});historyBootstrapIds.delete(Number(id));historyBootstrapNextAt.delete(Number(id));const promoted=!entry.live;entry.live=true;entry.row=published??row;entry.raw=game;entry.verifiedAt=now();transitions.delete(Number(id));delete entry.transitionAt;if(full&&!historyOnly&&Array.isArray(data.gmk))fullObserved.set(Number(id),now());if(promoted){const ids=liveIds();state.live=ids.length;mqtt?.setLiveIds(ids);await onCycle?.(state);}}});
    }else{const result=await request(META+'prematch/getprematchgamefull/319/'+Number(id));const g=decode(result?.game);if(Number(g?.id)!==Number(id))throw Error('Zizobet prematch identity mismatch');
     const quotes=[];for(const[mid,list]of Object.entries(g.ev??{}))for(const[id,q]of Object.entries(list??{}))quotes.push({...q,id,mid});
