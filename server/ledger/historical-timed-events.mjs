@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {pool} from '../db.mjs';
-const HISTORICAL_TIMED_EVENT_PROVIDERS=new Set(['apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet']);
+const HISTORICAL_TIMED_EVENT_PROVIDERS=new Set(['apifootball','sportapi','goalapi','bsd','worldcup26','livescore','cloudbet','winbeast-feedconstruct']);
 
 const validCount=n=>n!=null&&n!==''&&Number.isSafeInteger(Number(n))&&Number(n)>=0&&Number(n)<=999;
 const eventKinds=new Set(['corner','card']);
@@ -16,6 +16,9 @@ export function validateHistoricalTimedEvents(payload){
  if(!HISTORICAL_TIMED_EVENT_PROVIDERS.has(source)||!eventKinds.has(kind)||
    payload?.final!==true||payload?.complete!==true||payload?.timelineAvailable!==true||
    !Array.isArray(payload?.events)||payload.events.length>999)return null;
+ if(source==='winbeast-feedconstruct'&&
+    (payload.identityVerified!==true||payload.scoreVerified!==true||
+     payload.matchStatus!=='FINISHED'))return null;
  if(!validCount(payload.homeCount)||!validCount(payload.awayCount))return null;
  const home=Number(payload.homeCount),away=Number(payload.awayCount);
  if(payload.events.length!==home+away)return null;
@@ -106,7 +109,7 @@ export async function persistHistoricalTimedEvents(matchId,payload,{database=poo
   const final=(await client.query(`select home_score,away_score,corners_home,corners_away,cards_home,cards_away,source
      from app_match_result where match_id=$1 for update`,[id])).rows[0];
   if(!final||final.home_score==null||final.away_score==null||
-     !['ZIZOBET','ADMIN','RECOVERY'].includes(String(final.source??'').toUpperCase())){
+     !['ZIZOBET','ADMIN','RECOVERY','WINBEAST_FEEDCONSTRUCT'].includes(String(final.source??'').toUpperCase())){
    await client.query('rollback');return {stored:false,reason:'FT_NOT_RECORDED_OR_NOT_PRIMARY'};
   }
   // Historical incidents must belong to the exact Zizobet fixture/result.
