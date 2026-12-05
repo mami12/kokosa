@@ -996,7 +996,7 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
  let firstHalfComplete=false;
  if(!full&&provider==='zizobet'&&c.half===1&&Number.isFinite(through)&&through>=45){
   const ht=(await execute(
-   "select h.confirmed_at from app_match_half_result h where h.match_id=$1 and h.source='ZIZOBET' and h.confirmed_at is not null and exists(select 1 from app_match_snapshot s where s.match_id=h.match_id and s.snapshot->'raw'->>'provider'='ZIZOBET' and s.snapshot->'periods_score'->0->>'t1'=h.half_home_score::text and s.snapshot->'periods_score'->0->>'t2'=h.half_away_score::text)",
+   "select h.confirmed_at from app_match_half_result h where h.match_id=$1 and h.source='WINBEAST_FEEDCONSTRUCT' and h.confirmed_at is not null and h.evidence->>'source'='winbeast-feedconstruct'",
    [line.match_id])).rows[0];
   const at=ht?.confirmed_at==null?NaN:new Date(ht.confirmed_at).getTime();
   firstHalfComplete=Number.isFinite(at)&&stored>=at;
@@ -1530,11 +1530,12 @@ export async function gradeStoredEventContract(line,result,{execute,canonicalSta
  // Zizobet is not an event/score verification source. Its board data may
  // discover matches and offers, but cannot grade a goal/corner/card timeline.
  if(resultSource==='ZIZOBET'||resultSource==='FEED'||resultSource==='RECOVERY')return null;
- const primary=await gradeSingleEventProvider(line,result,{execute,provider:'zizobet'});
+ if(String(result?.source??'').toUpperCase()!=='WINBEAST_FEEDCONSTRUCT')return null;
+ const primary=await gradeSingleEventProvider(line,result,{execute,provider:'winbeast-feedconstruct'});
  if(primary!==null){
   if(result&&c?.event){
    result._settlementEventSources??={};
-   result._settlementEventSources[c.event]=['zizobet'];
+   result._settlementEventSources[c.event]=['winbeast-feedconstruct'];
   }
   return primary;
  }
