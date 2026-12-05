@@ -418,7 +418,6 @@ const eventKey = event => [
   event.event,
   event.teamSide || event.teamKey || teamKey(event.team),
   normalizeMinute(event.minute) ?? '',
-  event.seconds ?? '',
   normalizeText(event.player)
 ].join('|');
 
