@@ -936,7 +936,7 @@ export function isAggregateStatisticSettlement(line,result){
 
 export function hasRequiredSettlementEvidence(line, result) {
   const finalSource=String(result?.source??'').toUpperCase();
-  if(finalSource&&!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(finalSource))return false;
+  if(!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(finalSource))return false;
   if(isCardSettlementMarket(line)&&(
     line?.yellow_red_card_manual_review===true||line?.yellowRedCardManualReview===true||
     hasYellowRedCardManualReview(result)||
