@@ -13,11 +13,11 @@ const goal = { type: 'goal', minute: '90+3', team: 'Home FC', playerName: 'Playe
 const corner = { type: 'corner', minute: '90+5', team: 'Away FC' };
 const card = { type: 'yellow_red_card', minute: '45+2', team: 'Away FC' };
 assert.equal(parseWinbeastClock('50:17').minutes,50+17/60);
-// Winbeast live list is filtered by match_status=1. Verify score parsing
-// when a higher-priority score field is present but empty.
+// Winbeast live list is filtered by match_status=1. The live total_score
+// must beat a stale default 0-0 value left in the generic score object.
 const napoliLiveSnapshot=buildWinbeastDashboardSnapshot({
  status:'LIVE',stage:'1',
- score:{home:'',away:''},
+ score:{home:0,away:0},
  statistics:{
   clock:{match_time:'18:24',period:'1'},
   total_score:{home:0,away:1},
@@ -37,7 +37,7 @@ const napoliDualSourceEvidence=buildDualSourceEvidence({
  mappingVerified:true,
  winbeast:{
   status:'LIVE',stage:'Half 1',
-  score:{home:'',away:''},
+  score:{home:0,away:0},
   statistics:{
    clock:{match_time:'18:24',period:'1'},
    total_score:{home:0,away:1},
