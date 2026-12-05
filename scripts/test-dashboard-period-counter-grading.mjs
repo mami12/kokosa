@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {gradeOfficialCornerPeriodContract} from '../server/ledger/match-event-facts.mjs';
 
 const result={
- source:'ZIZOBET',home_score:2,away_score:1,
+ source:'WINBEAST_FEEDCONSTRUCT',home_score:2,away_score:1,
  corners_home:7,corners_away:4,cards_home:2,cards_away:1,
  statistics:{
   corners:{home:7,away:4},cards:{home:2,away:1},
@@ -13,13 +13,13 @@ const result={
     corners:{home:3,away:2},
     yellow:{home:1,away:0},red:{home:0,away:0},cards:{home:1,away:0},
     fouls:{home:4,away:5},
-    _evidence:{source:'ZIZOBET_DASHBOARD',confirmed:true,confirmedAt:'2026-12-02T00:00:00Z'}
+    _evidence:{source:'WINBEAST_FEEDCONSTRUCT_PERIOD_DELTA',confirmed:true,confirmedAt:'2026-12-02T00:00:00Z'}
    },
    secondHalf:{
     corners:{home:4,away:2},
     yellow:{home:1,away:1},red:{home:0,away:0},cards:{home:1,away:1},
     fouls:{home:6,away:4},
-    _evidence:{source:'ZIZOBET_FT_MINUS_VERIFIED_HT',confirmed:true,
+    _evidence:{source:'WINBEAST_FT_MINUS_VERIFIED_HT',confirmed:true,
      derivation:'same_match_ft_minus_confirmed_ht'}
    }
   }
@@ -51,7 +51,7 @@ const incomplete={
   periods:{
    ...result.statistics.periods,
    secondHalf:{...result.statistics.periods.secondHalf,
-    _evidence:{source:'ZIZOBET_FT_MINUS_VERIFIED_HT',confirmed:false}}
+    _evidence:{source:'WINBEAST_FT_MINUS_VERIFIED_HT',confirmed:false}}
   }
  }
 };
@@ -77,6 +77,6 @@ const legacy={
 };
 assert.equal(gradeOfficialCornerPeriodContract({
  kind:'half-total',event:'corner',half:1,choice:'over',threshold:4.5
-},legacy),'WON','The existing native Zizobet cornerPeriods path remains compatible');
+},legacy),undefined,'legacy Zizobet cornerPeriods are not financial evidence');
 
 console.log('PASS Dashboard-derived HT/2H corners, cards, fouls, conflict and legacy period grading');
