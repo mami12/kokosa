@@ -338,6 +338,11 @@ export function applyInfo(info) {
     match.score_at = at;
   }
   if (Array.isArray(info.periodsScore) && info.periodsScore.length) match.periods_score = info.periodsScore;
+  // The board's event list is the verified WBFC chronology. Never store a
+  // bookmaker Dashboard/Timeline as a sporting event feed.
+  if(info.source==='WINBEAST_FEEDCONSTRUCT'&&Array.isArray(info.events)){
+    match.raw={...(match.raw??{}),eventTimeline:info.events};
+  }
   if (Number.isFinite(info.enabledOddsCount)) match.odds_count = info.enabledOddsCount;
   if (info.stats && Object.keys(info.stats).length) match.stats = mergeTeamStats(match.stats,info.stats,{observedAt:at});
   const preservePreciseClock=hasClock&&shouldPreservePreciseClock(match,info);
