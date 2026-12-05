@@ -41,8 +41,14 @@ assert.deepEqual(wbDashboard.stats, {
 const winbeastOnlyEvidence = buildDualSourceEvidence({
   mappingVerified: true,
   winbeast: {
-    ...elcheWinbeast,
+    id: 88001,
+    urn_id: 'bc:match:998877',
     stage: 'Half 2',
+    status: 1,
+    competitors: {
+      home: { urn_id: 'bc:competitor:101', name: 'Home FC' },
+      away: { urn_id: 'bc:competitor:202', name: 'Away FC' }
+    },
     statistics: {
       clock: { match_time: '00:58:07' },
       total_score: { home: 4, away: 2 },
@@ -68,7 +74,12 @@ const duplicateFeedEvents = [
   { id: 7002, time: '00:42:37', matchMemberId: 7094324, periodId: 1, matchEventTypeId: 1 },
   { id: 7003, time: '00:42:38', matchMemberId: 7094324, periodId: 1, matchEventTypeId: 1 }
 ];
-const dedupedFeedTimeline = summarizeFeedConstructTimeline(duplicateFeedEvents, elcheMemberMap);
+const dedupedFeedTimeline = summarizeFeedConstructTimeline(duplicateFeedEvents, {
+  verified: true,
+  byMatchMemberId: {
+    '7094324': { side: 'home', name: 'Elche Ilicitano' }
+  }
+});
 assert.equal(dedupedFeedTimeline.events.length, 2,
   'same-team same-type events at the exact same second are collapsed even when provider IDs differ');
 assert.deepEqual(dedupedFeedTimeline.counts.goals, { home: 2, away: 0 });
