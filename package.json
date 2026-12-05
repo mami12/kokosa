@@ -19,6 +19,7 @@
     "probe:suspension": "node scripts/probe-suspension.mjs",
     "probe:push": "node scripts/probe-push2.mjs",
     "probe:local": "node scripts/probe-local-socket.mjs",
+    "test:winbeast-feedconstruct": "node scripts/test-winbeast-feedconstruct-evidence.mjs",
     "test:frames": "node scripts/test-frames.mjs",
     "test:store": "node scripts/test-odds-store.mjs",
     "test:matches": "node scripts/test-match-store.mjs",
