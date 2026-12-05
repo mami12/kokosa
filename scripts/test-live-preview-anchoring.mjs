@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {createLiveSettlementPreviews} from '../server/ledger/live-shadow-settlement.mjs';
 
-// A frequent Zizobet poll must NOT reset the first verified proposal.
+// A frequent Winbeast + FeedConstruct poll must NOT reset the first verified proposal.
 // Otherwise the separate 5-second confirmation requirement is never met.
 const db=new PGlite();
 const now=Date.parse('2026-11-12T22:00:00Z');
@@ -12,7 +12,7 @@ await db.exec(`create table app_live_settlement_preview(
  payload jsonb not null,updated_at timestamptz not null)`);
 let contract={version:1,kind:'window-total',event:'goal',choice:'over',
  threshold:0.5,from:1,to:10,entryBaseline:{home:0,away:0},entryClockMinute:6};
-const frame=(clock)=>({source:'zizobet',clock,ended:false,
+const frame=(clock)=>({source:'winbeast-feedconstruct',mappingVerified:true,scoreVerified:true,timelineComplete:true,correctionRevision:0,clock,phase:'first',ended:false,
  counts:{goal:1},teams:{goal:{home:1,away:0}},events:[],coverage:{}});
 let fixture={line_id:'line-interval',ticket_id:'ticket-interval',match_id:7001,
  live_contract:contract,provider_frame:frame(8),
