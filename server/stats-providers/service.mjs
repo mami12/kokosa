@@ -25,8 +25,8 @@ const refreshMs=10*60*1000;
 // Winbeast + FeedConstruct are the primary sports-evidence pair: FeedConstruct
 // supplies the chronology; Winbeast verifies fixture identity, score and state.
 // Do not use Zizobet Timeline/Dashboard as event-settlement evidence or fallback.
-// The ticket-scoped WB/FC poller and durable fixture mapping are still being wired;
-// legacy providers below must not be promoted to the new primary source.
+// The ticket-scoped WB/FC poller and durable fixture mapping are wired below.
+// Legacy providers remain display enrichment only, never chronology or settlement proof.
 const supplementalStats=['shotsOnTarget','fouls','shots','possession','corners','goalKicks','yellow','red','cards'];
 const requiredStats=['shotsOnTarget','fouls','shots'];
 const supplementalSnapshot=values=>Object.fromEntries(supplementalStats
@@ -1086,6 +1086,10 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     cards:{home:result?.cards_home??archivedStats.cards?.home??null,
       away:result?.cards_away??archivedStats.cards?.away??null}
    }:{};
+   // Reuse the latest ticket-scoped FeedConstruct statistics for live display.
+   // These are primary sporting-provider values, not Zizobet Dashboard counters.
+   const primarySportingCache=await read('winbeast-feedconstruct:'+id);
+   const primarySportingStats=primarySportingCache?.evidence?.statistics??{};
 
    if(primaryArchive.cards.home==null&&primaryArchive.cards.away==null&&
       ['home','away'].every(side=>primaryArchive.yellow[side]!=null&&primaryArchive.red[side]!=null))
@@ -1097,6 +1101,29 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
      if(entry.values[field].home!=null&&entry.values[field].away!=null)
       entry.sources[field]=archiveSource==='ADMIN'?'ADMIN':'winbeast-feedconstruct';
     }
+   }
+   const primaryStatFields={
+    shotsOnTarget:'shotsOnTarget',fouls:'fouls',corners:'corners',
+    yellow:'yellowCards',red:'redCards'
+   };
+   for(const [field,sourceField] of Object.entries(primaryStatFields)){
+    const value=primarySportingStats?.home?.[sourceField]!=null||primarySportingStats?.away?.[sourceField]!=null
+     ?{home:primarySportingStats?.home?.[sourceField]??null,away:primarySportingStats?.away?.[sourceField]??null}
+     :null;
+    if(value&&['home','away'].some(side=>value[side]!=null&&Number.isFinite(Number(value[side])))){
+     const current=entry.values[field]??{};
+     entry.values[field]={home:current.home??(value.home==null?null:Number(value.home)),
+      away:current.away??(value.away==null?null:Number(value.away))};
+     if(entry.values[field].home!=null&&entry.values[field].away!=null)
+      entry.sources[field]='winbeast-feedconstruct';
+    }
+   }
+   if(entry.values.yellow&&entry.values.red&&
+      ['home','away'].every(side=>entry.values.yellow[side]!=null&&entry.values.red[side]!=null)&&
+      !entry.values.cards){
+    entry.values.cards={home:Number(entry.values.yellow.home)+Number(entry.values.red.home),
+     away:Number(entry.values.yellow.away)+Number(entry.values.red.away)};
+    entry.sources.cards='winbeast-feedconstruct';
    }
    // Event actors are display enrichment only. They are not used as score,
    // chronology or financial verification evidence.
