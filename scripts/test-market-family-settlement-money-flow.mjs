@@ -262,7 +262,7 @@ try{
   if(item.expected==='PENDING')assert.equal(audit,undefined,'Pending quote must not create a settlement audit or wallet credit');
   else{
    assert.equal(audit.status,item.expected,'Audited financial decision: '+item.name);
-    assert.match(String(audit.source).toUpperCase(),/(?:^|\\+)(?:ADMIN|WINBEAST_FEEDCONSTRUCT)(?:\\+|$)/,'Settlement audit source records verified sporting evidence, not bookmaker event data');
+    assert.match(String(audit.source).toUpperCase(),/(?:^|\+)(?:ADMIN|WINBEAST_FEEDCONSTRUCT)(?:\+|$)/,'Settlement audit source records verified sporting evidence, not bookmaker event data');
   }
  }
  const wins=cases.filter(item=>item.expected==='WON').length;
