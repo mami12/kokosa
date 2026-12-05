@@ -12,7 +12,7 @@ The project subsequently evolved in several stages:
 
 1. **Sports-feed migration.** Zizobet supplies fixture discovery, the match board, bookmaker markets and odds. It is not used as a source of event chronology, live/final score verification or settlement evidence. Winbeast + FeedConstruct supply the sporting evidence described below.
 2. **Application and betting ledger.** The React client, login, users, tickets, bet placement, balance transactions, result recording, automatic settlement, manual review and admin/manager workflows became part of the same application.
-3. **Evidence-led settlement.** Sporting facts, Dashboard observations, provider coverage and financial settlement were separated. An aggregate counter is not treated as an invented list of individual incidents. A final count can prove a full-time total market without proving the time or order of each event.
+3. **Evidence-led settlement.** Live score, clock and event chronology are published from Winbeast + FeedConstruct. The old Zizobet Dashboard/Timeline archive is disabled for runtime evidence. An aggregate counter is never treated as an invented list of individual incidents.
 4. **Additional information sources.** Configured statistics providers are used to enrich or recover information where their fixtures, quotas and evidence satisfy the application's matching and verification rules. Different provider timelines are not blended into a synthetic chronology.
 5. **Casino and original game integrations.** The repository also contains wallet/finance services, casino administration, manager settings and original game clients/assets. These are separate from the Zizobet football feed.
 6. **Local operation and background delivery.** The backend supports PostgreSQL and the local-database mode, and the application includes Web Push notifications that are delivered by the server rather than depending on an open browser tab.
@@ -24,8 +24,8 @@ The current source of truth is the code on the active Git branch plus the protec
 | Path | Responsibility |
 |---|---|
 | `server/index.mjs` | Express application, Socket.IO delivery, startup/recovery coordination, background jobs and feed callbacks |
-| `server/zizobet-feed.mjs` | Zizobet fixture discovery, match-board data, bookmaker markets and odds; its Dashboard/Timeline data is not settlement evidence |
-| `server/zizobet/` | Zizobet transport, normalization, status, event collection, event reconciliation and watchdog policy |
+| `server/zizobet-feed.mjs` | Zizobet fixture discovery, match-board identity, bookmaker markets and odds only; sporting scores, clocks, statistics and events are stripped or ignored |
+| `server/zizobet/` | Zizobet transport and fixture/market normalization; legacy Dashboard/Timeline event helpers remain for compatibility tests but are disabled in the live feed |
 | `server/match-store.mjs` | In-memory match state, live score/clock/stat updates and match-list reads |
 | `server/odds-store.mjs` | Current in-memory odds state and odds history for the active process |
 | `server/ledger/` | Authentication, users, balances, tickets, betting, results, settlement, event evidence, admin APIs, push and durable sporting archives |
@@ -278,7 +278,7 @@ Chronology/clock regression suite (added with the current chronology repair):
 npm run test:zizobet-chronology
 ```
 
-This suite covers the per-match FIFO archive queue, minute/second/phase clock preservation, Dashboard observation stability, Timeline reconciliation and minute formatting. The all-match history regression is also part of the settlement GitHub Actions workflow and checks that all live fixtures enter the history archive.
+This is a legacy compatibility suite for retired Zizobet chronology helpers. It does not describe the live evidence path. Runtime chronology and score verification are covered by the Winbeast + FeedConstruct adapter, mapping, live-publisher and settlement regression tests.
 
 Before reporting a fix as complete:
 
