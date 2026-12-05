@@ -45,7 +45,7 @@ export async function ensureWindowsEnv({ rootDir = defaultRoot } = {}) {
 export function parseWindowsConfig(source, baseEnv = {}) {
   const saved = parseEnv(source);
   const env = {
-    NODE_ENV: 'production', PORT: '3000', SEED_DEFAULT_ACCOUNTS: 'false',
+    NODE_ENV: 'production', PORT: '3001', SEED_DEFAULT_ACCOUNTS: 'false',
     ...baseEnv, ...saved,
     DB_DRIVER: saved.DB_DRIVER ?? 'postgres',
   };
