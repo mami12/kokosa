@@ -84,12 +84,15 @@ assert.equal(gradeEventLine({
 }),null,'secondary provider timelines cannot grade legacy event contracts');
 let evidenceQueries=0;
 const evidenceStore=createEventEvidenceStore({runQuery:async()=>{
- evidenceQueries++;throw Error('secondary evidence must be rejected before storage');
+ evidenceQueries++;throw Error('non-sporting-source evidence must be rejected before storage');
 }});
+assert.equal(await evidenceStore.saveEventEvidence(999,{
+ source:'zizobet',events:[{type:'goal',team:'home',minute:20}]
+}),false,'Zizobet is not allowed to persist sporting event evidence');
 assert.equal(await evidenceStore.saveEventEvidence(999,{
  source:'aiscore',events:[{type:'goal',team:'home',minute:20}]
 }),false);
-assert.equal(evidenceQueries,0,'secondary evidence is not written to settlement evidence storage');
+assert.equal(evidenceQueries,0,'Zizobet and secondary evidence are not written to settlement evidence storage');
 
 // Offers that the operator does not use are rejected at the global ingest gate.
 for(const name of [
