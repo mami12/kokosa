@@ -538,10 +538,15 @@ export function LiveFeedProvider({ children }: { children: ReactNode }) {
         clockAt,
         phaseAt: info.feed_status_at ? new Date(info.feed_status_at).toISOString() : undefined,
         isSuspended: typeof info.has_open_odds === 'boolean' ? info.has_open_odds === false : undefined,
-        corners: cornersOf(info.stats),
-        cards: cardsOf(info.stats),
-        yellowCards:counterOf(info.stats,'yellow'),redCards:counterOf(info.stats,'red'),
-        shots:counterOf(info.stats,'shots'),shotsOnTarget:counterOf(info.stats,'shotsOnTarget'),fouls:counterOf(info.stats,'fouls'),
+        // Once Winbeast owns the dashboard, missing statistics are explicit
+        // unknowns and must clear any older Zizobet values in this browser.
+        corners: winbeastClock ? (counterOf(info.stats,'corners') ?? null) : cornersOf(info.stats),
+        cards: winbeastClock ? (cardsOf(info.stats) ?? null) : cardsOf(info.stats),
+        yellowCards:winbeastClock?(counterOf(info.stats,'yellow')??null):counterOf(info.stats,'yellow'),
+        redCards:winbeastClock?(counterOf(info.stats,'red')??null):counterOf(info.stats,'red'),
+        shots:winbeastClock?(counterOf(info.stats,'shots')??null):counterOf(info.stats,'shots'),
+        shotsOnTarget:winbeastClock?(counterOf(info.stats,'shotsOnTarget')??null):counterOf(info.stats,'shotsOnTarget'),
+        fouls:winbeastClock?(counterOf(info.stats,'fouls')??null):counterOf(info.stats,'fouls'),
         snapshotAt: at,
         updatedAt: info.updated_at ? new Date(info.updated_at).toISOString() : at,
       }) as LivePatch;
