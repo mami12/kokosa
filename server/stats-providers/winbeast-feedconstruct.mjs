@@ -18,11 +18,11 @@ const fetchJson = async (url, { request = fetch, signal, headers = {} } = {}) =>
   parseJson(await request(url, { method: 'GET', signal, headers: { accept: 'application/json', ...headers } }));
 
 const normalizeText = value => String(value ?? '').normalize('NFD')
-  .replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const normalizeMinute = value => {
   if (value == null || value === '') return null;
-  const label = String(value).trim().replace(/[’']/g, '+').replace(/\\s+/g, '');
-  const match = label.match(/^(\\d{1,3})(?:[+:](\\d{1,2}))?$/);
+  const label = String(value).trim().replace(/[’']/g, '+').replace(/\s+/g, '');
+  const match = label.match(/^(\d{1,3})(?:[+:](\d{1,2}))?$/);
   if (!match) return null;
   return match[2] ? `${Number(match[1])}+${Number(match[2])}` : String(Number(match[1]));
 };
@@ -47,7 +47,7 @@ export function providerEventRows(payload) {
 export function resolveProviderMapping(mapping, zizobetMatchId) {
   if (!mapping || mapping.verified !== true ||
       String(mapping.zizobetMatchId ?? '') !== String(zizobetMatchId) ||
-      !/^\\d+$/.test(String(mapping.winbeastMatchId ?? '')) ||
+      !/^\d+$/.test(String(mapping.winbeastMatchId ?? '')) ||
       !/^\\d+$/.test(String(mapping.feedConstructMatchId ?? ''))) return null;
   const names = [mapping.zizobetHome, mapping.winbeastHome, mapping.feedConstructHome,
     mapping.zizobetAway, mapping.winbeastAway, mapping.feedConstructAway].map(teamKey);
