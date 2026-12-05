@@ -68,7 +68,7 @@ assert.equal(gradeOfficialCornerPeriodContract({
 },conflict),null,'Verified period totals that do not reconcile to FT are a hard conflict');
 
 const legacy={
- ...result,statistics:{
+ ...result,source:'ZIZOBET',statistics:{
   cornerPeriods:{
    source:'ZIZOBET',
    firstHalf:{home:3,away:2},secondHalf:{home:4,away:2},fullTime:{home:7,away:4}
