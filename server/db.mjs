@@ -78,7 +78,13 @@ export async function upsertMatches(rows, chunkSize = 150) {
           when matches.feed_status_source='winbeast-feedconstruct' and matches.feed_status='FT' then 'ended'
           when matches.feed_status_source='winbeast-feedconstruct' and matches.feed_status='LIVE' then 'live'
           else excluded.status end,
-        raw             = excluded.raw,
+        raw             = case
+          when matches.feed_status_source='winbeast-feedconstruct'
+           and matches.raw->>'eventTimelineSource'='winbeast-feedconstruct'
+          then coalesce(excluded.raw,'{}'::jsonb) || jsonb_build_object(
+            'eventTimeline',matches.raw->'eventTimeline',
+            'eventTimelineSource','winbeast-feedconstruct')
+          else excluded.raw end,
         active          = true,
         listing_stale   = false,
         live_first_seen_at = case when excluded.service='LIVE' or (matches.feed_status_source='winbeast-feedconstruct' and matches.feed_status in ('LIVE','FT')) then coalesce(matches.live_first_seen_at,now()) else matches.live_first_seen_at end,
@@ -372,7 +378,9 @@ export async function applyMatchInfo(info) {
         odds_count    = coalesce($5, odds_count),
         stats         = coalesce($6::jsonb, stats),
         raw           = case when $14::jsonb is not null
-                         then jsonb_set(coalesce(raw,'{}'::jsonb),'{eventTimeline}',$14::jsonb,true)
+                         then coalesce(raw,'{}'::jsonb) || jsonb_build_object(
+                           'eventTimeline',$14::jsonb,
+                           'eventTimelineSource','winbeast-feedconstruct')
                          else raw end,
         match_time_ms = case when $11::boolean then $7::bigint else match_time_ms end,
         clock_at      = case when $11::boolean then now()      else clock_at end,
