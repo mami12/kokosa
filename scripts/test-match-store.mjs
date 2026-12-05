@@ -81,6 +81,23 @@ check('half-time phase changes reset a stale precise clock',halfTimeFrame.match_
 check('poll upsert keeps stats', afterPoll.stats?.[111]?.corners === 3);
 check('poll upsert keeps score_at', afterPoll.score_at instanceof Date);
 
+// A confirmed sporting-provider LIVE/FT state overrides a stale bookmaker
+// PREMATCH listing and survives subsequent fixture/odds refreshes.
+clockStore.clear();
+clockStore.upsert([mkRow({match_id:506,service:'PREMATCH',status:'scheduled'})]);
+clockStore.applyInfo({matchId:506,homeScore:1,awayScore:0,matchTimeMs:600000,
+ matchTimeHasSeconds:true,feedStatus:'LIVE',source:'WINBEAST_FEEDCONSTRUCT'});
+check('Winbeast + FeedConstruct promotes a stale PREMATCH row to LIVE',
+ clockStore.getById(506).service==='LIVE'&&clockStore.getById(506).status==='live');
+clockStore.upsert([mkRow({match_id:506,service:'PREMATCH',status:'scheduled'})]);
+check('bookmaker PREMATCH refresh cannot downgrade verified sporting LIVE status',
+ clockStore.getById(506).service==='LIVE'&&clockStore.getById(506).status==='live');
+clockStore.applyInfo({matchId:506,feedStatus:'FT',source:'WINBEAST_FEEDCONSTRUCT'});
+clockStore.upsert([mkRow({match_id:506,service:'PREMATCH',status:'scheduled'})]);
+check('verified sporting FT cannot be reopened by a bookmaker PREMATCH refresh',
+ clockStore.getById(506).service==='LIVE'&&clockStore.getById(506).status==='ended');
+
+
 // --- applyInfo semantics ---------------------------------------------------------
 store.applyInfo({ matchId: 1, stats: { 111: { corners: 4 } } }); // stats-only frame: no clock/score
 const statsOnly = store.getById(1);
