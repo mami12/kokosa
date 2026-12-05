@@ -34,7 +34,7 @@ export interface LivePatch {
   competitionOrder?: number;
   listingStale?: boolean;
   status?: Match['status'];
-  currentMinute?: number;
+  currentMinute?: number | null;
   /** seconds within the current minute (0-59), from the feed clock */
   currentSecond?: number;
   period?: string | null;
@@ -459,7 +459,7 @@ export function LiveFeedProvider({ children }: { children: ReactNode }) {
       const patches: Record<string, LivePatch> = {};
       for (const m of payload?.matches ?? []) {
         if (!m || m.id === undefined || m.id === null) continue;
-        const minute = optionalFeedNumber(m.minute);
+        const minute = m.minute === null ? null : optionalFeedNumber(m.minute);
         const home = optionalFeedNumber(m?.score?.home);
         const away = optionalFeedNumber(m?.score?.away);
         const snapshotAt=timestamp(m.snapshotAt ?? (payload as any).at)||Date.now();
@@ -474,7 +474,7 @@ export function LiveFeedProvider({ children }: { children: ReactNode }) {
           displayOrder: m.displayOrder, competitionOrder: m.competitionOrder, listingStale: m.listingStale,
           status: m.status === 'live' ? 'LIVE' : m.status === 'ended' ? 'ENDED' : undefined,
           currentMinute: minute,
-          currentSecond: optionalFeedNumber(m.currentSecond),
+          currentSecond: m.currentSecond === null ? null : optionalFeedNumber(m.currentSecond),
           marketCount: optionalFeedNumber(m.marketCount),
           period: m.phase,
           homeScore: home,
@@ -529,8 +529,8 @@ export function LiveFeedProvider({ children }: { children: ReactNode }) {
       const second = Number.isFinite(clock) ? Math.floor((clock % 60000) / 1000) : undefined;
       const patch = compact({
         status: /finish|ended|\bFT\b|after (?:match|penalt)/i.test(info.feed_status ?? '') ? 'ENDED' : undefined,
-        currentMinute: minute,
-        currentSecond: second,
+        currentMinute: winbeastClock && !Number.isFinite(clock) ? null : minute,
+        currentSecond: winbeastClock && !Number.isFinite(clock) ? null : second,
         period: info.period ?? info.feed_status ?? undefined,
         homeScore: info.home_score === null || info.home_score === undefined ? undefined : Number(info.home_score),
         awayScore: info.away_score === null || info.away_score === undefined ? undefined : Number(info.away_score),
