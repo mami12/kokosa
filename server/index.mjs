@@ -50,6 +50,7 @@ import { startPusher } from './pusher.mjs';
 import {startZizoFeed,isZizoId} from './zizobet-feed.mjs';
 import { startCollector, withOdds, buildMarkets, toDbOddsShape, statsFromRow } from './collector.mjs';
 import { liveClock } from './minute.mjs';
+import { resolveDisplayClock } from './live-clock-source.mjs';
 import { liveRiskReason, riskMinute } from './live-risk.mjs';
 import { liveRiskSettings, subscribeLiveRiskSettings } from './live-risk-settings.mjs';
 import { freshFeed, freshSocketHeaders } from './feed-sync.mjs';
@@ -742,11 +743,8 @@ async function broadcastOdds(changed) {
     // match-info-snapshot frames are rare
     const now = Date.now();
     const clock = row.service === 'LIVE' ? liveClock(row.start_at, now) : { minute: null, phase: 'pre' };
-    const feedMinute = Number.isFinite(row.match_time_ms)
-      ? Math.floor(Number(row.match_time_ms) / 60000) +
-        (row.clock_at ? Math.max(0, Math.floor((now - new Date(row.clock_at).getTime()) / 60000)) : 0)
-      : null;
-    const minute = feedMinute ?? clock.minute;
+    const clockSnapshot = resolveDisplayClock(row, now, clock.minute);
+    const minute = clockSnapshot.minute;
     const payload={
       matchId,
       at: new Date().toISOString(),
