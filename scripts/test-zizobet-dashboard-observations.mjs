@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
-const [feed,service,index,results]=await Promise.all([
+const [feed,service,index,results,push]=await Promise.all([
  readFile(new URL('../server/zizobet-feed.mjs',import.meta.url),'utf8'),
  readFile(new URL('../server/stats-providers/service.mjs',import.meta.url),'utf8'),
  readFile(new URL('../server/index.mjs',import.meta.url),'utf8'),
- readFile(new URL('../server/ledger/results.mjs',import.meta.url),'utf8')
+ readFile(new URL('../server/ledger/results.mjs',import.meta.url),'utf8'),
+ readFile(new URL('../server/ledger/web-push.mjs',import.meta.url),'utf8')
 ]);
 
 assert.match(feed,/historyEnabled=false/,'Zizobet history ingestion is disabled');
@@ -20,6 +21,7 @@ assert.match(index,/setSportingEvidencePublisher/,'the live match store receives
 assert.match(index,/source:'WINBEAST_FEEDCONSTRUCT'/,'live score and event frames are tagged with their true source');
 assert.match(index,/onDashboardObservation:\(\)=>\{\}/,'Zizobet cannot trigger push notifications or settlement');
 assert.match(index,/onHistoryConfirmed:\(\)=>\{\}/,'Zizobet history cannot trigger settlement');
+assert.match(push,/payload\?\.source!=='winbeast-feedconstruct'/,'push alerts accept only verified Winbeast + FeedConstruct events');
 assert.match(results,/export async function captureFinishedMatches\(\)\s*\{[\s\S]*?return 0;/,
  'legacy Zizobet final snapshots are not archived as results');
 
