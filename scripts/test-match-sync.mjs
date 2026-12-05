@@ -9,6 +9,7 @@ import { PGlite } from '@electric-sql/pglite';
 import * as db from '../server/db.mjs';
 import { SCHEMA_SQL } from '../server/schema.mjs';
 import * as store from '../server/match-store.mjs';
+import { mergeFeedInfo } from '../server/feed-info-merge.mjs';
 
 const source=readFileSync(new URL('../web/src/api/matchSync.ts',import.meta.url),'utf8');
 const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2020}}).outputText;
@@ -41,6 +42,51 @@ assert.equal(mergeMatchFacts({...goal,snapshotAt:at(8)},{...before,scoreAt:goal.
 assert.equal(mergeMatchFacts({...goal,phaseAt:at(4),period:'2H',snapshotAt:at(8)},{...before,phaseAt:at(4),period:'1H',snapshotAt:at(2)}).period,'2H','equal millisecond phase anchors use capture ordering');
 assert.equal(liveMatch({...before,status:'PREMATCH'},{...goal,status:'LIVE'}).status,'LIVE');
 assert.equal(mergeMatchFacts({...goal,isSuspended:true},{...before,isSuspended:false}).isSuspended,true,'old snapshots cannot reopen a match');
+
+const oldZizobetFrame={
+  source:'ZIZOBET_INFO',matchTimeMs:66*60000,homeScore:3,awayScore:1,
+  feedStatus:'LIVE',period:'2nd Half',
+  stats:{home:{fouls:99,corners:19},away:{fouls:77,corners:14}},
+  events:[{id:'z-old',type:'goal',team:'home',minute:66}],
+};
+const firstWinbeastFrame={
+  source:'WINBEAST_FEEDCONSTRUCT',matchTimeMs:58*60000+7*1000,
+  homeScore:4,awayScore:2,feedStatus:'LIVE',period:'2nd Half',
+  stats:{home:{fouls:12,corners:5},away:{fouls:9,corners:3}},
+  events:[{id:'fc-1',type:'goal',team:'home',minute:52,seconds:18}],
+};
+const winbeastOwnership=mergeFeedInfo(oldZizobetFrame,firstWinbeastFrame);
+assert.equal(winbeastOwnership.matchTimeMs,58*60000+7000);
+assert.deepEqual([winbeastOwnership.homeScore,winbeastOwnership.awayScore],[4,2]);
+assert.deepEqual(winbeastOwnership.stats.home,{fouls:12,corners:5});
+assert.deepEqual(winbeastOwnership.stats.away,{fouls:9,corners:3});
+assert.deepEqual(winbeastOwnership.events.map(event=>event.id),['fc-1'],
+  'the first Winbeast frame replaces old Zizobet incidents instead of mixing timelines');
+
+const bookmakerDeltaAfterWinbeast=mergeFeedInfo(winbeastOwnership,{
+  matchTimeMs:70*60000,homeScore:4,awayScore:1,period:'2nd Half',
+  feedStatus:'LIVE',stats:{home:{fouls:88,corners:18},away:{fouls:66,corners:12}},
+  events:[{id:'z-late',type:'goal',team:'away',minute:70}],
+  hasOpenOdds:true,enabledOddsCount:30,
+});
+assert.equal(bookmakerDeltaAfterWinbeast.source,'WINBEAST_FEEDCONSTRUCT');
+assert.equal(bookmakerDeltaAfterWinbeast.matchTimeMs,undefined,
+  'bookmaker clock values must not be replayed as fresh Winbeast clock');
+assert.equal(bookmakerDeltaAfterWinbeast.homeScore,undefined);
+assert.equal(bookmakerDeltaAfterWinbeast.stats,undefined);
+assert.equal(bookmakerDeltaAfterWinbeast.events,undefined);
+assert.equal(bookmakerDeltaAfterWinbeast.feedStatus,undefined);
+assert.equal(bookmakerDeltaAfterWinbeast.hasOpenOdds,true,
+  'bookmaker quote availability can still update after Winbeast takes dashboard ownership');
+
+const nextWinbeastFrame=mergeFeedInfo(bookmakerDeltaAfterWinbeast,{
+  source:'WINBEAST_FEEDCONSTRUCT',matchTimeMs:59*60000+10*1000,
+  homeScore:4,awayScore:2,feedStatus:'LIVE',period:'2nd Half',
+  stats:{home:{fouls:13,corners:5},away:{fouls:10,corners:3}},
+  events:[{id:'fc-1',type:'goal',team:'home',minute:52,seconds:18}]
+});
+assert.equal(nextWinbeastFrame.matchTimeMs,59*60000+10000);
+assert.deepEqual([nextWinbeastFrame.homeScore,nextWinbeastFrame.awayScore],[4,2]);
 
 const now=1700000000000;
 const row={match_id:7,home:'Home',away:'Away',service:'LIVE',start_at:new Date(now-150*60000),
