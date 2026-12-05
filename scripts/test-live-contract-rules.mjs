@@ -364,7 +364,7 @@ const extraTimeGoalFacts={...confirmedGoalFacts,count_home:0,count_away:1,home:0
  normal_home:0,normal_away:0,phase_ambiguous:false,nth_team:null,nth_minute:null,nth_same_time:null};
 const gradeNoRegulationGoal=async contract=>gradeStoredEventContract({
  id:'line-next-goal-extra-time',match_id:8,live_contract:contract
- },{home_score:0,away_score:1,corners_home:0,corners_away:0,cards_home:0,cards_away:0},
+ },{source:'WINBEAST_FEEDCONSTRUCT',home_score:0,away_score:1,corners_home:0,corners_away:0,cards_home:0,cards_away:0},
  {execute:async(sql,args)=>{
   assert.match(sql,/normal_ordered/);
   assert.match(sql,/phase_order/);
@@ -487,8 +487,8 @@ const gradeOffside=async(facts)=>gradeStoredEventContract({
 assert.equal(await gradeOffside(offsideFacts),null,
  'Offside markets are unsupported and Zizobet event facts cannot settle them');
 assert.equal(await gradeOffside({...offsideFacts,count_home:0,home:0,total:0,
- window_count:0,through_minute:17}),'LOST',
- 'A fully covered one-minute offside window with no event settles Under/Over correctly');
+ window_count:0,through_minute:17}),null,
+ 'Offside markets stay unsupported even when a legacy timeline proves no event');
 
 const oddFacts={...cornerFacts,window_count:3};
 const gradeOdd=async(facts)=>gradeStoredEventContract({
