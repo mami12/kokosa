@@ -71,7 +71,7 @@ jobs:
       - run: npm ci
       - run: node scripts/test-winbeast-feedconstruct-evidence.mjs
       - run: node --check server/ledger/sporting-provider-mapping.mjs && node --import ./scripts/fixtures/isolated-casino-env.mjs scripts/test-sporting-provider-mapping.mjs
-      - run: node --import ./scripts/fixtures/isolated-casino-env.mjs scripts/test-winbeast-feedconstruct-zizobet-reconciliation.mjs
+      # Winbeast + FeedConstruct is the complete primary evidence pair; no Zizobet timeline reconciliation.
       - run: node scripts/test-feed-delivery.mjs
       - run: npm run test:settlement-focused
       - run: node scripts/test-live-contract-backfill.mjs && node scripts/test-zizobet-watchdog.mjs
