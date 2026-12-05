@@ -538,7 +538,7 @@ export function gradeOfficialCornerPeriodContract(contract,result){
   const period=stats.periods?.[periodName];
   const periodSource=String(period?._evidence?.source??'').toUpperCase();
   if(!period||period._evidence?.confirmed!==true||
-     !['WINBEAST_FEEDCONSTRUCT_PERIOD_DELTA','WINBEAST_FT_MINUS_VERIFIED_HT','ADMIN'].includes(periodSource))return null;
+     !['WINBEAST_FEEDCONSTRUCT','WINBEAST_FT_MINUS_VERIFIED_HT','ADMIN'].includes(periodSource))return null;
   if(periodName==='secondHalf'&&periodSource!=='WINBEAST_FT_MINUS_VERIFIED_HT'&&periodSource!=='ADMIN')return null;
   const field=event==='corner'?'corners':event==='foul'?'fouls':
    event==='card'?(contract.cardColor==='yellow'?'yellow':
