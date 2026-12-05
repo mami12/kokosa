@@ -6,7 +6,7 @@
  * restart, and later (admin "settle") for matches that have long left the board.
  */
 import { query } from '../db.mjs';
-import {loadEventEvidence} from './event-evidence.mjs';
+import {loadEventEvidence,isVerifiedWinbeastFeedConstructEvidence} from './event-evidence.mjs';
 import { getMatches, getMatchById } from '../matches.mjs';
 import {matchSnapshots} from './match-snapshots.mjs';
 import {eventMarketRequirement} from './event-market-policy.mjs';
@@ -215,6 +215,51 @@ export async function archiveFinishedMatch(row) {
   return { recorded: result.rowCount > 0, inserted };
 }
 
+/**
+ * Persist a final score and counters only after the Winbeast/FeedConstruct
+ * identity, final status, score and FeedConstruct chronology have reconciled.
+ * Zizobet may have created an earlier provisional result row; this verified
+ * provider result replaces it, but never overwrites an admin correction or a
+ * result whose ticket settlement is already frozen.
+ */
+export async function storeWinbeastFeedConstructResult(matchId,evidence,{execute=query}={}){
+ const id=Number(matchId),score=evidence?.score??{},counts=evidence?.counts??{};
+ if(!Number.isSafeInteger(id)||id<=0||!isVerifiedWinbeastFeedConstructEvidence(evidence))
+  return {recorded:false,reason:'UNVERIFIED_WINBEAST_FEEDCONSTRUCT_EVIDENCE'};
+ const whole=value=>value!=null&&Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):null;
+ const home=whole(score.home),away=whole(score.away);
+ const cornersHome=whole(counts.corner?.home),cornersAway=whole(counts.corner?.away);
+ const cardsHome=whole(counts.card?.home),cardsAway=whole(counts.card?.away);
+ if(home===null||away===null||home!==evidence.events.filter(event=>event.type==='goal'&&event.team==='home').length||
+    away!==evidence.events.filter(event=>event.type==='goal'&&event.team==='away').length||
+    cornersHome===null||cornersAway===null||cardsHome===null||cardsAway===null)
+  return {recorded:false,reason:'FINAL_PROVIDER_COUNTERS_INCOMPLETE'};
+ const statistics={
+  goals:{home,away},corners:{home:cornersHome,away:cornersAway},
+  cards:{home:cardsHome,away:cardsAway},
+  yellow:counts.yellow??null,red:counts.red??null,
+  source:'WINBEAST_FEEDCONSTRUCT'
+ };
+ const result=await execute(`insert into app_match_result
+  (match_id,home_team,away_team,home_score,away_score,corners_home,corners_away,
+   cards_home,cards_away,statistics,source,finished_at)
+  values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,'WINBEAST_FEEDCONSTRUCT',now())
+  on conflict(match_id) do update set
+   home_team=excluded.home_team,away_team=excluded.away_team,
+   home_score=excluded.home_score,away_score=excluded.away_score,
+   corners_home=excluded.corners_home,corners_away=excluded.corners_away,
+   cards_home=excluded.cards_home,cards_away=excluded.cards_away,
+   statistics=excluded.statistics,source='WINBEAST_FEEDCONSTRUCT',
+   finished_at=excluded.finished_at
+  where app_match_result.source in ('FEED','ZIZOBET','RECOVERY','UNVERIFIED_LEGACY','WINBEAST_FEEDCONSTRUCT')
+    and app_match_result.settled_at is null
+  returning match_id,source,finished_at`,
+  [id,String(evidence.feedConstructMemberMap?.home?.name??evidence.events.find(event=>event.team==='home')?.teamName??'Home'),
+   String(evidence.feedConstructMemberMap?.away?.name??evidence.events.find(event=>event.team==='away')?.teamName??'Away'),
+   home,away,cornersHome,cornersAway,cardsHome,cardsAway,JSON.stringify(statistics)]);
+ return {recorded:(result.rowCount??result.rows?.length??0)>0,row:result.rows?.[0]??null};
+}
+
 /** Use the newest confirmed provider FT observation. A stale recovery
  * snapshot must never overwrite a more recent in-memory correction.
  */
@@ -346,7 +391,11 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
   const res = await execute('select * from app_match_result where match_id = $1', [Number(matchId)]);
   const result=res.rows[0];if(!result)return null;
   const source=String(result.source??'FEED').toUpperCase();
-  if(source==='RECOVERY')return null;
+  let primaryEvidence=null;
+  if(source==='WINBEAST_FEEDCONSTRUCT'){
+    try{primaryEvidence=await readEvidence(matchId);}catch{return null;}
+    if(!isVerifiedWinbeastFeedConstructEvidence(primaryEvidence))return null;
+  }else if(source==='RECOVERY')return null;
   if(source==='FEED'){
     const current=await getMatchById(Number(matchId));
     const snapshot=current?.raw?.provider?current:
@@ -356,14 +405,14 @@ export async function getResult(matchId,{execute=query,readEvidence=loadEventEvi
     // expose the canonical source to the settlement engine and audit trail.
     result.source='ZIZOBET';
     result._zizobetVerified=true;
-  }else if(source!=='ZIZOBET'&&source!=='ADMIN')return null;
+  }else if(source!=='ZIZOBET'&&source!=='ADMIN'&&source!=='WINBEAST_FEEDCONSTRUCT')return null;
   const review=(await execute('select payload from app_stat_review where match_id=$1',[Number(matchId)])).rows[0]?.payload;
   result.statistics_review=review??null;
   result.statistics_review_pending=process.env.STATS_PROVIDERS_ENABLED!=='false'&&!review;
   // The resolver uses secondary consensus only when the corresponding
   // Zizobet statistic is absent; Zizobet values and the final score stay primary.
   // Optional timeline storage must not stop ordinary result/statistics tickets.
-  try{result.event_evidence=await readEvidence(matchId);}catch(error){
+  try{result.event_evidence=primaryEvidence??await readEvidence(matchId);}catch(error){
     result.event_evidence=null;
     if(onEvidenceError)onEvidenceError(error);
     else if(Date.now()-evidenceWarningAt>60000){evidenceWarningAt=Date.now();console.warn('[settle] optional event evidence unavailable; event selections remain pending');}
