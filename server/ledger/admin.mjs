@@ -622,7 +622,7 @@ const listTickets = (scoped) =>
           left join app_match_event_coverage c
             on c.match_id=f.match_id and c.provider=f.provider and c.kind=f.kind
           where f.match_id=any($1::bigint[]) and f.active=true
-            and f.provider='zizobet'
+            and f.provider in ('zizobet','winbeast-feedconstruct')
             and f.kind in ('goal','corner','card','foul')
           order by f.match_id,f.minute,f.seconds nulls last,f.provider_event_id`,[matchIds])).rows;
         for(const row of facts){
@@ -636,6 +636,46 @@ const listTickets = (scoped) =>
             ownGoal:row.own_goal??null,phase:row.phase??null,
             canonicalEventId:row.canonical_event_id??null,verified:row.confirmed_at!=null
           });
+        }
+        // The newest WB+FC live frame is a display-only chronology until
+        // the final Zizobet reconciliation has confirmed its financial facts.
+        // Once final facts are present, those confirmed rows take precedence.
+        try{
+          const liveFrames=(await query(`select distinct on(match_id) match_id,payload,observed_at
+            from app_live_event_frame
+            where match_id=any($1::bigint[])
+              and payload->>'source'='winbeast-feedconstruct'
+            order by match_id,observed_at desc,id desc`,[matchIds])).rows;
+          for(const frameRow of liveFrames){
+            const id=String(frameRow.match_id);
+            let payload=frameRow.payload??{};
+            if(typeof payload==='string'){try{payload=JSON.parse(payload);}catch{payload={};}}
+            const current=eventsByMatch.get(id)??[];
+            if(!eventsByMatch.has(id))eventsByMatch.set(id,current);
+            for(const event of Array.isArray(payload.events)?payload.events:[]){
+              const eventId=String(event.id??'').trim(),type=String(event.type??'').toLowerCase();
+              const kind=type==='yellow_red'?'card':type;
+              const minute=Number(event.minute),added=Number(event.injury??0);
+              if(!eventId||!['goal','corner','card','foul'].includes(kind)||
+                 !['home','away'].includes(event.team)||
+                 !Number.isSafeInteger(minute)||minute<0||minute>130||
+                 !Number.isSafeInteger(added)||added<0||added>30)continue;
+              if(current.some(item=>item.provider==='winbeast-feedconstruct'&&item.id===eventId))continue;
+              current.push({
+                id:eventId,provider:'winbeast-feedconstruct',kind,team:String(event.team),
+                minute,addedMinute:added,
+                minuteLabel:added>0?`${minute}+${added}`:String(minute),
+                seconds:event.seconds==null?null:(minute+added)*60+Number(event.seconds),
+                playerName:event.player??null,cardColor:event.cardColor??null,
+                phase:event.phase??null,verified:false,displayOnly:true,
+                manualReviewReason:event.yellowRedCard===true?'YELLOW_RED_CARD_MANUAL_REVIEW':null,
+                observedAt:frameRow.observed_at??payload.observedAt??null
+              });
+            }
+          }
+        }catch(error){
+          // Older databases can predate the optional live-frame archive.
+          console.warn('[admin tickets] live WB+FC timeline unavailable:',error?.message??error);
         }
         const archived=(await query(`select z.match_id,z.provider_event_id,z.kind,z.team,z.minute,z.detail
           from app_zizobet_match_incident z
