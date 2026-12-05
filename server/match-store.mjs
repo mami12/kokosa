@@ -338,9 +338,19 @@ export function applyInfo(info) {
   if (!match) return null;
 
   const at = new Date();
-  const hasClock = Number.isFinite(info.matchTimeMs);
+  const incomingWinbeastClock = info.source === 'WINBEAST_FEEDCONSTRUCT' ||
+    String(info.clockSource ?? '').toLowerCase() === 'winbeast-feedconstruct';
+  const existingWinbeastClock = String(match.feed_status_source ?? '').toLowerCase() === 'winbeast-feedconstruct';
+  // Once Winbeast owns the match clock, later bookmaker frames may still refresh
+  // odds/stats, but they must never overwrite its elapsed time or phase.
+  const acceptClock = incomingWinbeastClock || !existingWinbeastClock;
+  const acceptProviderPhase = incomingWinbeastClock || !existingWinbeastClock;
+  const hasClock = acceptClock && Number.isFinite(info.matchTimeMs);
   const hasScore = Number.isFinite(info.homeScore) && Number.isFinite(info.awayScore);
-  if (hasClock || hasScore || info.feedStatus != null) { match.listing_stale = false; match.active = true; }
+  if (hasClock || hasScore || (acceptProviderPhase && info.feedStatus != null)) {
+    match.listing_stale = false;
+    match.active = true;
+  }
 
   if (hasScore) {
     match.home_score = info.homeScore;
@@ -348,7 +358,7 @@ export function applyInfo(info) {
     match.score_at = at;
   }
   if (Array.isArray(info.periodsScore) && info.periodsScore.length) match.periods_score = info.periodsScore;
-  if (typeof info.period === 'string' && info.period.trim()) match.phase = info.period.trim();
+  if (acceptProviderPhase && typeof info.period === 'string' && info.period.trim()) match.phase = info.period.trim();
   // The board's event list is the verified WBFC chronology. Never store a
   // bookmaker Dashboard/Timeline as a sporting event feed.
   if(info.source==='WINBEAST_FEEDCONSTRUCT'&&Array.isArray(info.events)){
@@ -356,18 +366,27 @@ export function applyInfo(info) {
   }
   if (Number.isFinite(info.enabledOddsCount)) match.odds_count = info.enabledOddsCount;
   if (info.stats && Object.keys(info.stats).length) match.stats = mergeTeamStats(match.stats,info.stats,{observedAt:at});
-  const preservePreciseClock=hasClock&&shouldPreservePreciseClock(match,info);
+  // If Winbeast is the first authoritative clock but has not supplied a
+  // clock value yet, discard any older kickoff/bookmaker-derived clock. A
+  // missing Winbeast time must display as unknown, never as our local estimate.
+  if (incomingWinbeastClock && !hasClock && !existingWinbeastClock) {
+    match.match_time_ms = null;
+    match.match_time_has_seconds = null;
+    match.clock_at = null;
+  }
+  const preservePreciseClock=hasClock&&existingWinbeastClock&&incomingWinbeastClock&&
+    shouldPreservePreciseClock(match,info);
   if (hasClock&&!preservePreciseClock) {
     match.match_time_ms = info.matchTimeMs;
     match.clock_at = info.providerClockAt && Number.isFinite(Date.parse(info.providerClockAt)) ? new Date(info.providerClockAt) : at;
   }
-  if (info.matchTimeHasSeconds===true) match.match_time_has_seconds=true;
+  if (hasClock&&info.matchTimeHasSeconds===true) match.match_time_has_seconds=true;
   else if(hasClock&&info.matchTimeHasSeconds===false&&!preservePreciseClock)
     match.match_time_has_seconds=false;
-  if (typeof info.feedStatus === 'string') {
+  if (acceptProviderPhase && typeof info.feedStatus === 'string') {
     match.feed_status = info.feedStatus;
     match.feed_status_at = at;
-    if(info.source==='WINBEAST_FEEDCONSTRUCT'){
+    if(incomingWinbeastClock){
       match.feed_status_source='winbeast-feedconstruct';
       const status=String(info.feedStatus).toUpperCase();
       if(status==='LIVE'||status==='FT'){
