@@ -33,6 +33,22 @@ assert.deepEqual(napoliLiveSnapshot.stats,{
 assert.deepEqual(buildWinbeastDashboardSnapshot({
  status:'LIVE',stage:'1',score:'0-1'
 }).score,{home:0,away:1});
+const napoliDualSourceEvidence=buildDualSourceEvidence({
+ mappingVerified:true,
+ winbeast:{
+  status:'LIVE',stage:'Half 1',
+  score:{home:'',away:''},
+  statistics:{
+   clock:{match_time:'18:24',period:'1'},
+   total_score:{home:0,away:1},
+   home:{corners:2,yellowCards:0},away:{corners:1,yellowCards:1}
+  }
+ },
+ feedConstruct:null
+});
+assert.deepEqual(napoliDualSourceEvidence.score,{home:0,away:1});
+assert.deepEqual(napoliDualSourceEvidence.dashboard.score,{home:0,away:1});
+assert.equal(napoliDualSourceEvidence.dashboard.matchStatus,'LIVE');
 assert.equal(parseWinbeastClock('00:50:17').minutes,50+17/60);
 assert.equal(parseWinbeastClock('01:32:05').minutes,92+5/60);
 assert.equal(parseWinbeastClock('50').minutes,50);
