@@ -969,11 +969,15 @@ async function gradeSingleEventProvider(line,result,{execute,provider='zizobet'}
  // Each provider's timeline must reconcile to its own final counters. The
  // primary Winbeast + FeedConstruct path is checked against its verified
  // result and complete event chronology; legacy sources cannot authorize grading.
+ const providerCounts= c.event==='card'&&normalTimeOnly
+  ?[Number(data.normal_home),Number(data.normal_away)]
+  :[Number(data.home),Number(data.away)];
  const providerCountsMatch=finalCounts
-  ? Number(data.home)===Number(expectedTotals[0])&&Number(data.away)===Number(expectedTotals[1])
-  // A verified complete FT frame already reconciled its event rows to the
-  // same provider's own counters during ingestion. Do not require those
-  // counters to be copied a second time into app_match_result.
+  ? providerCounts[0]===Number(expectedTotals[0])&&providerCounts[1]===Number(expectedTotals[1])
+  // Normal-time card markets reconcile to normal-time counts even when the
+  // archived sporting timeline also contains extra-time incidents.
+  // A verified complete FT frame already reconciled its own event set during
+  // ingestion; when final counters are absent, coverage completeness is enough.
   : data.complete===true;
  // A complete sporting chronology must agree with the stored WBFC final
  // counters before ANY positive/negative event contract can move the wallet.
