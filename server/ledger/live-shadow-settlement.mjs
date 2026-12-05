@@ -14,7 +14,7 @@ export const LIVE_PREVIEW_ROWS_SQL=
  'order by l.match_id,l.id limit $1';
 /** Preview only: no financial writes happen in this function.
  * A separate verified writer may promote ONLY first/next/race counter proofs
- * after a second independent Zizobet observation; all other proposals are
+ * after a second independent Winbeast + FeedConstruct observation; all other proposals are
  * diagnostic and still require their own confirmed incident history.
  */
 export async function createLiveSettlementPreviews({
