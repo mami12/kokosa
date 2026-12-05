@@ -13,7 +13,7 @@ const result={
     corners:{home:3,away:2},
     yellow:{home:1,away:0},red:{home:0,away:0},cards:{home:1,away:0},
     fouls:{home:4,away:5},
-    _evidence:{source:'WINBEAST_FEEDCONSTRUCT_PERIOD_DELTA',confirmed:true,confirmedAt:'2026-12-02T00:00:00Z'}
+    _evidence:{source:'WINBEAST_FEEDCONSTRUCT',confirmed:true,confirmedAt:'2026-12-02T00:00:00Z'}
    },
    secondHalf:{
     corners:{home:4,away:2},
@@ -28,7 +28,7 @@ const result={
 
 assert.equal(gradeOfficialCornerPeriodContract({
  kind:'half-total',event:'corner',half:1,choice:'over',threshold:4.5
-},result),'WON','Dashboard HT corners 3–2 settle the first-half total');
+},result),'WON','Verified Winbeast + FeedConstruct HT corners 3–2 settle the first-half total');
 assert.equal(gradeOfficialCornerPeriodContract({
  kind:'half-total',event:'corner',half:2,choice:'under',threshold:6.5
 },result),'WON','FT minus verified HT gives second-half corners 4–2');
@@ -79,4 +79,4 @@ assert.equal(gradeOfficialCornerPeriodContract({
  kind:'half-total',event:'corner',half:1,choice:'over',threshold:4.5
 },legacy),undefined,'legacy Zizobet cornerPeriods are not financial evidence');
 
-console.log('PASS Dashboard-derived HT/2H corners, cards, fouls, conflict and legacy period grading');
+console.log('PASS Winbeast + FeedConstruct HT/2H corners, cards, fouls, conflicts and legacy rejection');
