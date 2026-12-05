@@ -114,7 +114,7 @@ export const ticketIncidentEndpoints=Object.freeze({
  }
 });
 export function createStatsService({runQuery=query,env=process.env,request=fetch,now=Date.now,setTimeoutFn=setTimeout,clearTimeoutFn=clearTimeout,saveEvidence,persistGoalFacts,persistTimedFacts,storeVerifiedResult,loadMatch,loadSnapshots,getWatchIds,getEventWatchIds}={}){
- let initFlight,busy=false,active=0;const offers=new Map(),inflight=new Map();
+ let initFlight,busy=false,active=0;let sportingEvidencePublisher=async()=>{};const offers=new Map(),inflight=new Map();
  const viewed=new Map(),observed=new Map(),urgent=new Set();
  const realtime=()=>env.STATS_REALTIME_ENABLED!=='false';
  const refreshFor=row=>supplementalRefreshMs(row,env,now());
@@ -644,6 +644,17 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
     committedAt:previous.committedAt??null
    };
    await write(key,cache);
+   // Publish verified Winbeast score/status and FeedConstruct chronology to
+   // the live match store. Zizobet remains fixture/market/odds only.
+   if(evidence.mappingVerified===true&&evidence.scoreVerified===true&&
+      ['LIVE','FINISHED'].includes(evidence.matchStatus)){
+    try{await sportingEvidencePublisher(row,evidence);}
+    catch(error){health.providers.winbeastFeedConstruct={
+     ...(health.providers.winbeastFeedConstruct??{}),
+     publishError:/^SPORTING_[A-Z0-9_]+$/.test(String(error?.message??''))?
+      String(error.message):'SPORTING_EVIDENCE_PUBLISH_FAILED'
+    };}
+   }
    health.providers.winbeastFeedConstruct={
     ...(health.providers.winbeastFeedConstruct??{}),
     lastRequestAt:evidence.observedAt,lastSuccessAt:evidence.observedAt,
@@ -1553,7 +1564,7 @@ export function createStatsService({runQuery=query,env=process.env,request=fetch
    }
   }catch{health.lastError='STATS_UNAVAILABLE';}finally{busy=false;}
  }
- return {warm,warmFinalPending,observeMatch,observeDashboardIncident,warmStatistics,displayStatistics,displayGoalIntervalStats,displayScorers,recoverHistoricalMatch,update,tick,enabled,health:()=>({...health,enabled:enabled(),observedMatches:observed.size,urgentMatches:urgent.size,cachedMatches:offers.size,cachedStatistics:displayCache.size,refreshIntervalMs:realtime()?Number(env.STATS_LIVE_REFRESH_MS)||30000:refreshMs}),allows(id,market){
+ return {warm,warmFinalPending,observeMatch,observeDashboardIncident,warmStatistics,displayStatistics,displayGoalIntervalStats,displayScorers,recoverHistoricalMatch,update,tick,enabled,setSportingEvidencePublisher(fn){sportingEvidencePublisher=typeof fn==='function'?fn:async()=>{};},health:()=>({...health,enabled:enabled(),observedMatches:observed.size,urgentMatches:urgent.size,cachedMatches:offers.size,cachedStatistics:displayCache.size,refreshIntervalMs:realtime()?Number(env.STATS_LIVE_REFRESH_MS)||30000:refreshMs}),allows(id,market){
   if(!enabled())return false;const s=offers.get(String(id));if(!s?.offer||s.expires<=now())return false;
   const name=String(market.market_name??market.name??'');
   if(!supportedContract(market)||!eventSelectionSupported(market))return false;
