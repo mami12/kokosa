@@ -1867,7 +1867,7 @@ export function gradeAtVerifiedHalfTime(line,half){
   const teams={goal:{home,away},corner:pair(halfStatistics.corners),
    card:cards,yellowCard:yellow,redCard:red,foul:pair(halfStatistics.fouls)};
   status=gradeFromAcceptedCounters(line.live_contract,{
-   source:'ZIZOBET',clock:45,phase:'halftime',halfTimeConfirmed:true,
+   source:'WINBEAST_FEEDCONSTRUCT',clock:45,phase:'halftime',halfTimeConfirmed:true,
    teams,cardColorsVerified:Boolean(yellow&&red),ended:false
   });
  }else status=gradeLine(line,result);
@@ -1887,12 +1887,12 @@ export async function settleVerifiedHalftimes({
  runQuery=query,update=updatePendingLine,recalc=recalcTicket
 }={}){
  const rows=await nextHalfTimeLines(runQuery,[
-  'select l.*,t.placed_at,h.home_team,h.away_team,h.half_home_score,h.half_away_score,h.statistics,h.confirmed_at,h.first_seen_at,h.source as halftime_source,h.evidence as halftime_evidence',
+  'select l.*,t.placed_at,h.home_team,h.away_team,h.half_home_score,h.half_away_score,h.statistics,h.confirmed_at,h.signature_first_seen_at,h.source as halftime_source,h.evidence as halftime_evidence',
   'from app_ticket_line l',
   'join app_ticket t on t.id=l.ticket_id',
   'join app_match_half_result h on h.match_id=l.match_id',
-  "where l.status='PENDING' and t.status='PENDING' and h.source in ('ZIZOBET','ZIZOBET_DASHBOARD') and h.confirmed_at is not null and t.placed_at < h.first_seen_at",
-  "and ((h.source='ZIZOBET' and exists(select 1 from app_match_snapshot s where s.match_id=h.match_id and s.snapshot->'raw'->>'provider'='ZIZOBET' and s.snapshot->'periods_score'->0->>'t1'=h.half_home_score::text and s.snapshot->'periods_score'->0->>'t2'=h.half_away_score::text)) or (h.source='ZIZOBET_DASHBOARD' and h.evidence->>'source'='zizobet-dashboard'))",
+  "where l.status='PENDING' and t.status='PENDING' and h.source='WINBEAST_FEEDCONSTRUCT' and h.confirmed_at is not null and h.confirmed_at>=h.signature_first_seen_at+interval '5 minutes' and t.placed_at<h.signature_first_seen_at",
+  "and h.evidence->>'source'='winbeast-feedconstruct' and h.evidence->>'identityVerified'='true' and h.evidence->>'scoreVerified'='true' and h.evidence->>'timelineComplete'='true'",
   'and not exists(select 1 from app_settlement_override o where o.line_id=l.id)'
  ].join(' '),5000);
  const proposals=[],unresolved=[];let held=0;
@@ -1902,14 +1902,14 @@ export async function settleVerifiedHalftimes({
   if(isCardSettlementMarket(line)&&!yellowRedReviewByMatch.has(matchKey))
    yellowRedReviewByMatch.set(matchKey,await matchHasYellowRedCardTimelineMarker(line.match_id,runQuery));
   if(isCardSettlementMarket(line)&&yellowRedReviewByMatch.get(matchKey)){
-   unresolved.push({line,result:{...line,source:'ZIZOBET',_yellowRedCardManualReview:true}});
+   unresolved.push({line,result:{...line,source:'WINBEAST_FEEDCONSTRUCT',_yellowRedCardManualReview:true}});
    held++;continue;
   }
   const status=gradeAtVerifiedHalfTime(line,line);
   if(!status){held++;continue;}
-  const auditResult={...line,source:'ZIZOBET',
+  const auditResult={...line,source:'WINBEAST_FEEDCONSTRUCT',
    _halfTimeEvidenceSource:String(line.halftime_source??'ZIZOBET'),
-   _halfTimeEvidenceFirstSeenAt:line.first_seen_at??null,
+   _halfTimeEvidenceFirstSeenAt:line.signature_first_seen_at??null,
    _halfTimeEvidenceConfirmedAt:line.confirmed_at??null,
    _halfTimeEvidence:line.halftime_evidence??null};
   proposals.push({lineId:line.id,ticketId:line.ticket_id,status,
@@ -2246,7 +2246,7 @@ export async function settleMatch(matchId) {
       // The saved baseline is the score immediately before the shootout (which
       // may be after 120 minutes). Validate it against the untouched provider
       // result, never the projected 90-minute settlement score.
-      const baselineMatches=source!=='ZIZOBET'||
+      const baselineMatches=source!=='WINBEAST_FEEDCONSTRUCT'||
         (penaltyShootout?.base_home_score!=null&&penaltyShootout?.base_away_score!=null&&
          Number(penaltyShootout.base_home_score)===Number(originalResult?.home_score)&&
          Number(penaltyShootout.base_away_score)===Number(originalResult?.away_score));
@@ -2595,11 +2595,14 @@ export async function settleAll({onProgress=()=>{}}={}) {
   // Zizobet may still archive candidate final snapshots for operational
   // visibility, but they are never read as financial verification evidence.
   const halfTime={examined:0,recorded:0,confirmed:0};
-  const atHalfTime={examined:0,graded:0,held:0,closed:[]};
+  let atHalfTime={examined:0,graded:0,held:0,closed:[]};
   let captured=0;
   try{captured=await captureFinishedMatches();}
   catch(error){console.error('[settle] fixture result candidate capture failed:',error.message);}
   progress('finished fixture candidates captured');
+  try{atHalfTime=await settleVerifiedHalftimes();}
+  catch(error){console.warn('[settle] verified Winbeast + FeedConstruct HT settlement failed:',error?.message);}
+  progress('Winbeast + FeedConstruct halftime settlement checked');
   const dashboardPenalty={examined:0,stored:0,refused:0,legacyRecovered:0};
   const dashboardFinal={examined:0,confirmed:0,conflicts:0};
   const dashboardHalfTime={examined:0,recorded:0,confirmed:0};
