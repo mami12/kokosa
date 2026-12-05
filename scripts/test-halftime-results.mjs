@@ -62,7 +62,9 @@ assert.equal(extractConfirmedHalfTimeCandidate({...live,feed_status:'2H',
 assert.equal(extractConfirmedHalfTimeCandidate({...live,feed_status:'FT',
  home_score:3,away_score:1}),null,'an FT snapshot cannot be backdated as the HT transition');
 const half={home_team:'Red FC',away_team:'Blue FC',half_home_score:2,
- half_away_score:1,confirmed_at:'2026-11-11T20:46:00Z',statistics:withStats.statistics};
+ half_away_score:1,confirmed_at:'2026-11-11T20:46:00Z',statistics:withStats.statistics,
+ evidence:{source:'winbeast-feedconstruct',identityVerified:true,scoreVerified:true,
+  timelineComplete:true,cardsReconciled:true,hasYellowRed:false}};
 const pick=(market_name,outcome_name,opts={})=>({
  market_name,outcome_name,outcome_key:outcome_name,period:1,
  line:'',...opts
