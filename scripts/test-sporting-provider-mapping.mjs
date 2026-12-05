@@ -122,6 +122,29 @@ assert.equal((await loadWinbeastFeedConstructMapping(900,{execute})).feedConstru
 assert.equal(await deleteWinbeastFeedConstructMapping(900,{execute}),true);
 assert.equal(await loadWinbeastFeedConstructMapping(900,{execute}),null);
 
+// Dashboard fixture discovery also accepts Winbeast epoch kickoffs and
+// common club prefixes. This lookup is independent of the FeedConstruct map.
+const napoliRow={
+ match_id:901,home:'Napoli',away:'Lecce',
+ start_at:'2026-12-05T12:00:00.000Z',service:'LIVE'
+};
+const napoliWinbeast={
+ id:987654,status:1,start_time:Math.floor(Date.parse(napoliRow.start_at)/1000),
+ stage:'1',competitors:{
+  home:{name:'SSC Napoli'},away:{name:'US Lecce'}
+ },
+ statistics:{clock:{match_time:'18:24'},total_score:{home:0,away:1},
+  home:{corners:2,yellowCards:0},away:{corners:1,yellowCards:1}}
+};
+const discoveredNapoli=await findWinbeastMatchForFixture(napoliRow,{
+ request:async url=>{
+  assert.ok(url.startsWith('https://sports.winbeast.com/api/v2/matches?'));
+  return {ok:true,status:200,json:async()=>({matches:[napoliWinbeast]})};
+ }
+});
+assert.equal(discoveredNapoli.id,987654);
+assert.equal(discoveredNapoli.status,'LIVE');
+
 // No provider IDs are entered by an administrator. The worker discovers a
 // unique Winbeast fixture by teams/kickoff, then joins FeedConstruct by the
 // shared externalId/URN and verifies member IDs and home/away orientation.
