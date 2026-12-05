@@ -1,7 +1,9 @@
 import {query} from '../db.mjs';
 import {
-  fetchWinbeastMatch,fetchFeedConstructEvidence,resolveFeedConstructMemberMap
+ fetchWinbeastMatchList,fetchFeedConstructMatchList,fetchWinbeastMatch,
+ fetchFeedConstructMatch,providerMatchRows,resolveFeedConstructMemberMap
 } from '../stats-providers/winbeast-feedconstruct.mjs';
+import {uniqueFixture} from '../stats-providers/adapters.mjs';
 
 export const SPORTING_PROVIDER_MAPPING_SQL=String.raw`
 create table if not exists app_sporting_provider_mapping (
@@ -32,15 +34,57 @@ const json=value=>{
 const validId=value=>/^\d+$/.test(String(value??'').trim());
 const kickoffOf=value=>Date.parse(value??'');
 const extractStart=match=>match?.start_time??match?.startTime??match?.start_date??
- match?.startDate??match?.kickoff??match?.date??null;
+ match?.startDate??match?.kickoff??match?.date??match?.start??null;
+const commonMatchId=value=>{
+ const match=String(value??'').trim().match(/^(?:bc:match:)?(\d+)$/);
+ return match?.[1]??null;
+};
+const teamNames=match=>{
+ const competitors=match?.competitors;
+ const list=Array.isArray(competitors)?competitors:[];
+ const home=competitors?.home??list.find(item=>item?.homeAway==='home'||item?.side==='home');
+ const away=competitors?.away??list.find(item=>item?.homeAway==='away'||item?.side==='away');
+ return {
+  home:home?.name??home?.team?.name??match?.homeTeam?.name??match?.homeTeamName??match?.home?.name??match?.home,
+  away:away?.name??away?.team?.name??match?.awayTeam?.name??match?.awayTeamName??match?.away?.name??match?.away
+ };
+};
+const normalizeWinbeastCandidate=match=>{
+ const teams=teamNames(match);
+ return {
+  id:match?.id??match?.matchId??match?.match_id,
+  home:teams.home,away:teams.away,start:extractStart(match),
+  competition:match?.competition?.name??match?.tournament?.name??match?.competition_name,
+  country:match?.country?.name??match?.region?.name??match?.country_name,
+  raw:match
+ };
+};
+const normalizeFeedConstructCandidate=match=>{
+ const members=Array.isArray(match?.matchMembers)?match.matchMembers:[];
+ const reversed=match?.competition?.matchMemberReversed;
+ if(reversed!==true&&reversed!==false)return null;
+ const side1=members.find(member=>Number(member?.side)===1);
+ const side2=members.find(member=>Number(member?.side)===2);
+ const home=reversed?side2:side1,away=reversed?side1:side2;
+ const teams=teamNames(match);
+ return {
+  id:match?.id??match?.matchId??match?.match_id,
+  externalId:commonMatchId(match?.externalId??match?.external_id??match?.externalMatchId),
+  home:home?.team?.name??home?.name??teams.home,
+  away:away?.team?.name??away?.name??teams.away,
+  start:extractStart(match),
+  raw:match
+ };
+};
 const buildMapping=(matchId,winbeastMatchId,feedConstructMatchId,winbeast,feedConstruct,memberMap)=>({
- version:2,
+ version:3,
  kokosaMatchId:String(matchId),
  winbeastMatchId:String(winbeastMatchId),
  feedConstructMatchId:String(feedConstructMatchId),
  commonMatchUrnId:memberMap.commonMatchUrnId,
  verified:true,
  homeOrientationVerified:true,
+ mappingMethod:'AUTOMATIC_SHARED_MATCH_URN',
  home:{
   winbeast:String(winbeast.competitors.home.name),
   feedConstruct:String(memberMap.home.name),
@@ -61,33 +105,18 @@ const buildMapping=(matchId,winbeastMatchId,feedConstructMatchId,winbeast,feedCo
  },
  verifiedAt:new Date().toISOString()
 });
-export async function registerWinbeastFeedConstructMapping(matchId,input,{
- execute=query,request=fetch,actorId=null,
- winbeastHeaders={},feedConstructHeaders={}
+async function persistMapping(matchId,winbeastMatchId,feedConstructMatchId,winbeast,feedConstruct,{
+ execute=query,actorId=null
 }={}){
- const id=Number(matchId),winbeastMatchId=String(input?.winbeastMatchId??'').trim(),
-  feedConstructMatchId=String(input?.feedConstructMatchId??'').trim();
- if(!Number.isSafeInteger(id)||id<=0||!validId(winbeastMatchId)||!validId(feedConstructMatchId))
-  throw Object.assign(new Error('SPORTING_MAPPING_INVALID_IDS'),{status:400});
- // The administrator selected the Kokosa fixture explicitly. Provider identity
- // is verified ONLY between Winbeast and FeedConstruct: common URN, competitor
- // IDs, member IDs, side orientation and provider kickoff agreement.
- const [winbeast,feedConstructEvidence]=await Promise.all([
-  fetchWinbeastMatch(winbeastMatchId,{request,headers:winbeastHeaders}),
-  fetchFeedConstructEvidence(feedConstructMatchId,{request,headers:feedConstructHeaders})
- ]);
- const feedConstruct=feedConstructEvidence.match;
- const memberMap=resolveFeedConstructMemberMap({
-  winbeastMatch:winbeast,feedConstructMatch:feedConstruct
- });
+ const memberMap=resolveFeedConstructMemberMap({winbeastMatch,feedConstructMatch:feedConstruct});
  if(!memberMap.verified)
   throw Object.assign(new Error('SPORTING_MAPPING_PROVIDER_IDENTITY_'+memberMap.reason),{status:409});
  const winbeastKickoff=kickoffOf(extractStart(winbeast));
  const feedConstructKickoff=kickoffOf(extractStart(feedConstruct));
- if(Number.isFinite(winbeastKickoff)&&Number.isFinite(feedConstructKickoff)&&
+ if(!Number.isFinite(winbeastKickoff)||!Number.isFinite(feedConstructKickoff)||
     Math.abs(winbeastKickoff-feedConstructKickoff)>6*60*60*1000)
   throw Object.assign(new Error('SPORTING_MAPPING_PROVIDER_KICKOFF_MISMATCH'),{status:409});
- const mapping=buildMapping(id,winbeastMatchId,feedConstructMatchId,winbeast,feedConstruct,memberMap);
+ const mapping=buildMapping(matchId,winbeastMatchId,feedConstructMatchId,winbeast,feedConstruct,memberMap);
  await ensureSportingProviderMappingSchema(execute);
  const result=await execute(`insert into app_sporting_provider_mapping
   (match_id,winbeast_match_id,feedconstruct_match_id,mapping,verified,verified_at,created_by,updated_at)
@@ -99,31 +128,101 @@ export async function registerWinbeastFeedConstructMapping(matchId,input,{
    created_by=coalesce(excluded.created_by,app_sporting_provider_mapping.created_by),
    updated_at=now()
   returning match_id,winbeast_match_id,feedconstruct_match_id,mapping,verified,verified_at`,
-  [id,winbeastMatchId,feedConstructMatchId,JSON.stringify(mapping),actorId]);
- return result.rows[0]??{match_id:id,...mapping,verified:true};
+  [Number(matchId),String(winbeastMatchId),String(feedConstructMatchId),JSON.stringify(mapping),actorId]);
+ return result.rows[0]??{match_id:Number(matchId),...mapping,verified:true};
 }
-export async function loadWinbeastFeedConstructMapping(matchId,{execute=query}={}){
+
+/** Explicit ID registration remains an internal helper for tests and controlled recovery. */
+export async function registerWinbeastFeedConstructMapping(matchId,input,{
+ execute=query,request=fetch,actorId=null,winbeastHeaders={},feedConstructHeaders={}
+}={}){
+ const id=Number(matchId),winbeastMatchId=String(input?.winbeastMatchId??'').trim(),
+  feedConstructMatchId=String(input?.feedConstructMatchId??'').trim();
+ if(!Number.isSafeInteger(id)||id<=0||!validId(winbeastMatchId)||!validId(feedConstructMatchId))
+  throw Object.assign(new Error('SPORTING_MAPPING_INVALID_IDS'),{status:400});
+ const [winbeast,feedConstruct]=await Promise.all([
+  fetchWinbeastMatch(winbeastMatchId,{request,headers:winbeastHeaders}),
+  fetchFeedConstructMatch(feedConstructMatchId,{request,headers:feedConstructHeaders})
+ ]);
+ return persistMapping(id,winbeastMatchId,feedConstructMatchId,winbeast,feedConstruct,{execute,actorId});
+}
+
+let listCache={expiresAt:0,winbeast:null,feedConstruct:null,flight:null};
+async function providerLists({request=fetch,winbeastHeaders={},feedConstructHeaders={},now=Date.now}={}){
+ if(listCache.expiresAt>now()&&listCache.winbeast&&listCache.feedConstruct)
+  return {winbeast:listCache.winbeast,feedConstruct:listCache.feedConstruct};
+ if(listCache.flight)return listCache.flight;
+ const flight=Promise.all([
+  fetchWinbeastMatchList({request,headers:winbeastHeaders}),
+  fetchFeedConstructMatchList({request,headers:feedConstructHeaders})
+ ]).then(([winbeast,feedConstruct])=>{
+  listCache={expiresAt:now()+30000,winbeast,feedConstruct,flight:null};
+  return listCache;
+ }).catch(error=>{listCache={expiresAt:0,winbeast:null,feedConstruct:null,flight:null};throw error;});
+ listCache.flight=flight;
+ return flight;
+}
+async function discoverAndPersist(matchId,row,{
+ execute=query,request=fetch,winbeastHeaders={},feedConstructHeaders={},now=Date.now
+}={}){
+ if(!row?.home||!row?.away||!Number.isFinite(Date.parse(row.start_at??row.startAt??'')))return null;
+ const lists=await providerLists({request,winbeastHeaders,feedConstructHeaders,now});
+ const winbeastCandidates=providerMatchRows(lists.winbeast).map(normalizeWinbeastCandidate)
+  .filter(candidate=>candidate.id!=null&&candidate.home&&candidate.away&&candidate.start);
+ const selectedWinbeast=uniqueFixture(row,winbeastCandidates);
+ if(!selectedWinbeast)return null;
+ const winbeastId=String(selectedWinbeast.id);
+ const winbeast=await fetchWinbeastMatch(winbeastId,{request,headers:winbeastHeaders});
+ const commonId=commonMatchId(winbeast?.urn_id);
+ if(!commonId)return null;
+ const kickoff=kickoffOf(extractStart(winbeast));
+ const feedCandidates=providerMatchRows(lists.feedConstruct).map(normalizeFeedConstructCandidate)
+  .filter(candidate=>candidate&&candidate.id!=null&&candidate.externalId===commonId&&
+   candidate.home&&candidate.away&&candidate.start&&
+   Number.isFinite(kickoffOf(candidate.start))&&Number.isFinite(kickoff)&&
+   Math.abs(kickoffOf(candidate.start)-kickoff)<=6*60*60*1000);
+ if(feedCandidates.length!==1)return null;
+ const feedConstructId=String(feedCandidates[0].id);
+ const feedConstruct=await fetchFeedConstructMatch(feedConstructId,{request,headers:feedConstructHeaders});
+ return persistMapping(matchId,winbeastId,feedConstructId,winbeast,feedConstruct,{execute});
+}
+
+export async function loadWinbeastFeedConstructMapping(matchId,{
+ execute=query,loadMatch=null,request=fetch,winbeastHeaders={},feedConstructHeaders={},now=Date.now
+}={}){
  const id=Number(matchId);
  if(!Number.isSafeInteger(id)||id<=0)return null;
  await ensureSportingProviderMappingSchema(execute);
  const row=(await execute(
-  'select mapping,verified,verified_at from app_sporting_provider_mapping where match_id=$1',[id]
+  'select mapping,verified,verified_at,winbeast_match_id,feedconstruct_match_id from app_sporting_provider_mapping where match_id=$1',[id]
  )).rows[0];
- if(!row||row.verified!==true)return null;
- const mapping=json(row.mapping);
- if(!mapping||mapping.version!==2||mapping.verified!==true||
-    mapping.homeOrientationVerified!==true||
-    String(mapping.kokosaMatchId)!==String(id)||
-    !mapping.home?.winbeast||!mapping.home?.feedConstruct||
-    !mapping.away?.winbeast||!mapping.away?.feedConstruct||
-    !mapping.commonMatchUrnId)return null;
- return {
-  ...mapping,
-  winbeastMatchId:String(row.winbeast_match_id??mapping.winbeastMatchId),
-  feedConstructMatchId:String(row.feedconstruct_match_id??mapping.feedConstructMatchId),
-  verifiedAt:row.verified_at??mapping.verifiedAt
- };
+ if(row?.verified===true){
+  const mapping=json(row.mapping);
+  if(mapping&&(mapping.version===2||mapping.version===3)&&mapping.verified===true&&
+     mapping.homeOrientationVerified===true&&String(mapping.kokosaMatchId)===String(id)&&
+     mapping.home?.winbeast&&mapping.home?.feedConstruct&&mapping.away?.winbeast&&
+     mapping.away?.feedConstruct&&mapping.commonMatchUrnId){
+   return {
+    ...mapping,
+    winbeastMatchId:String(row.winbeast_match_id??mapping.winbeastMatchId),
+    feedConstructMatchId:String(row.feedconstruct_match_id??mapping.feedConstructMatchId),
+    verifiedAt:row.verified_at??mapping.verifiedAt
+   };
+  }
+ }
+ if(typeof loadMatch!=='function')return null;
+ const flightKey=String(id);
+ if(autoDiscoveryFlights.has(flightKey))return autoDiscoveryFlights.get(flightKey);
+ const flight=(async()=>{
+  const fixture=await loadMatch(id);
+  if(!fixture)return null;
+  return discoverAndPersist(id,fixture,{execute,request,winbeastHeaders,feedConstructHeaders,now});
+ })().finally(()=>autoDiscoveryFlights.delete(flightKey));
+ autoDiscoveryFlights.set(flightKey,flight);
+ return flight;
 }
+const autoDiscoveryFlights=new Map();
+
 export async function deleteWinbeastFeedConstructMapping(matchId,{execute=query}={}){
  const id=Number(matchId);
  if(!Number.isSafeInteger(id)||id<=0)return false;
