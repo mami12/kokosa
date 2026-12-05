@@ -132,7 +132,7 @@ export default function MatchControl() {
   const saveProviderMapping = async () => {
     if (!selectedId || mappingBusy) return;
     const wb = winbeastMatchId.trim(), fc = feedConstructMatchId.trim();
-    if (!/^\\d+$/.test(wb) || !/^\\d+$/.test(fc)) {
+    if (!/^\d+$/.test(wb) || !/^\d+$/.test(fc)) {
       setMappingError(tr('Vendos ID numerike për të dy burimet.'));
       return;
     }
