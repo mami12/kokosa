@@ -6,8 +6,8 @@ import {gradeFromAcceptedCounters} from '../server/ledger/live-contract-rules.mj
 
 const placedAt='2026-11-30T18:00:00.000Z';
 const firstAt='2026-11-30T18:00:05.000Z';
-const secondAt='2026-11-30T18:00:12.000Z';
-const nowAt='2026-11-30T18:00:20.000Z';
+const secondAt='2026-11-30T18:05:12.000Z';
+const nowAt='2026-11-30T18:05:20.000Z';
 
 const raceContract={
  version:1,kind:'race',event:'card',cardColor:'yellow',
@@ -96,7 +96,7 @@ const result=await createLiveSettlementPreviews({
    saved.set(args[0],JSON.parse(args[3]));
    return {rowCount:1};
   }
-  throw new Error('Unexpected SQL in Dashboard preview test: '+sql);
+  throw new Error('Unexpected SQL in sporting preview test: '+sql);
  }
 });
 assert.equal(result.proposed,4);
@@ -117,7 +117,7 @@ for(const [lineId,contract] of [
   assert.equal(payload.frame.cardColorsVerified,true,
    'Preview must preserve the separately verified yellow/red counter flag');
   assert.equal(payload.frame.phase,'first',
-   'Preview must preserve the half phase supplied by the Dashboard');
+   'Preview must preserve the half phase supplied by the sporting provider');
   assert.deepEqual(payload.frame.observedClock,{minute:76,second:14});
  }
  const currentFrame=isTotal?{...scoreFrame,clock:72.5,observedAt:secondAt}:
