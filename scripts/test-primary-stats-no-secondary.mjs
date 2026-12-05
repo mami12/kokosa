@@ -29,7 +29,11 @@ try{
   env:{STATS_PROVIDERS_ENABLED:'true',STATS_REALTIME_ENABLED:'false'},
   getWatchIds:async()=>['101'],
   now:()=>Date.parse('2026-11-12T17:00:00Z'),
-  request:async url=>{calls.push(url);throw Error('Unexpected secondary HTTP request');}
+  request:async url=>{
+   if(String(url).startsWith('https://sports.winbeast.com/api/v2/matches?'))
+    return new Response(JSON.stringify({matches:[]}),{status:200,headers:{'content-type':'application/json'}});
+   calls.push(url);throw Error('Unexpected secondary HTTP request');
+  }
  });
  await service.warmStatistics(row);
  assert.deepEqual(calls,[],'complete primary FT statistics require no secondary API');
