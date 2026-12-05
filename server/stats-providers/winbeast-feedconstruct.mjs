@@ -396,9 +396,10 @@ export function normalizeProviderEvent(raw, source, options = {}) {
   };
 }
 export function summarizeFeedConstructTimeline(payload, memberMap) {
-  const events = providerEventRows(payload).map(row =>
+  const normalized = providerEventRows(payload).map(row =>
     normalizeProviderEvent(row, 'FEEDCONSTRUCT', { memberMap })
   ).filter(event => event.event && event.minute != null);
+  const events = dedupeFeedConstructEvents(normalized).events;
   const count = (kind, side, color = null) => events.filter(event =>
     event.event === kind && event.teamSide === side &&
     (color == null || event.cardColor === color)).length;
@@ -454,7 +455,7 @@ function dedupeFeedConstructEvents(events = []) {
     // separate because two corners can legitimately occur in the same minute.
     const semanticKey = event.seconds == null ? null : JSON.stringify([
       event.event, event.teamSide, normalizeMinute(event.minute),
-      Number(event.seconds), event.cardColor ?? null, normalizeText(event.player)
+      Number(event.seconds), event.cardColor ?? null
     ]);
     if (!semanticKey) {
       output.push(event);
@@ -703,14 +704,17 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     feedConstructMatch,
     commonMatchUrnId: winbeastMatch?.urn_id
   });
-  const scoreA = winbeast.score ?? winbeast.result ?? winbeastMatch?.statistics?.total_score ?? null;
+  const dashboard = buildWinbeastDashboardSnapshot(winbeastMatch);
+  const scoreA = winbeast.score ?? winbeast.result ?? winbeastScorePair(winbeastMatch) ?? null;
   const scoreB = feedConstruct.score ?? feedConstruct.matchResult ??
     feedConstructScore(feedConstructMatch, memberMap);
-  if (!scoreA || !scoreB) return { status: 'FINAL_SCORE_UNAVAILABLE', settlementEligible: false };
-  const scoreMatches = String(scoreA.home ?? scoreA.homeScore) === String(scoreB.home ?? scoreB.homeScore)
-    && String(scoreA.away ?? scoreA.awayScore) === String(scoreB.away ?? scoreB.awayScore);
-  // A live Winbeast dashboard remains publishable when FeedConstruct is
-  // temporarily behind. The mismatch only blocks final settlement below.
+  const winbeastScoreVerified = Boolean(scoreA &&
+    Number.isFinite(Number(scoreA.home ?? scoreA.homeScore)) &&
+    Number.isFinite(Number(scoreA.away ?? scoreA.awayScore)));
+  const scoreMatches = Boolean(scoreA && scoreB) &&
+    String(scoreA.home ?? scoreA.homeScore) === String(scoreB.home ?? scoreB.homeScore) &&
+    String(scoreA.away ?? scoreA.awayScore) === String(scoreB.away ?? scoreB.awayScore);
+  // FeedConstruct lag/mismatch blocks settlement, never the Winbeast dashboard.
   const winbeastEvents = providerEventRows(winbeast.events ?? winbeast.timeline ?? winbeastMatch?.matchEvents ?? []);
   const feedConstructEventListAvailable = hasProviderEventList(
     feedConstruct.events ?? feedConstruct.timeline ?? feedConstructMatch?.matchEvents
@@ -730,9 +734,11 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
   // verifies fixture identity, score and match state. If a Winbeast event array
   // is actually supplied in the future, compare it as an additional check;
   // absence of that array must not erase the FeedConstruct live timeline.
-  const feedRows = feedConstructEvents.map(row =>
+  const normalizedFeedRows = feedConstructEvents.map(row =>
     normalizeProviderEvent(row, 'FEEDCONSTRUCT', { memberMap })
   ).filter(event => event.event);
+  const feedDedupe = dedupeFeedConstructEvents(normalizedFeedRows);
+  const feedRows = feedDedupe.events;
   // Keep FeedConstruct's team statistics alongside the event list so the same
   // primary source can power live match statistics without a second provider fan-out.
   const statistics = feedConstructMatchStatistics(
@@ -744,8 +750,8 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
         feedConstructMemberMap: memberMap, teamNames
       })
     : null;
-  const feedEventIds = feedRows.map(event => String(event.providerEventId ?? ''));
-  const hasDuplicateFeedIds = feedEventIds.some((id, index) => !id || feedEventIds.indexOf(id) !== index);
+  const feedEventIds = feedRows.map(event => String(event.providerEventId ?? '').trim());
+  const hasDuplicateFeedIds = feedDedupe.conflictingIds || feedEventIds.some(id => !id);
   const unclockedFeedEvents = feedRows.filter(event => event.minute == null);
   const canonicalSourceRows = winbeastHasTimeline && comparison?.status === 'MATCH'
     ? comparison.canonicalTimeline
@@ -787,9 +793,10 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     yellow: { home: countFor('card', 'home', 'yellow'), away: countFor('card', 'away', 'yellow') },
     red: { home: countFor('card', 'home', 'red'), away: countFor('card', 'away', 'red') }
   };
-  const goalCountsMatch = timelineRowsVerified && ['home','away'].every(side =>
-    counts.goals[side] === Number(side === 'home'
-      ? scoreA.home ?? scoreA.homeScore : scoreA.away ?? scoreA.awayScore));
+  const goalCountsMatch = timelineRowsVerified && winbeastScoreVerified &&
+    ['home','away'].every(side =>
+      counts.goals[side] === Number(side === 'home'
+        ? scoreA.home ?? scoreA.homeScore : scoreA.away ?? scoreA.awayScore));
   const hasYellowRed = canonicalTimeline.some(event => event.type === 'yellow_red');
   const cardEvents=canonicalTimeline.filter(event=>event.type==='card');
   const cardColorsVerified=!hasYellowRed&&
@@ -800,36 +807,17 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
       counts.yellow[side]+counts.red[side]===counts.card[side]);
   const comparisonMatches = !winbeastHasTimeline || comparison?.status === 'MATCH';
   // Winbeast supplies the public elapsed clock. FeedConstruct remains the event timeline.
-  const clockCandidates = [
-    winbeastMatch?.statistics?.clock?.match_time,
-    winbeastMatch?.statistics?.clock?.matchTime,
-    winbeastMatch?.statistics?.clock?.time,
-    winbeastMatch?.clock?.match_time,
-    winbeastMatch?.clock?.matchTime,
-    winbeastMatch?.currentTime,
-    winbeastMatch?.current_time,
-    winbeastMatch?.match_time,
-    winbeastMatch?.matchTime
-  ];
-  const parsedClock = clockCandidates.map(parseWinbeastClock).find(Boolean) ?? null;
-  const liveClock = parsedClock?.minutes ?? null;
-  const clockHasSeconds = parsedClock?.hasSeconds === true;
-  const phaseCandidates = [
-    winbeastMatch?.stage,winbeastMatch?.statusName,winbeastMatch?.status?.name,
-    winbeastMatch?.status?.description,feedConstructMatch?.period?.name,
-    feedConstructMatch?.stage,feedConstructMatch?.statusName,
-    feedConstructMatch?.status?.name,feedConstructMatch?.status?.description
-  ].filter(Boolean).map(value=>String(value).trim().toLowerCase());
-  const rawPhase = phaseCandidates.join(' ');
-  const isHalfTime = phaseCandidates.some(value=>/half[\s-]*time|halftime|interval|break[\s-]*time/.test(value));
-  const phase = phaseCandidates.some(value=>/half\s*1|1st half|first half/.test(value)) ? 'first'
-    : phaseCandidates.some(value=>/half\s*2|2nd half|second half/.test(value)) ? 'second' : null;
-  const phaseLabel = isHalfTime ? 'Half Time'
-    : phase === 'first' ? '1st Half' : phase === 'second' ? '2nd Half' : null;
+  // Dashboard clock and phase are exclusively read from Winbeast.
+  // FeedConstruct timestamps belong to individual events and never adjust the board clock.
+  const liveClock = dashboard.clock;
+  const clockHasSeconds = dashboard.clockHasSeconds;
+  const phase = dashboard.phase;
+  const phaseLabel = dashboard.phaseLabel;
   const timelineComplete = timelineRowsVerified && goalCountsMatch && comparisonMatches;
   const scoreVerified = scoreMatches && memberMap.verified === true;
-  const status = winbeastLive || feedConstructLive ? 'LIVE_MATCH'
+  const status = winbeastLive ? 'LIVE_MATCH'
     : !providersFinal ? 'FINAL_STATUS_UNCONFIRMED'
+    : !scoreA || !scoreB ? 'FINAL_SCORE_UNAVAILABLE'
     : !scoreMatches ? 'FINAL_SCORE_MISMATCH'
     : !comparisonMatches ? comparison?.status ?? 'TIMELINE_MISMATCH'
     : !timelineRowsVerified ? 'TIMELINE_INCOMPLETE'
@@ -840,14 +828,25 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
   return {
     source: 'winbeast-feedconstruct',
     status,
-    matchStatus: winbeastLive || feedConstructLive ? 'LIVE' : providersFinal ? 'FINISHED' : 'UNKNOWN',
+    matchStatus: winbeastLive ? 'LIVE' : providersFinal ? 'FINISHED' : 'UNKNOWN',
     settlementEligible: verified,
     complete: verified,
     dualSourceVerified: verified,
     mappingVerified: memberMap.verified === true,
     fixtureIdentityVerified: memberMap.verified === true,
     scoreVerified,
+    winbeastScoreVerified,
     timelineComplete,
+    dashboard: {
+      source: 'WINBEAST',
+      matchStatus: dashboard.matchStatus,
+      score: dashboard.score,
+      clock: dashboard.clock,
+      clockHasSeconds: dashboard.clockHasSeconds,
+      phase: dashboard.phase,
+      phaseLabel: dashboard.phaseLabel,
+      stats: dashboard.stats
+    },
     clock: liveClock,
     clockHasSeconds,
     phase,
@@ -855,7 +854,10 @@ export function buildDualSourceEvidence({ mappingVerified = false, winbeast, fee
     timelineSource: 'FEEDCONSTRUCT',
     scoreVerificationSource: 'WINBEAST+FEEDCONSTRUCT',
     timelineConfirmed: timelineRowsVerified && !winbeastLive && !feedConstructLive,
-    score: { home: Number(scoreA.home ?? scoreA.homeScore), away: Number(scoreA.away ?? scoreA.awayScore) },
+    score: scoreA ? {
+      home: Number(scoreA.home ?? scoreA.homeScore),
+      away: Number(scoreA.away ?? scoreA.awayScore)
+    } : null,
     counts,
     statistics,
     coverage: verified ? { cornersThrough: 91, cardsThrough: 91, goalsThrough: 91 } : {},
