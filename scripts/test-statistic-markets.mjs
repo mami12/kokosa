@@ -237,7 +237,7 @@ const periodGoals=[
 ];
 const periodCorners=Array.from({length:13},(_,index)=>({
  id:'verified-corner-'+(index+1),type:'corner',team:'home',
- minute:index+4,seconds:(index+4)*60+10,phase:index<6?'first-half':'second-half'
+ minute:index+4,seconds:10,phase:index<6?'first-half':'second-half'
 }));
 const periodEvidence={
  source:'winbeast-feedconstruct',dualSourceVerified:true,mappingVerified:true,
