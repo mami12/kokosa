@@ -335,14 +335,17 @@ try{
   result=await restarted.warmFinalPending();
   assert.equal(result.examined,3);
   assert.deepEqual(h.loadedFinal,[407,408,409],
-   'A legacy FEED result is recovered only when its saved snapshot proves Zizobet origin');
+   'Ticket recovery proceeds independently of legacy bookmaker snapshot provenance');
+  h.loadedFinal.length=0;
+  result=await restarted.warmFinalPending();
+  assert.equal(result.examined,1);
+  assert.deepEqual(h.loadedFinal,[410],
+   'Every pending ticket is eligible for Winbeast + FeedConstruct verification, regardless of legacy result origin');
   h.loadedFinal.length=0;
   result=await restarted.warmFinalPending();
   assert.equal(result.examined,3);
   assert.deepEqual(h.loadedFinal,[401,402,403],
    'When the cursor reaches the end it wraps to pending fixtures at the start');
-  assert.ok(!h.loadedFinal.includes(410),
-   'A legacy FEED result from YBETS is never treated as Zizobet recovery evidence');
   h.verify();
  }
  console.log(`PASS ${cases} provider scenarios: on-demand watched matches, ten-minute fallback, rotation/restart, verified statistics, HTTP quotas and final evidence`);
