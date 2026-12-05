@@ -399,25 +399,27 @@ const phaseResult=projectRegularTimeResult({
  cards_home:4,cards_away:4,fouls_home:12,fouls_away:10
 },phaseScope);
 const afterExtraGoals={market_name:'After Extra Time Total Goals',outcome_name:'Over 4.5',line:'4.5'};
-assert.equal(hasRequiredSettlementEvidence(afterExtraGoals,phaseResult),true);
-assert.equal(gradeLine(afterExtraGoals,phaseResult),'WON',
- 'After Extra Time goal totals grade the cumulative 120-minute score');
+assert.equal(hasRequiredSettlementEvidence(afterExtraGoals,phaseResult),false);
+assert.equal(gradeLine(afterExtraGoals,phaseResult),null,
+ 'legacy Zizobet Dashboard period frames cannot settle extra-time goal totals');
 const afterExtraCards={market_name:'After Extra Time Total Cards',outcome_name:'Over 3.5',line:'3.5'};
 assert.equal(statisticMarketContract(afterExtraCards).period,5);
-assert.equal(hasStatisticEvidence(afterExtraCards,phaseResult),true);
-assert.equal(gradeLine(afterExtraCards,phaseResult),'WON',
- 'After Extra Time card totals use the cumulative ET-final Dashboard frame');
+assert.equal(hasStatisticEvidence(afterExtraCards,phaseResult),false);
+assert.equal(hasRequiredSettlementEvidence(afterExtraCards,phaseResult),false);
+assert.equal(gradeLine(afterExtraCards,phaseResult),null,
+ 'extra-time card totals remain pending without Winbeast + FeedConstruct period facts');
 const penaltyCards={market_name:'Penalty Shootout Total Cards',outcome_name:'Under 0.5',line:'0.5'};
 assert.equal(statisticMarketContract(penaltyCards).period,4);
-assert.equal(hasStatisticEvidence(penaltyCards,phaseResult),true);
-assert.equal(gradeLine(penaltyCards,phaseResult),'WON',
- 'shootout card totals use only the post-ET penalty-phase delta');
+assert.equal(hasStatisticEvidence(penaltyCards,phaseResult),false);
+assert.equal(hasRequiredSettlementEvidence(penaltyCards,phaseResult),false);
+assert.equal(gradeLine(penaltyCards,phaseResult),null,
+ 'shootout card totals cannot use Zizobet Dashboard deltas');
 const afterExtraCorners={market_name:'After Extra Time Total Corners',outcome_name:'Over 12.5',line:'12.5'};
-assert.equal(hasRequiredSettlementEvidence(afterExtraCorners,phaseResult),true);
-assert.equal(gradeLine(afterExtraCorners,phaseResult),'WON');
+assert.equal(hasRequiredSettlementEvidence(afterExtraCorners,phaseResult),false);
+assert.equal(gradeLine(afterExtraCorners,phaseResult),null);
 const penaltyCorners={market_name:'Penalty Shootout Total Corners',outcome_name:'Under 0.5',line:'0.5'};
 assert.equal(statisticMarketContract(penaltyCorners).period,4);
-assert.equal(hasRequiredSettlementEvidence(penaltyCorners,phaseResult),true);
-assert.equal(gradeLine(penaltyCorners,phaseResult),'WON',
- 'penalty-phase corner totals are settled only from the confirmed post-ET snapshot delta');
+assert.equal(hasRequiredSettlementEvidence(penaltyCorners,phaseResult),false);
+assert.equal(gradeLine(penaltyCorners,phaseResult),null,
+ 'penalty-phase corner totals remain pending without primary-provider period facts');
 
