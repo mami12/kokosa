@@ -522,7 +522,8 @@ export function gradeOfficialCornerPeriodContract(contract,result){
   ['card','foul'].includes(event)&&kind==='score-handicap'&&[1,2].includes(contract.half)
  );
  if(!eligible)return undefined;
- if(String(result?.source??'').toUpperCase()!=='ZIZOBET')return undefined;
+ const resultSource=String(result?.source??'').toUpperCase();
+ if(!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(resultSource))return undefined;
  const stats=typeof result.statistics==='string'?(()=>{
   try{return JSON.parse(result.statistics);}catch{return null;}
  })():result.statistics;
@@ -535,10 +536,10 @@ export function gradeOfficialCornerPeriodContract(contract,result){
  };
  const readPeriod=(periodName)=>{
   const period=stats.periods?.[periodName];
+  const periodSource=String(period?._evidence?.source??'').toUpperCase();
   if(!period||period._evidence?.confirmed!==true||
-     !['ZIZOBET','ZIZOBET_DASHBOARD','ZIZOBET_FT_MINUS_VERIFIED_HT'].includes(
-       String(period._evidence.source??'').toUpperCase()))return null;
-  if(periodName==='secondHalf'&&period._evidence.source!=='ZIZOBET_FT_MINUS_VERIFIED_HT')return null;
+     !['WINBEAST_FEEDCONSTRUCT_PERIOD_DELTA','WINBEAST_FT_MINUS_VERIFIED_HT','ADMIN'].includes(periodSource))return null;
+  if(periodName==='secondHalf'&&periodSource!=='WINBEAST_FT_MINUS_VERIFIED_HT'&&periodSource!=='ADMIN')return null;
   const field=event==='corner'?'corners':event==='foul'?'fouls':
    event==='card'?(contract.cardColor==='yellow'?'yellow':
     contract.cardColor==='red'?'red':'cards'):null;
