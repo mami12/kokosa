@@ -241,7 +241,9 @@ const periodCorners=Array.from({length:13},(_,index)=>({
 }));
 const periodEvidence={
  source:'winbeast-feedconstruct',dualSourceVerified:true,mappingVerified:true,
- complete:true,reconciliation:{status:'MATCH'},matchStatus:'FINISHED',zizobetReconciled:true,
+ fixtureIdentityVerified:true,scoreVerified:true,timelineComplete:true,
+ settlementEligible:true,complete:true,reconciliation:{status:'MATCH'},matchStatus:'FINISHED',
+ cardColorsVerified:true,cardsReconciled:true,
  score:{home:2,away:1},
  counts:{corner:{home:13,away:0},card:{home:1,away:1},yellow:{home:1,away:1},red:{home:0,away:0}},
  events:[...periodGoals,...periodCorners],hasYellowRed:false
@@ -263,7 +265,6 @@ const periodResult=await getResult(900,{
   if(sql.startsWith('select * from app_match_result'))
    return {rows:[{...zizoFinalStats,source:'WINBEAST_FEEDCONSTRUCT',corners_home:13,corners_away:0}]};
   if(sql.includes('from app_stat_review'))return {rows:[]};
-  if(sql.includes('from app_match_event_coverage c'))return {rows:zizobetFinalCoverage};
   if(sql.includes('from app_match_half_result'))return {rows:[{
     source:'WINBEAST_FEEDCONSTRUCT',half_home_score:1,half_away_score:0,
     first_seen_at:at,confirmed_at:at,statistics:halfStats
