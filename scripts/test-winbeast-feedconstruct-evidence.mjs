@@ -380,9 +380,15 @@ const finishedFeedOnlyEvidence = buildDualSourceEvidence({
       statusName: 'Finished',
       actualEndDate: '2026-12-05T11:35:00Z'
     },
-    events: elcheEvents.filter(event => [1,2,3].includes(event.matchEventTypeId))
+    events: elcheEvents.filter(event => [1,2,3].includes(event.matchEventTypeId)),
+    stats: [
+      { matchMemberId: 7094324, matchEventTypeId: 14, value: 3 },
+      { matchMemberId: 7094333, matchEventTypeId: 19, value: 8 }
+    ]
   }
 });
+assert.equal(finishedFeedOnlyEvidence.statistics.home.shotsOnTarget, 3);
+assert.equal(finishedFeedOnlyEvidence.statistics.away.fouls, 8);
 assert.equal(finishedFeedOnlyEvidence.status, 'MATCH');
 assert.equal(finishedFeedOnlyEvidence.settlementEligible, true);
 assert.equal(finishedFeedOnlyEvidence.timelineSource, 'FEEDCONSTRUCT');
