@@ -25,6 +25,8 @@ export function isQualificationMarket(name = '') {
 }
 
 export function gradeQualification(line, result) {
+  const resultSource=String(result?.source??'').toUpperCase();
+  if(resultSource&&!['WINBEAST_FEEDCONSTRUCT','ADMIN'].includes(resultSource))return null;
   const fh = Number(result?.home_score);
   const fa = Number(result?.away_score);
   if (!Number.isFinite(fh) || !Number.isFinite(fa)) return null;
@@ -91,14 +93,14 @@ export function gradeQualification(line, result) {
 export function qualificationResultWithShootoutWinner(result, penaltyResult) {
   if (!result || !penaltyResult) return result;
   const source = String(penaltyResult.source ?? '').toUpperCase();
-  if (!['ZIZOBET', 'ADMIN'].includes(source)) return result;
+  if (!['WINBEAST_FEEDCONSTRUCT', 'ADMIN'].includes(source)) return result;
 
   const home = Number(penaltyResult.home_score ?? penaltyResult.homeScore);
   const away = Number(penaltyResult.away_score ?? penaltyResult.awayScore);
   if (!Number.isSafeInteger(home) || home < 0 ||
       !Number.isSafeInteger(away) || away < 0 || home === away) return result;
 
-  if (source === 'ZIZOBET') {
+  if (source === 'WINBEAST_FEEDCONSTRUCT') {
     const baseHome = Number(penaltyResult.base_home_score ?? penaltyResult.baseHomeScore);
     const baseAway = Number(penaltyResult.base_away_score ?? penaltyResult.baseAwayScore);
     if (!Number.isSafeInteger(baseHome) || !Number.isSafeInteger(baseAway) ||
