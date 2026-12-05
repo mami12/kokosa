@@ -149,7 +149,7 @@ assert.equal(gradeLine(restStar,{...result,home_score:2,away_score:2}),'WON',
 
 const extraTimeResult={...result,source:'WINBEAST_FEEDCONSTRUCT',statistics:{periods:{extraTime:{
  score:{home:1,away:1},
- _evidence:{source:'WINBEAST_FEEDCONSTRUCT_CUMULATIVE_AFTER_EXTRA_TIME',confirmed:true}
+ _evidence:{source:'WINBEAST_FEEDCONSTRUCT_PERIOD_DELTA',confirmed:true}
 }}}};
 const extraTimeOver=quote('Extra Time Total Goals','Over 1.5','1.5');
 assert.equal(parsePeriodGoalTotal(extraTimeOver,extraTimeResult)?.half,3);
