@@ -131,8 +131,8 @@ try{
  assert.deepEqual(firstHalfStored,{minute:60,phase:'H1'});
 
  const other=91822882;
- await run("insert into app_match_result(match_id,home_team,away_team,home_score,away_score,source) values($1,'Home','Away',0,0,'RECOVERY')",[other]);
- assert.equal((await persistHistoricalGoalFacts(other,complete,{database})).reason,'HISTORY_SCORE_CONFLICT');
+ await run("insert into app_match_result(match_id,home_team,away_team,home_score,away_score,source) values($1,'Home','Away',0,0,'WINBEAST_FEEDCONSTRUCT')",[other]);
+ assert.equal((await persistHistoricalGoalFacts(other,verifiedHistory,{database})).reason,'HISTORY_SCORE_CONFLICT');
  assert.equal((await run('select count(*)::int as n from app_match_event_fact where match_id=$1',[other])).rows[0].n,0);
  console.log('PASS historical SQL facts: complete FT, frozen Next Goal/race/interval, missing corners PENDING, conflicts and idempotence');
 }finally{await db.close();}
