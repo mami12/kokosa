@@ -130,9 +130,8 @@ const napoliRow={
 };
 const napoliWinbeast={
  id:987654,status:1,start_time:Math.floor(Date.parse(napoliRow.start_at)/1000),
- stage:'1',competitors:{
-  home:{name:'SSC Napoli'},away:{name:'US Lecce'}
- },
+ stage:'1',
+ home_competitor:{name:'SSC Napoli'},away_competitor:{name:'US Lecce'},
  statistics:{clock:{match_time:'18:24'},total_score:{home:0,away:1},
   home:{corners:2,yellowCards:0},away:{corners:1,yellowCards:1}}
 };
