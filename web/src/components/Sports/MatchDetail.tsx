@@ -101,7 +101,10 @@ function MatchIncidentTimeline({match, observations, lang}: {
     return [{
       id: String(event.id ?? 'timeline:' + index),
       kind, team: event.team as 'home'|'away', minute,
-      minuteLabel: String(event.minuteLabel ?? formatMatchMinute(minute, event.phase)),
+      minuteLabel: String(event.minuteLabel ??
+        (Number(event.injury ?? event.addedMinute ?? 0) > 0
+          ? `${minute}+${Number(event.injury ?? event.addedMinute)}`
+          : formatMatchMinute(minute, event.phase))),
       second: Number.isFinite(seconds as number) ? seconds : null,
       cardColor: color,
       playerName: event.player ?? event.playerName ?? event.player_name ?? null,
