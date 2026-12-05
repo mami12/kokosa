@@ -323,7 +323,8 @@ try{
  await db.query(LEDGER_SQL);
  await db.query(FINISHED_RESULT_INSERT,finishedResultParameters(row));
  let stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];
- assert.deepEqual(stored.statistics,result.statistics);assert.equal(gradeStatisticLine(total,stored),'LOST');
+ assert.deepEqual(stored.statistics,result.statistics);assert.equal(gradeStatisticLine(total,stored),'VOID',
+   'legacy Zizobet final statistics remain stored for display but cannot grade a ticket');
  const partial={...base,stats:{home:normalizeTeamStatistics({fouls:9},{observedAt:at})}};
  await db.query(FINISHED_RESULT_INSERT,finishedResultParameters(partial));
  stored=(await db.query('select * from app_match_result where match_id=900')).rows[0];
