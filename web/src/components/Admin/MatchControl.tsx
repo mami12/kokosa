@@ -61,7 +61,6 @@ export default function MatchControl() {
   const [visibilityCountry, setVisibilityCountry] = useState('');
   const [visibilityTournament, setVisibilityTournament] = useState('');
   const [visibilityBusy, setVisibilityBusy] = useState(false);
-  const [providerMapping, setProviderMapping] = useState<any>(null);
   const mounted = useRef(true);
   const selection = useRef<string | null>(null);
   const epoch = useRef(0);
@@ -134,20 +133,6 @@ export default function MatchControl() {
     fullMarketAttempts.current = 0;
     if (selectedId) void loadDetail(selectedId);
   }, [selectedId, loadDetail]);
-  useEffect(() => {
-    let active = true;
-    setProviderMapping(null);
-    if (!selectedId) return () => { active = false; };
-    apiClient.get('/admin/matches/' + encodeURIComponent(selectedId) + '/sporting-provider-mapping')
-      .then(response => {
-        if (!active || !mounted.current || selection.current !== selectedId) return;
-        setProviderMapping(response.data.mapping ?? null);
-      })
-      .catch(() => {
-        if (active && mounted.current) setProviderMapping(null);
-      });
-    return () => { active = false; };
-  }, [selectedId]);
   useEffect(() => {
     if (!selectedId || detail?.id !== selectedId ||
         detail.fullMarketsReady !== false || detailLoading ||
@@ -378,16 +363,6 @@ export default function MatchControl() {
             <div className="mc-fixture-meta"><span className={`mc-badge ${matchStatus(selected) === 'LIVE' ? 'mc-live' : ''}`}>{statusLabel(selected, lang)}{matchStatus(selected) === 'LIVE' && selected.currentMinute != null ? ` · ${selected.currentMinute}′` : ''}</span><span>#{selected.id}</span>{detailLoading && <Loader2 size={14} className="mc-spin" aria-label={tr("Po rifreskohet ndeshja")} />}</div>
             <div className="mc-fixture-title"><div><h3>{selected.homeTeam}</h3><h3>{selected.awayTeam}</h3></div><div className="mc-score">{selected.homeScore ?? '–'}<span>:</span>{selected.awayScore ?? '–'}</div></div>
             <div className="mc-fixture-subtitle"><Trophy size={13} /><span>{selected.tournament?.name ?? tr('Pa kampionat')}</span><span>· {kickoff(selected.startTime, lang)}</span></div>
-            <section className="mc-provider-mapping" aria-label={tr('Burimet e verifikimit të ndeshjes')}>
-              <div className="mc-provider-mapping-heading">
-                <strong>{tr('Winbeast + FeedConstruct')}</strong>
-                <span className={providerMapping?.verified ? 'mc-provider-mapped' : 'mc-provider-unmapped'}>
-                  {providerMapping?.verified ? tr('Mapping automatik i verifikuar') : tr('Në pritje të mapping-ut automatik')}
-                </span>
-              </div>
-              <p>{tr('Serveri kërkon automatikisht ndeshjen vetëm kur ka bileta aktive dhe verifikon URN-in e përbashkët, ID-të e ekipeve dhe orientimin home/away. Nuk kërkohen ID manuale.')}</p>
-              {providerMapping?.commonMatchUrnId && <small>{tr('Match URN i përbashkët')}: {providerMapping.commonMatchUrnId}</small>}
-            </section>
             <div className="mc-fixture-actions">
               <button className={`mc-button ${ownLock('match', selected.id) ? 'mc-warning' : 'mc-secondary'}`} data-admin-toggle-match={selected.id} aria-pressed={ownLock('match', selected.id)} disabled={controlsBlocked} onClick={() => toggle('match', selected.id)}>{ownLock('match', selected.id) ? <Unlock size={15} /> : <Lock size={15} />}{ownLock('match', selected.id) ? tr('Hiq pezullimin') : tr('Pezullo ndeshjen')}</button>
               <button className="mc-button mc-secondary" data-admin-adjust-scope="match" data-admin-adjust-id={selected.id} disabled={controlsBlocked || !eligibleOutcomes(markets.flatMap(market => market.outcomes ?? [])).length} onClick={() => adjustDialog('match', selected.id, tr('Të gjitha kuotat e ndeshjes'), markets.flatMap(market => market.outcomes ?? []))}><Percent size={15} />{tr("Rregullo kuotat")}</button>
